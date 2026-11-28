@@ -48,6 +48,8 @@ An issue is always in one state, shown by a label (a `draft` and a `closed` issu
 
 Before there is an issue, `/relevo:think` explores the idea and `/relevo:issue` writes it. `/relevo:status` shows who is waiting on what.
 
+**One conversation per command.** Every turn of a conversation sends again everything said before it, so the longer a conversation is, the more tokens each step costs. Run each Relevo command in a new conversation: the issue, its branch and its comments hold what the next command needs. The one step that depends on the conversation is `think` followed by `issue`: save the agreement when `think` offers it, then run `/relevo:issue <path>`.
+
 ## What do I do when…
 
 ### A review found a failure

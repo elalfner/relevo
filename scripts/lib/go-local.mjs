@@ -131,7 +131,8 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
     claude: command,
     // Without this Claude may start a subagent in the background and end the run before it finishes; for Antigravity
     // RELEVO_AGENT tells nested scripts (such as model-plan.mjs) to use agents.antigravity even on a claude repository.
-    env: isAntigravity ? { RELEVO_AGENT: 'antigravity' } : { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
+    // RELEVO_UNATTENDED says that nobody watches this process, so it prints nothing meant for a conversation.
+    env: { RELEVO_UNATTENDED: '1', ...(isAntigravity ? { RELEVO_AGENT: 'antigravity' } : { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }) },
   };
 }
 

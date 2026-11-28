@@ -295,6 +295,17 @@ const AFTER_INIT = {
   es: 'después de los pasos anteriores, ejecuta /relevo:think para explorar una idea y luego /relevo:issue para escribir el issue',
 };
 
+// What only the conversation says, next to the step: no posted message uses these, and `line` never holds them.
+const NEW_CONVERSATION = {
+  en: 'Run it in a new conversation: it spends fewer tokens.',
+  es: 'Ejecútalo en una conversación nueva: gasta menos tokens.',
+};
+
+const BUILD_WARNING = {
+  en: 'If this conversation already had history, a new one or /relevo:go {n} --local spends fewer tokens: the orchestrator of this build uses the model of this chat.',
+  es: 'Si esta conversación ya tenía historial, una nueva o /relevo:go {n} --local gasta menos tokens: el orquestador de este build usa el modelo de este chat.',
+};
+
 const WHO = {
   en: { assignee: 'the assignee', spec_writer: 'the spec writer', author: 'the author', approver: 'whoever merges', person: 'the person', nobody: '' },
   es: { assignee: 'la persona asignada', spec_writer: 'quien escribe las specs', author: 'el autor', approver: 'quien fusiona', person: 'la persona', nobody: '' },
@@ -387,6 +398,21 @@ export function stepsOfLabels({ labels = [], overrides = {}, reason = null, issu
   const steps = reviewer && state !== 'needs-reviewer' ? [step, nextStep({ state: 'needs-reviewer', language: lang })] : [step];
   return { state, steps };
 }
+
+/** The sentence that recommends a new conversation. */
+export const newConversationNote = (language = 'en') => NEW_CONVERSATION[pickLanguage(language)];
+
+/**
+ * True when whoever ran the command can run what the step names, now or later: somebody acts, it is not the approval of
+ * another person, and the line names a Relevo command (as the command or inside the hint).
+ */
+export const suggestsNewConversation = (step) => step.who !== 'nobody' && step.who !== 'approver' && step.line.includes('/relevo:');
+
+/** The warning that an interactive build says before it builds. */
+export const buildWarning = ({ issue, language = 'en' }) => fill(BUILD_WARNING[pickLanguage(language)], issue);
+
+/** True in a run that nobody is watching: `go-local.mjs` marks the process it starts, and the cloud is GitHub Actions. */
+export const isUnattended = (env) => env.RELEVO_UNATTENDED === '1' || env.GITHUB_ACTIONS === 'true';
 
 /** The line that ends the report of `init`. */
 export function afterInit(language = 'en') {

@@ -32,7 +32,7 @@ When `tracker` in `relevo.yml` is `files` there is no pull request, no remote an
 6. **Check again, then merge.** From `<base>`: `node ${CLAUDE_PLUGIN_ROOT}/scripts/ship-local.mjs check --issue $ARGUMENTS`, and only on exit 0 `node ${CLAUDE_PLUGIN_ROOT}/scripts/ship-local.mjs merge --issue $ARGUMENTS --title "<title> (#$ARGUMENTS)"`. It makes the one squash commit, deletes the branch, removes its worktree when git allows it, and closes the issue and clears its Relevo state. It refuses and changes nothing if the base branch is not checked out or the tree is not clean; if it reports a worktree it could not remove, give its path.
 7. **Report.** The issue, the merge commit, that the issue is closed, and that the work is only in this repository. Nothing else of the report of a merge below applies: there is no pull request to promote it with.
 
-A stop at any of these steps ends its report as "Stopped without merging" below says, reading the labels as it says. When the cause is not the review (another branch checked out, a dirty tree) and the review recorded as passed still holds, because `ship-local.mjs check` asks for neither `/relevo:review` nor `/relevo:fix`, run instead `node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --state in-review --reason local --issue $ARGUMENTS`.
+A stop at any of these steps ends its report as "Stopped without merging" below says, reading the labels as it says. When the cause is not the review (another branch checked out, a dirty tree) and the review recorded as passed still holds, because `ship-local.mjs check` asks for neither `/relevo:review` nor `/relevo:fix`, run instead `node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --conversation --state in-review --reason local --issue $ARGUMENTS`.
 
 ## Steps
 
@@ -169,7 +169,7 @@ Finish with one short block: the issue, the pull request, the merge commit, that
 Then the step of a closed issue, from the same table the comments use, printed as it is:
 
 ```bash
-node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --state closed --issue $ARGUMENTS
+node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --state closed --issue $ARGUMENTS --conversation
 ```
 
 Add that the promotion is from `<base>` to `<release>`, with a version tag, and that `ship` does not do it.
@@ -178,10 +178,12 @@ When the repository has the ship workflow (`.github/workflows/relevo-ship.yml`),
 
 ### Stopped without merging
 
+Every call of this report has `--conversation`, which adds the recommendation of a new conversation when the person can run the step; never write it yourself and never post it on the issue. A stop that keeps an instruction of its own to run a command adds after it the line of `node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --note`.
+
 This applies to every stop above, at whatever step. After the reasons, read the issue as it is now (`node ${CLAUDE_PLUGIN_ROOT}/scripts/tracker.mjs issue-get $ARGUMENTS --fields labels,state`) and end with its state and its next step:
 
 ```bash
-node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --labels "<the issue's labels, comma separated>" --issue $ARGUMENTS
+node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --labels "<the issue's labels, comma separated>" --issue $ARGUMENTS --conversation
 ```
 
-When the issue is closed, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --state closed --issue $ARGUMENTS` instead. Name the state the script prints and give the step it prints: never say that the issue is on a state you did not read.
+When the issue is closed, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --conversation --state closed --issue $ARGUMENTS` instead. Name the state the script prints and give the step it prints: never say that the issue is on a state you did not read.
