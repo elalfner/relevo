@@ -140,6 +140,7 @@ Ask one more question, apart from the approval of the drafts and with its own an
 - On `ready` only, for each issue: `node ${CLAUDE_PLUGIN_ROOT}/scripts/label-change.mjs --to ready --current ""` and apply the result with `node ${CLAUDE_PLUGIN_ROOT}/scripts/tracker.mjs state-set <n> --add <names>`. Nothing starts: say how to build each one, the `go` label or `/relevo:go <n>` on a machine.
 - On `ready` and `go`: apply `ready` as above, then apply `go` in a command of its own, after `ready`: `node ${CLAUDE_PLUGIN_ROOT}/scripts/label-change.mjs --to go --current "<the labels>"` and `tracker.mjs state-set <n> --add <names>`. The cloud then evaluates each issue. An issue that depends on another one that is not merged will be blocked by the cloud by itself; say so.
 - On nothing, or silence, apply nothing and remind the person that an issue is built only after it is approved with `ready`, and that is the moment to read it once more, because the text that is approved is the text that is built: an edit after `ready` withdraws the approval.
+- **A new conversation.** Only after the person has answered the offer, never in the message that asks it: when the answer leaves them a command to run (nothing or `ready`), add once, next to that step, the line that `node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --note` prints, as it is. When the answer was `ready` and `go`, the cloud builds it: add nothing. Never put that line in an issue or a comment.
 
 ## Updating an existing issue
 

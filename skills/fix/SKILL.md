@@ -154,7 +154,9 @@ Finish with one short block: the issue, the iteration, what changed, the kind of
 End with the next step of the state the issue is in after the fix, from the same table the comments use. Pass the labels the issue has after step 7, and print the lines it gives as they are:
 
 ```bash
-node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --labels "<the issue's labels, comma separated>" --issue <issue>
+node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --labels "<the issue's labels, comma separated>" --issue <issue> --conversation
 ```
 
-This is for a fix that finished. A fix that stopped keeps the instruction of the step where it stopped (for example, to run `/relevo:fix <issue>` again).
+`--conversation` adds the recommendation of a new conversation when the person can run the step; never write it yourself and never post it on the issue.
+
+This is for a fix that finished. A fix that stopped keeps the instruction of the step where it stopped (for example, to run `/relevo:fix <issue>` again); when that instruction names a command, add after it the line of `node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --note`.

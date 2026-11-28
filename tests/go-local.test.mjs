@@ -53,6 +53,7 @@ test('Scenario: Local build - a worktree from the base branch, claude -p with th
   assert.deepEqual(claude.args, ['-p', '/relevo:go 42', ...runFlags(config, { json: true })]);
   assert.equal(claude.cwd, r.worktree);
   assert.equal(claude.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, '1');
+  assert.equal(claude.env.RELEVO_UNATTENDED, '1');
 });
 
 test('a run that ends with work not committed in its worktree keeps the worktree', async () => {
@@ -86,7 +87,7 @@ test('Scenario: Local build with Antigravity - agent-guard run with limits, --se
   assert.equal(at('--effort'), 'high');
   assert.ok(!at('--settings').startsWith(plan.worktree));
   assert.ok(!at('--summary').startsWith(plan.worktree));
-  assert.deepEqual(plan.env, { RELEVO_AGENT: 'antigravity' });
+  assert.deepEqual(plan.env, { RELEVO_UNATTENDED: '1', RELEVO_AGENT: 'antigravity' });
 
   const prepared = [];
   const removed = [];

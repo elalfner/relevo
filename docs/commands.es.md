@@ -84,6 +84,8 @@ El número de un issue `ready`. En la nube corre cuando alguien pone la etiqueta
 
 Usa la sesión cuando quieras mirar e intervenir; usa `--local` para dejarlo corriendo con los mismos límites que la nube.
 
+**Una conversación por comando.** Cada turno de una conversación vuelve a enviar todo lo dicho antes, así que cuanto más larga es, más tokens cuesta cada paso. Ejecuta cada comando de Relevo en una conversación nueva: el issue, su rama y sus comentarios guardan lo que necesita el siguiente. El único paso que depende de la conversación es `think` seguido de `issue`: guarda el acuerdo cuando `think` lo ofrezca y luego ejecuta `/relevo:issue <ruta>`.
+
 ### `/relevo:review [issue-number]`
 
 El número de un issue `built`. Empieza la revisión en el dispositivo o en un navegador, muestra un resumen corto, la lista de capturas y la lista de verificación, y te espera. Tú escribes `ok 1 2`, `fail 3 <qué pasó>`, `capture <nombre>`, `waive <n> <motivo>` o `done`.

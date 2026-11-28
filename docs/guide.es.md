@@ -48,6 +48,8 @@ Un issue está siempre en un estado, que muestra una etiqueta (un `draft` y un i
 
 Antes de que haya un issue, `/relevo:think` explora la idea y `/relevo:issue` lo escribe. `/relevo:status` muestra quién espera a quién.
 
+**Una conversación por comando.** Cada turno de una conversación vuelve a enviar todo lo dicho antes, así que cuanto más larga es, más tokens cuesta cada paso. Ejecuta cada comando de Relevo en una conversación nueva: el issue, su rama y sus comentarios guardan lo que necesita el siguiente. El único paso que depende de la conversación es `think` seguido de `issue`: guarda el acuerdo cuando `think` lo ofrezca y luego ejecuta `/relevo:issue <ruta>`.
+
 ## Qué hago cuando…
 
 ### La revisión encontró una falla

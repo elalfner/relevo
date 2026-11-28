@@ -96,9 +96,17 @@ This is best effort. It prints nothing and does nothing outside that workflow, a
 
 In the cloud the workflow starts this skill with the decision already made. A person can also start it on their machine: `node ${CLAUDE_PLUGIN_ROOT}/scripts/go-local.mjs <issue>` runs it in a separate git worktree, with the same limits and tool lists as the workflow, and removes the worktree when it ends cleanly.
 
-**When `$ARGUMENTS` has `--local`**, do not build in this session: run `node ${CLAUDE_PLUGIN_ROOT}/scripts/go-local.mjs <issue>` (with `--retry` or `--resume` when `$ARGUMENTS` has it) as a background command of this session (the Bash tool with `run_in_background`), then print `node ${CLAUDE_PLUGIN_ROOT}/scripts/go-local.mjs status <issue>` as the command that shows its progress, say that the build prints a line when something changes, and end your turn. Do not ask again for the progress at intervals and do not poll: you are told when the command ends. When the command ends, report how it ended from what it printed (its result, what the run used, the status), without the person asking. The build happens in the process that script starts, in its own worktree and with the closed tool lists, which a plain session does not have, and its progress is kept on this machine, not posted on the issue.
+**When `$ARGUMENTS` has `--local`**, do not build in this session: run `node ${CLAUDE_PLUGIN_ROOT}/scripts/go-local.mjs <issue>` (with `--retry` or `--resume` when `$ARGUMENTS` has it) as a background command of this session (the Bash tool with `run_in_background`), then print `node ${CLAUDE_PLUGIN_ROOT}/scripts/go-local.mjs status <issue>` as the command that shows its progress, say that the build prints a line when something changes, and end your turn. Say no warning about the conversation here. Do not ask again for the progress at intervals and do not poll: you are told when the command ends. When the command ends, report how it ended from what it printed (its result, what the run used, the status), without the person asking, and end that report with the next step as "Report" says, with `--conversation`, so that it recommends a new conversation when the person has a command to run. The build happens in the process that script starts, in its own worktree and with the closed tool lists, which a plain session does not have, and its progress is kept on this machine, not posted on the issue.
 
-**In an interactive session** (started by hand without `--decision` and without `--local`), do not build in the folder you were started in: another session may be building another issue there, and the person may have changes of their own. Before step 0, make a worktree for the issue:
+**In an interactive session** (started by hand without `--decision` and without `--local`), do not build in the folder you were started in: another session may be building another issue there, and the person may have changes of their own. Before step 0, make a worktree for the issue. First, and only once, say the warning about the conversation, and go on without waiting for an answer:
+
+```bash
+node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --build-warning --issue <issue>
+```
+
+Print what it gives, as it is. It prints nothing in a run that nobody watches (the process of `go-local.mjs`, the cloud), and then you say nothing.
+
+Then make the worktree:
 
 ```bash
 node ${CLAUDE_PLUGIN_ROOT}/scripts/go-worktree.mjs create <issue>
@@ -439,7 +447,9 @@ Finish with one short block: the issue, the outcome (`built`, `needs-spec`, `bui
 End with the next step, from the same table the comments use:
 
 ```bash
-node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --state <built|needs-spec|build-failed|blocked|queued> --issue <issue>
+node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --state <built|needs-spec|build-failed|blocked|queued> --issue <issue> --conversation
 ```
 
-Add `--reason missing|ambiguous` for `needs-spec` and `--reason fix|delete-branch|restricted|rebuild|partial|schema` for `build-failed` (`rebuild` when the branch was not pushed: `unsafe` or `not_pushed`, there is no branch to fix; `partial` when a checkpoint was refused after earlier ones were pushed). For the other gate decisions (`denied`, `no-assignee`) the comment already says what to do.
+Print the lines it gives as they are. `--conversation` adds the recommendation of a new conversation when the person can run the step, and nothing in a run that nobody watches; never write it yourself and never put it in a comment of the issue.
+
+Add `--reason missing|ambiguous` for `needs-spec` and `--reason fix|delete-branch|restricted|rebuild|partial|schema` for `build-failed` (`rebuild` when the branch was not pushed: `unsafe` or `not_pushed`, there is no branch to fix; `partial` when a checkpoint was refused after earlier ones were pushed). For the other gate decisions (`denied`, `no-assignee`) the comment already says what to do. When a run stops earlier with an instruction to run a command (a `report` decision of the plan, a refused `--retry` or `--resume`, a failed preflight), add after it the line of `node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --note`.
