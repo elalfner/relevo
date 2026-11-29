@@ -2,7 +2,7 @@
 
 [English](commands.md) · Español
 
-Se distribuye como un plugin de Claude Code llamado `relevo`:
+Se distribuye como un plugin llamado `relevo`, para Claude Code y para Antigravity:
 
 | Comando | Qué hace |
 |---|---|
@@ -15,6 +15,8 @@ Se distribuye como un plugin de Claude Code llamado `relevo`:
 | `/relevo:ship` | Verifica la aprobación, archiva la spec, mergea y cierra el ciclo |
 | `/relevo:status` | Quién espera a quién, más un resumen diario |
 | `/relevo:doctor` | Comprueba que el entorno y los ajustes del repositorio son correctos, incluidas las herramientas y skills que pide cada [perfil de stack](stacks.es.md) |
+
+En una terminal, `relevo install [--tools claude,antigravity] [--scope user|project|local]` instala el plugin para las herramientas que nombres, o para las que estén en el path (`claude`, `agy`): con las dos pregunta si hay terminal e instala para ambas si no la hay. `local` es solo de Claude Code. Ver [Instalación](install.es.md).
 
 ## Cada comando, con sus argumentos
 

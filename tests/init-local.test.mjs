@@ -117,3 +117,49 @@ test('without the answers the CLI says what is missing and writes nothing', () =
   assert.equal(existsSync(join(dir, 'relevo.yml')), false);
   rmSync(dir, { recursive: true, force: true });
 });
+
+test('Scenario: Antigravity only - writes agent.build antigravity and limits.run_max_tokens, no run_max_cost, and validates', () => {
+  const answers = { platforms: ANSWERS.platforms, tools: ['antigravity'], tokens: 2000000, language: 'en' };
+  const plan = planLocalInit({ facts: FACTS, answers });
+  assert.deepEqual(plan.questions, []);
+  const text = plan.items.find((i) => i.id === 'config.write').text;
+  assert.match(text, /build: antigravity/);
+  assert.match(text, /run_max_tokens: 2000000/);
+  assert.doesNotMatch(text, /run_max_cost/);
+  const { ok, config, errors } = loadConfig(text);
+  assert.equal(ok, true, JSON.stringify(errors));
+  assert.equal(config.agent.build, 'antigravity');
+  assert.equal(config.limits.run_max_tokens, 2000000);
+  assert.equal(config.limits.run_max_cost, null);
+});
+
+test('Scenario: Both tools - writes agent.build claude (default) with both run_max_cost and run_max_tokens, and validates', () => {
+  const answers = { platforms: ANSWERS.platforms, tools: ['claude', 'antigravity'], cost: 5, tokens: 2000000, language: 'es' };
+  const plan = planLocalInit({ facts: FACTS, answers });
+  assert.deepEqual(plan.questions, []);
+  const text = plan.items.find((i) => i.id === 'config.write').text;
+  assert.doesNotMatch(text, /build: antigravity/);
+  assert.match(text, /run_max_cost: 5/);
+  assert.match(text, /run_max_tokens: 2000000/);
+  const { ok, config, errors } = loadConfig(text);
+  assert.equal(ok, true, JSON.stringify(errors));
+  assert.equal(config.agent.build, 'claude');
+  assert.equal(config.limits.run_max_cost, 5);
+  assert.equal(config.limits.run_max_tokens, 2000000);
+});
+
+test('Scenario: A missing limit - antigravity without tokens asks for tokens and writes nothing', () => {
+  const agyOnly = planLocalInit({ facts: FACTS, answers: { platforms: ANSWERS.platforms, tools: ['antigravity'] } });
+  assert.deepEqual(agyOnly.questions, ['tokens']);
+  assert.equal(agyOnly.items.some((i) => i.id === 'config.write' && i.status === 'todo'), false);
+
+  const both = planLocalInit({ facts: FACTS, answers: { platforms: ANSWERS.platforms, tools: ['claude', 'antigravity'], cost: 5 } });
+  assert.deepEqual(both.questions, ['tokens']);
+});
+
+test('Claude-only output with explicit tools matches the default output', () => {
+  assert.equal(
+    renderLocalConfig({ base: 'main', tools: ['claude'], cost: 5, language: 'en', platforms: ANSWERS.platforms }),
+    renderLocalConfig({ base: 'main', cost: 5, language: 'en', platforms: ANSWERS.platforms }),
+  );
+});

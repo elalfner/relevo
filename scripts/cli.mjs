@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // relevo init | install | update | doctor | qa-report | version. See scripts/lib/cli.mjs and scripts/lib/init-tools.mjs. `install`
-// and `init` without --scope ask where, in a terminal, with the project preselected; `init` also asks for the tools.
+// and `init` without --scope ask where, in a terminal, with the project preselected; `init` also asks for the tools, and
+// `install` does when both Claude Code and Antigravity are on the path.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { USAGE, execute, isInsideGitRepo, parseArgs, resolveScope, scopeChoices } from './lib/cli.mjs';
-import { TOOLS, initScopeChoices, parseInitArgs, repoRoot, resolveInitScope, runInit, runUpdate } from './lib/init-tools.mjs';
+import { USAGE, execute, isInsideGitRepo, parseArgs, resolveInstallTools, resolveScope, scopeChoices } from './lib/cli.mjs';
+import { TOOLS, initScopeChoices, parseInitArgs, repoRoot, resolveInitScope, runInit, runInstall, runUpdate } from './lib/init-tools.mjs';
 import { select, selectMany } from './lib/select.mjs';
 import { findRepo } from './lib/gh-web.mjs';
 import { realGh } from './lib/github.mjs';
@@ -78,11 +79,22 @@ if (parsed.command === 'qa-report') {
 }
 
 let { scope } = parsed;
-if (parsed.command === 'install' && has('claude')) {
+if (parsed.command === 'install') {
+  const resolvedTools = resolveInstallTools({ given: parsed.tools, has, interactive });
+  if (resolvedTools.error) finish({ code: 1, lines: resolvedTools.error });
+  let { tools } = resolvedTools;
+  if (resolvedTools.ask) {
+    tools = await selectMany({ title: 'Which tools should Relevo be installed for?', choices: TOOLS, initial: resolvedTools.preselected, input: process.stdin, output: process.stdout });
+    if (tools === null) cancel();
+    if (tools.length === 0) {
+      process.stdout.write('No tool chosen: nothing was installed.\n');
+      process.exit(0);
+    }
+  } else if (resolvedTools.reason) process.stdout.write(`relevo: ${resolvedTools.reason}.\n`);
   const inRepo = isInsideGitRepo(run);
   const resolved = resolveScope({ given: scope, interactive, inRepo });
   if (resolved.ask) {
-    const choices = scopeChoices({ cwd: process.cwd(), inRepo });
+    const choices = scopeChoices({ cwd: process.cwd(), inRepo, tools });
     scope = await select({
       title: 'Where should Relevo be installed?',
       choices,
@@ -95,6 +107,7 @@ if (parsed.command === 'install' && has('claude')) {
     scope = resolved.scope;
     if (resolved.reason) process.stdout.write(`relevo: ${resolved.reason}.\n`);
   }
+  finish(runInstall({ tools, scope }, deps));
 }
 
 if (parsed.command === 'update') finish(runUpdate({ scope, force: Boolean(parsed.force) }, deps));

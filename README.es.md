@@ -24,12 +24,20 @@ claude plugin install relevo@relevo
 
 Reinicia Claude Code en tu proyecto y ejecuta `/relevo:doctor` para ver qué falta todavía. Qué necesitas y los primeros pasos están en [Instalación](docs/install.es.md).
 
-Necesitas: Claude Code, git, GitHub y su CLI, Node 20.19 o superior y OpenSpec.
+Con Antigravity, con o sin Claude Code, un comando lo instala (necesita la CLI de Antigravity, `agy`); después escribe `/relevo:doctor` en Antigravity:
+
+```bash
+npx @elalfner/relevo install --tools antigravity
+```
+
+No ejecutes `agy plugin install https://github.com/elalfner/relevo`: copia las fuentes sin generarlas, así que los scripts y los agents de Relevo no pueden ejecutarse.
+
+Necesitas: Claude Code o Antigravity, git, GitHub y su CLI, Node 20.19 o superior y OpenSpec.
 
 <details>
 <summary>¿Prefieres un solo comando? Usa npm</summary>
 
-`npm install -g @elalfner/relevo` te da `relevo install`, que pregunta dónde instalarlo (el proyecto viene preseleccionado; `relevo install --scope project` se salta la pregunta), `relevo update` y `relevo doctor`.
+`npm install -g @elalfner/relevo` te da `relevo install`, que lo instala para las herramientas que encuentra (Claude Code, Antigravity), pregunta dónde instalarlo (el proyecto viene preseleccionado; `relevo install --scope project` se salta la pregunta), `relevo update` y `relevo doctor`.
 
 ```bash
 npm install -g @elalfner/relevo

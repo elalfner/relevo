@@ -393,3 +393,19 @@ test('no page says that applying ready starts a build, and the pause keeps a go 
   assert.match(read('docs/security.md'), /`lastEditedAt`/);
   assert.match(read('docs/security.es.md'), /`lastEditedAt`/);
 });
+
+test('Scenario: A stale statement - no page says a limit is refused with the other agent, and install pages name relevo init --tools antigravity and warn against raw agy plugin install', () => {
+  const pages = PAGES.flatMap((p) => [`docs/${p}.md`, `docs/${p}.es.md`]).concat(['README.md', 'README.es.md']).filter(exists);
+  const stale = [
+    /limits\.run_max_cost[^\n]*refused with `?antigravity`?/i,
+    /limits\.run_max_tokens[^\n]*refused with `?claude`?/i,
+    /limits\.run_max_cost[^\n]*se rechaza con `?antigravity`?/i,
+    /limits\.run_max_tokens[^\n]*se rechaza con `?claude`?/i,
+  ];
+  pages.forEach((f) => stale.forEach((re) => assert.doesNotMatch(read(f), re, `${f}: ${re}`)));
+  for (const f of ['docs/install.md', 'docs/install.es.md']) {
+    const text = read(f);
+    assert.match(text, /relevo init --tools antigravity/, f);
+    assert.match(text, /agy plugin install https:\/\/github\.com\/elalfner\/relevo/, f);
+  }
+});

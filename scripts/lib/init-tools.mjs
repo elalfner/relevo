@@ -57,7 +57,7 @@ export function repoRoot(run) {
 const NEXT_STEP = 'Next: /relevo:init (the skill) sets up the labels and the rules of the repository; it is a separate step from this command.';
 
 /** Sets up each tool, in order, and stops at the first failure. Returns { code, lines }. */
-export function runInit({ tools, scope, force = false }, deps) {
+export function runInit({ tools, scope, force = false, nextStep = true }, deps) {
   const lines = [];
   for (const tool of tools) {
     lines.push(`== ${TOOLS.find((t) => t.value === tool).label.split(':')[0]}`);
@@ -68,8 +68,20 @@ export function runInit({ tools, scope, force = false }, deps) {
     lines.push(...r.lines);
     if (r.code !== 0) return { code: r.code, lines };
   }
-  lines.push(NEXT_STEP);
+  if (nextStep) lines.push(NEXT_STEP);
   return { code: 0, lines };
+}
+
+/**
+ * `relevo install` for the tools already resolved, with the scope of `install`. Claude Code alone is `execute` as it
+ * always was; with Antigravity the plugin is rendered the way `init` does it. Returns { code, lines }.
+ */
+export function runInstall({ tools, scope }, deps) {
+  if (!tools.includes('antigravity')) return execute({ command: 'install', scope }, deps);
+  if (scope === 'local') {
+    return { code: 1, lines: ['Antigravity has no local scope; nothing was changed.', 'Use --scope project or --scope user, or --tools claude for the local scope of Claude Code.'] };
+  }
+  return runInit({ tools, scope: scope === 'user' ? 'machine' : 'project', nextStep: false }, deps);
 }
 
 /**

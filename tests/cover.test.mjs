@@ -45,9 +45,17 @@ test('Scenario: the usage record names no private repository or person', () => {
   assert.doesNotMatch(usage(), /github\.com|bitbucket|[\w.-]+\/[\w.-]+#\d|@[a-z]/i);
 });
 
-test('Scenario: Antigravity is not on the cover and the install page keeps it', () => {
-  for (const file of Object.keys(COVERS)) assert.doesNotMatch(read(file), /antigravity/i, file);
-  for (const page of ['docs/install.md', 'docs/install.es.md']) assert.match(read(page), /relevo init[\s\S]*Antigravity|Antigravity[\s\S]*relevo init/, page);
+test('Scenario: Antigravity installation is on the cover and the install page, with the warning against raw agy plugin install', () => {
+  for (const file of Object.keys(COVERS)) {
+    const text = read(file);
+    assert.match(text, /npx @elalfner\/relevo install --tools antigravity/, file);
+    assert.match(text, /agy plugin install https:\/\/github\.com\/elalfner\/relevo/, file);
+  }
+  for (const page of ['docs/install.md', 'docs/install.es.md']) {
+    const text = read(page);
+    assert.match(text, /relevo init[\s\S]*Antigravity|Antigravity[\s\S]*relevo init/, page);
+    assert.match(text, /agy plugin install https:\/\/github\.com\/elalfner\/relevo/, page);
+  }
 });
 
 test('Scenario: looking for a command, in the collapsed section about the logo', () => {

@@ -4,7 +4,7 @@ English · [Español](install.es.md)
 
 New here? [Get started](get-started.md) takes you from nothing to your first merged pull request, step by step. This page is the reference for what you need.
 
-Relevo is a Claude Code plugin. In a terminal:
+Relevo is a plugin for Claude Code and for Antigravity. For Claude Code, in a terminal:
 
 ```bash
 claude plugin marketplace add elalfner/relevo --sparse .claude-plugin
@@ -13,6 +13,14 @@ claude plugin install relevo@relevo
 
 That installs it for every project of the machine. To install it for one repository only, add `--scope project` to the second command (shared with the team through `.claude/settings.json`) or `--scope local` (only you). Only the plugin is installed (scripts, skills, agents, stack profiles and templates); the documentation is online.
 
+For Antigravity, with or without Claude Code, one command (it needs the Antigravity CLI, `agy`, on the path); then type `/relevo:doctor` in Antigravity:
+
+```bash
+npx @elalfner/relevo install --tools antigravity
+```
+
+**Do not install the repository URL with `agy plugin install https://github.com/elalfner/relevo`.** It copies the sources without rendering them, so Relevo's scripts and agents cannot run (`/relevo:doctor` flags it as a failure and gives the replacement command). Run `relevo init --tools antigravity` (or the command above) instead.
+
 A shortcut, if you prefer one command: `npm install -g @elalfner/relevo` gives you `relevo install`, which asks where to install it (the project is preselected; `relevo install --scope project` skips the question), `relevo update` and `relevo doctor`.
 
 ```bash
@@ -20,7 +28,13 @@ npm install -g @elalfner/relevo
 relevo install
 ```
 
-Restart Claude Code in your project and run `/relevo:doctor` to see what is still missing.
+`relevo install` is for the tools it finds, `claude` and `agy`:
+
+- **One of them:** it installs for that one. With neither, it stops and says where to get each.
+- **Both:** in a terminal it asks which (both preselected); without a terminal it installs for both and says so. `--tools claude`, `--tools antigravity` or `--tools claude,antigravity` chooses without asking, and a chosen tool that is missing stops it before anything is installed.
+- **Scope:** `--scope user` (the machine) and `--scope project` work for both tools. `--scope local` exists only in Claude Code, so it is refused when Antigravity is among the tools.
+
+Restart Claude Code in your project (or open Antigravity) and run `/relevo:doctor` to see what is still missing.
 
 ## What is installed
 
@@ -31,7 +45,7 @@ Restart Claude Code in your project and run `/relevo:doctor` to see what is stil
 
 ## Other tools: Antigravity
 
-Claude Code installs the plugin by itself. Another tool gets a plugin rendered for it from the same sources, with the same commands (`/relevo:go`, `/relevo:issue`, …). `relevo init` sets it up:
+Claude Code installs the plugin by itself (with `claude plugin`). Another tool gets a plugin rendered for it from the same sources, with the same commands (`/relevo:go`, `/relevo:issue`, …). `relevo init` sets it up:
 
 ```bash
 relevo init
@@ -39,7 +53,7 @@ relevo init --tools claude,antigravity --scope project
 ```
 
 - **Which tools, and where.** In a terminal it asks which tools (Claude Code, Antigravity) and whether the scope is the project or the machine, with the project preselected inside a git repository. `--tools`, `--scope project|machine` and `--yes` skip the questions, and without a terminal it never waits.
-- **Claude Code:** the same as `relevo install`; nothing is rendered for it.
+- **Claude Code:** the same as `relevo install --tools claude`; nothing is rendered for it.
 - **Antigravity, project:** the plugin is written into `.agents/plugins/relevo/`, which the IDE, the App and the CLI read. Commit it to share it. A file `.relevo-adapter.json` inside it records the version and a hash of each file.
 - **Antigravity, machine:** the plugin is rendered and installed with `agy plugin install` (it needs the Antigravity CLI, `agy`, on the path) into `~/.gemini/config/plugins/relevo/`.
 - **Keep it current.** `relevo update` renders the plugin again, and `relevo doctor` (and `/relevo:doctor`) report a missing file, a file from another version and a file edited by hand. `update` does not overwrite an edited file unless you pass `--force`.
@@ -74,7 +88,7 @@ From then on, anyone who opens the repository in Claude Code on the web finds th
 
 ## What you need
 
-- **Claude Code**, where the plugin runs.
+- **Claude Code or Antigravity**, where the plugin runs.
 - **A GitHub repository.** Version 1 uses GitHub for issues, pull requests and Actions.
 - **A project in Flutter, Vue, Laravel or Supabase.** They are the stacks Relevo ships a profile for; for Flutter, `review` works today with Android on a device (the web needs the autopilot, which is off by default); Laravel and Supabase are reviewed with their own tests. Other stacks are declared in [Stacks and platforms](stacks.md).
 - **Tools Relevo works with but does not bundle:** the [OpenSpec](https://github.com/Fission-AI/OpenSpec) command-line tool (Node.js 20.19 or newer), `git`, the GitHub CLI (`gh`), the toolchain of your platform and, for `think`, the skills listed in [Commands](commands.md#skills-that-think-uses). `/relevo:init` offers to install what is missing, one command at a time.

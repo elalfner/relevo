@@ -9,10 +9,25 @@ import { platformsBlock } from './init.mjs';
 
 export const ISSUES_KEEP = '.relevo/issues/.gitkeep';
 export const DEFAULT_COST = 5;
+export const DEFAULT_TOKENS = 2000000;
+export const LOCAL_TOOLS = ['claude', 'antigravity'];
 const item = (id, status, description, extra = {}) => ({ id, status, description, ...extra });
 
-/** The relevo.yml of a local project: one person, `files`, the prototype depth and a cost limit for an unattended run. */
-export function renderLocalConfig({ base, cost, language, platforms }) {
+function normalizeTools(tools) {
+  if (tools === undefined || tools === null) return ['claude'];
+  if (!Array.isArray(tools) || tools.length === 0) throw new Error('tools must be a non-empty list of claude, antigravity');
+  const unique = [...new Set(tools)];
+  const unknown = unique.filter((t) => !LOCAL_TOOLS.includes(t));
+  if (unknown.length > 0) throw new Error(`unknown tool "${unknown[0]}"; the tools are ${LOCAL_TOOLS.join(', ')}`);
+  return unique;
+}
+
+/** The relevo.yml of a local project: one person, `files`, the prototype depth and the limit(s) for the chosen tool(s). */
+export function renderLocalConfig({ base, tools = ['claude'], cost = null, tokens = null, language, platforms }) {
+  const chosen = normalizeTools(tools);
+  const usesClaude = chosen.includes('claude');
+  const usesAntigravity = chosen.includes('antigravity');
+  const antigravityOnly = usesAntigravity && !usesClaude;
   return [
     '# relevo.yml: one per repository. `/relevo:init --local` created it for a project of one person on this machine.',
     '# Validate it with: node scripts/validate-config.mjs relevo.yml',
@@ -23,11 +38,13 @@ export function renderLocalConfig({ base, cost, language, platforms }) {
     'tracker: files          # issues are files under .relevo/issues/; no GitHub',
     'git_provider: local     # a built issue is merged into the base branch locally',
     'depth: prototype        # standard | prototype: prototype lowers the default effort and the questions of think; all five QA lenses run at both',
+    ...(antigravityOnly ? ['agent:', '  build: antigravity'] : []),
     platformsBlock(platforms).trimEnd(),
     // A browser has no manual review: without an autopilot level `/relevo:review` stops at its preflight.
     ...(Object.values(platforms ?? {}).some((p) => (p.targets ?? []).includes('web')) ? ['review:', '  autopilot: precheck   # a browser has no manual review; precheck drives the checks and you confirm each line'] : []),
     'limits:',
-    `  run_max_cost: ${cost}      # US dollars per unattended run`,
+    ...(usesClaude ? [`  run_max_cost: ${cost}      # US dollars per unattended run`] : []),
+    ...(usesAntigravity ? [`  run_max_tokens: ${tokens}   # tokens per unattended run`] : []),
     `language: ${language}`,
     '',
   ].join('\n');
@@ -36,7 +53,7 @@ export function renderLocalConfig({ base, cost, language, platforms }) {
 /**
  * @param {{ facts: { isRepo: boolean, hasCommit: boolean, branch: string|null, configText: string|null, config: object|null,
  *   issuesKeep: boolean, gitignoreText: string|null, openspec: string|null, openspecRoot: boolean, skills: Record<string, boolean> },
- *   answers: { platforms?: object, cost?: number, language?: string, base?: string } }} input
+ *   answers: { platforms?: object, tools?: string[], cost?: number, tokens?: number, language?: string, base?: string } }} input
  * @returns {{ items: object[], questions: string[], blocked: boolean }}  `questions` are the answers the plan still needs.
  */
 export function planLocalInit({ facts, answers = {} }) {
@@ -55,12 +72,15 @@ export function planLocalInit({ facts, answers = {} }) {
   if (facts.configText !== null) {
     items.push(facts.config ? item('config.write', 'ok', 'relevo.yml is a local project') : item('config.write', 'warning', 'relevo.yml is invalid: run `node scripts/validate-config.mjs relevo.yml` and fix what it names'));
   } else {
+    const tools = normalizeTools(answers.tools);
     const platforms = answers.platforms;
     const cost = answers.cost ?? null;
+    const tokens = answers.tokens ?? null;
     if (!platforms || Object.keys(platforms).length === 0) questions.push('platforms');
-    if (cost === null) questions.push('cost');
+    if (tools.includes('claude') && cost === null) questions.push('cost');
+    if (tools.includes('antigravity') && tokens === null) questions.push('tokens');
     if (questions.length === 0) {
-      const text = renderLocalConfig({ base, cost, language: answers.language ?? 'en', platforms });
+      const text = renderLocalConfig({ base, tools, cost, tokens, language: answers.language ?? 'en', platforms });
       const check = loadConfig(text);
       if (!check.ok) throw new Error(`the relevo.yml of a local project is not valid: ${check.errors.map((e) => e.message).join('; ')}`);
       items.push(item('config.write', 'todo', `Write relevo.yml (tracker files, base branch ${base}, depth prototype)`, { path: 'relevo.yml', text }));

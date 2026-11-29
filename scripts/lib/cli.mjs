@@ -1,5 +1,7 @@
-// The commands behind `relevo`. They only drive `claude plugin`, so Claude Code stays the one place that installs
+// The commands behind `relevo`. For Claude Code they only drive `claude plugin`, so it stays the one place that installs
 // and updates a plugin; nothing here writes a file. `run` and `has` are injected so a test can use a fake `claude`.
+// Which tools `install` is for is decided here; init-tools.mjs installs the ones that are not Claude Code.
+import { TOOLS } from './init-tools.mjs';
 
 export const MARKETPLACE = 'elalfner/relevo';
 export const MARKETPLACE_NAME = 'relevo';
@@ -11,7 +13,8 @@ export const USAGE = [
   '',
   '  init      set up Relevo for the tools your team uses (Claude Code, Antigravity), in the project or on the machine',
   '            relevo init [--tools claude,antigravity] [--scope project|machine] [--yes] [--force]',
-  '  install   add the marketplace and install the plugin; asks where in a terminal (project by default)',
+  '  install   install the plugin for Claude Code, Antigravity or both (the ones on the path); asks where in a terminal (project by default)',
+  '            relevo install [--tools claude,antigravity] [--scope user|project|local]    (local is Claude Code only)',
   '  update    update the marketplace and the plugin (without --scope, the installation of this project), and render again the plugins that init made; --force overwrites files edited by hand',
   '  doctor    check this repository (the same as /relevo:doctor); --all lists the checks that passed too',
   '  qa-report add up what QA stopped, from the comments of the repository (reads only)',
@@ -30,15 +33,23 @@ export function parseArgs(argv) {
   let scope = null;
   let force = false;
   let all = false;
+  let tools = null;
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
     if (arg === '--force' && command === 'update') force = true;
     else if (arg === '--all' && command === 'doctor') all = true;
-    else if (arg === '--scope') { scope = rest[i + 1]; i += 1; } else if (arg.startsWith('--scope=')) scope = arg.slice(8);
+    else if (command === 'install' && (arg === '--tools' || arg.startsWith('--tools='))) {
+      const value = arg === '--tools' ? rest[++i] : arg.slice(8);
+      const named = String(value ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+      const unknown = named.find((t) => !TOOLS.some((x) => x.value === t));
+      if (unknown) return { error: `unknown tool "${unknown}"; the tools are ${TOOLS.map((t) => t.value).join(', ')}` };
+      if (named.length === 0) return { error: '--tools needs at least one tool' };
+      tools = TOOLS.map((t) => t.value).filter((t) => named.includes(t));
+    } else if (arg === '--scope') { scope = rest[i + 1]; i += 1; } else if (arg.startsWith('--scope=')) scope = arg.slice(8);
     else return { error: `unknown option "${arg}"` };
   }
   if (scope !== null && !SCOPES.includes(scope)) return { error: `the scope must be one of ${SCOPES.join(', ')}` };
-  return { command, scope, ...(force ? { force } : {}), ...(all ? { all } : {}) };
+  return { command, scope, ...(tools ? { tools } : {}), ...(force ? { force } : {}), ...(all ? { all } : {}) };
 }
 
 function parseReportArgs(rest) {
@@ -55,6 +66,31 @@ function parseReportArgs(rest) {
   if (out.repo !== null && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(out.repo)) return { error: '--repo must be owner/name' };
   if (out.since !== null && !(/^\d{4}-\d{2}-\d{2}$/.test(out.since) && new Date(`${out.since}T00:00:00Z`).toJSON()?.startsWith(out.since))) return { error: '--since must be a date as YYYY-MM-DD' };
   return out;
+}
+
+const NEEDS = {
+  claude: { command: 'claude', name: 'Claude Code', url: 'https://code.claude.com/docs' },
+  antigravity: { command: 'agy', name: 'Antigravity CLI', url: 'https://antigravity.google/docs/getting-started?tab=cli' }
+};
+
+/**
+ * Which tools `install` is for: { tools, reason? }, { ask, preselected } or { error: lines }. Named tools win and all
+ * of them must be on the path; otherwise the ones found are used, and with both a terminal is asked. Nothing waits
+ * without a terminal.
+ */
+export function resolveInstallTools({ given = null, has, interactive = false }) {
+  const found = Object.keys(NEEDS).filter((t) => has(NEEDS[t].command));
+  if (given) {
+    const missing = given.filter((t) => !found.includes(t));
+    if (missing.length === 0) return { tools: given };
+    return { error: [...missing.map((t) => `${NEEDS[t].name} is required and "${NEEDS[t].command}" was not found on the path. Install it: ${NEEDS[t].url}`), 'Run this command again afterwards; nothing was changed.'] };
+  }
+  if (found.length === 1) return { tools: found };
+  if (found.length === 0) {
+    return { error: ['Relevo needs Claude Code or Antigravity CLI, and neither "claude" nor "agy" was found on the path.', ...Object.values(NEEDS).map((n) => `Install ${n.name}: ${n.url}`), 'Run this command again afterwards; nothing was changed.'] };
+  }
+  if (interactive) return { ask: true, preselected: found };
+  return { tools: found, reason: 'no --tools given and no terminal: "claude" and "agy" are both on the path, so Relevo is installed for Claude Code and Antigravity (--tools picks one)' };
 }
 
 /** Whether the folder is inside a git work tree; `run` is the injected runner. A missing git counts as no. */
@@ -76,12 +112,14 @@ export function resolveScope({ given = null, interactive = false, inRepo = false
   return { scope: preferred, reason: `no --scope given and no terminal: ${why}` };
 }
 
-/** The choices of the list; the project says which folder gets the settings file. */
-export function scopeChoices({ cwd, inRepo }) {
+/** The choices of the list; the project says what is written there. Only Claude Code has the `local` scope. */
+export function scopeChoices({ cwd, inRepo, tools = ['claude'] }) {
+  const antigravity = tools.includes('antigravity');
+  const wrote = antigravity ? 'files in the repository' : 'declared in .claude/settings.json';
   return [
-    { value: 'project', label: `Project (${cwd})${inRepo ? '' : ' [not a git repository]'}: declared in .claude/settings.json, shared with your team` },
+    { value: 'project', label: `Project (${cwd})${inRepo ? '' : ' [not a git repository]'}: ${wrote}, shared with your team` },
     { value: 'user', label: 'Machine: every project of this machine' },
-    { value: 'local', label: 'Only me, in this project: not shared' }
+    ...(antigravity ? [] : [{ value: 'local', label: 'Only me, in this project: not shared' }])
   ];
 }
 
