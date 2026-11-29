@@ -117,6 +117,42 @@ test('Scenario: the life of an issue in the guide says what the hand-off message
   });
 });
 
+// ---------- what comes next, on the cover
+
+// The states where a person acts have a line on the cover; the rest have none. A new state has to join one list.
+const HAND_OFFS = ['draft', 'ready', 'built', 'in-review', 'pr-open', 'needs-spec', 'build-failed', 'changes-requested', 'needs-reviewer'];
+const NO_LINE = ['queued', 'building', 'blocked', 'ship', 'urgent', 'go', 'local', 'closed'];
+const NEXT_ON_COVER = {
+  'README.md': { language: 'en', title: 'What comes next at each step', waits: /other states are waits/, none: /no command/, guide: 'docs/guide.md#the-life-of-an-issue' },
+  'README.es.md': { language: 'es', title: 'Qué sigue en cada paso', waits: /demás estados son esperas/, none: /sin comando/, guide: 'docs/guide.es.md#la-vida-de-un-issue' },
+};
+
+test('Scenario: the cover says what comes next at each hand-off, with the command and the role of the table', () => {
+  assert.deepEqual([...HAND_OFFS, ...NO_LINE].sort(), [...NEXT_STEP_STATES].sort(), 'every state of the table has a line on the cover or is listed as having none');
+  for (const [f, { language, title, waits, none, guide }] of Object.entries(NEXT_ON_COVER)) {
+    // Right below the cards: nothing but space between their table and the section, which is closed.
+    const below = read(f).split(/relevo-state-review-white\.svg[\s\S]*?<\/table>/)[1]?.split(/^## /m)[0] ?? '';
+    const block = below.match(/^\s*<details>\n<summary><b>(.+?)<\/b><\/summary>\n([\s\S]*?)<\/details>\s*$/);
+    assert.ok(block, `${f}: no collapsed section right below the hand-off cards`);
+    const [, summary, body] = block;
+    assert.equal(summary, title, f);
+    assert.doesNotMatch(body, /^\|/m, `${f}: the section links the guide, it copies no table`);
+    assert.ok(body.split('\n').some((l) => waits.test(l) && l.includes(`](${guide})`)), `${f}: no sentence about the waits that links ${guide}`);
+
+    const lines = [...body.matchAll(/^- `([a-z-]+)`(.*)$/gm)].map((m) => ({ state: m[1], text: m[2] }));
+    assert.deepEqual(lines.map((l) => l.state), HAND_OFFS, `${f}: one line per hand-off`);
+    for (const { state, text } of lines) {
+      const step = nextStep({ state, issue: 7, language });
+      const command = step.command?.replace('7', '<n>') ?? null;
+      const given = [...text.matchAll(/`(\/relevo:[^`]+)`/g)].map((m) => m[1]);
+      assert.deepEqual(given, command ? [command] : [], `${f}: the line of ${state} does not give the command of the table`);
+      if (!command) assert.match(text, none, `${f}: the line of ${state} does not say that there is no command`);
+      const who = command ? step.line.split(`${step.command} (`)[1].split(')')[0] : step.line.match(/\(([^()]+)\)\.$/)[1];
+      assert.ok(text.endsWith(` · ${who}`), `${f}: the line of ${state} does not say that ${who} runs it`);
+    }
+  }
+});
+
 test('the guide answers the situations the plan listed, with the command of each', () => {
   const need = {
     'docs/guide.md': [/review found/i, /asks for changes|requested changes/i, /QA fail|build-failed/i, /quota|usage limit/i, /do not know|don't know/i, /fix or a new issue/i, /cloud, local or both/i, /public/i],
