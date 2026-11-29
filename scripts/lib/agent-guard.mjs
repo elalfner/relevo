@@ -17,12 +17,13 @@ const STOP_TEXT = {
 };
 
 /**
- * Builds the `agy` CLI arguments for a guarded run. Passes `--model` and `--effort` for base slugs, omits `--effort` when
- * the model slug already carries an effort suffix (`-low`/`-medium`/`-high`/`-xhigh`/`-max`) so `agy 1.5.18` does not exit 1
- * on a conflict, forwards per-session `--settings` when given, and never enables `--sandbox` (which blocks `gh`).
+ * Builds the `agy` CLI arguments for a guarded run. Passes `--mode auto` (so permitted commands can run outside the
+ * macOS Seatbelt sandbox in worktrees while `permissions.deny` stays enforced), `--model` and `--effort` for base slugs
+ * (omitting `--effort` when the model slug already carries an effort suffix so `agy 1.5.18+` does not exit 1 on a
+ * conflict), forwards per-session `--settings` when given, and never enables `--sandbox` (which blocks `gh`).
  */
 export function buildAgyArgs({ prompt, timeoutMinutes, model = null, effort = null, settings = null }) {
-  const args = ['-p', prompt, '--output-format', 'stream-json', '--print-timeout', `${Math.ceil(timeoutMinutes) + 1}m`];
+  const args = ['-p', prompt, '--mode', 'auto', '--output-format', 'stream-json', '--print-timeout', `${Math.ceil(timeoutMinutes) + 1}m`];
   if (typeof model === 'string' && model.trim()) args.push('--model', model.trim());
   if (typeof effort === 'string' && effort.trim() && !extractEffortSuffix(model)) args.push('--effort', effort.trim());
   if (typeof settings === 'string' && settings.trim()) args.push('--settings', settings.trim());

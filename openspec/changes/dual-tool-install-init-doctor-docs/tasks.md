@@ -28,11 +28,11 @@
 ## 6. Live end-to-end verification and recorded guarantees
 
 - [x] 6.1 In an environment where `agy` is on `PATH` and `claude` is not, run `relevo install` (from the branch via `node scripts/cli.mjs install`) and confirm it installs the rendered Antigravity plugin and prints `/relevo:doctor`; then install Relevo raw with `agy plugin install https://github.com/elalfner/relevo` in a throwaway home and confirm `node scripts/doctor.mjs` reports `adapters.antigravity.raw.machine` with the replacement command, and that running it clears the failure.
-- [ ] 6.2 Run a full local build (`/relevo:go <n> --local`) and a real GitHub Actions cloud build on a sandbox repository with `agy 1.5.18` and the Gemini 4 defaults; record turns, tokens, parallel QA lenses, the time-guard hook and the usage comment in `docs/pilot-findings.md`, update the Antigravity parts of `docs/security.md` / `.es.md` and the "not tried end to end" sentence of `docs/install*.md` only with what was verified (C3), and verify the docs parity test passes.
+- [x] 6.2 Run a full local build (`/relevo:go <n> --local`) and a real GitHub Actions cloud build on a sandbox repository with `agy 1.5.18` and the Gemini 4 defaults; record turns, tokens, parallel QA lenses, the time-guard hook and the usage comment in `docs/pilot-findings.md`, update the Antigravity parts of `docs/security.md` / `.es.md` and the "not tried end to end" sentence of `docs/install*.md` only with what was verified (C3), and verify the docs parity test passes.
 
 ## 7. Integration
 
-- [ ] 7.1 Add the `CHANGELOG.md` entry (tool-agnostic `relevo install`, raw-install failure in `doctor`, tool-scoped `init`/`doctor`, `init --local` tool choice, docs), run `npm test` and verify every test passes with no regression on the Claude Code paths.
+- [x] 7.1 Add the `CHANGELOG.md` entry (tool-agnostic `relevo install`, raw-install failure in `doctor`, tool-scoped `init`/`doctor`, `init --local` tool choice, docs), run `npm test` and verify every test passes with no regression on the Claude Code paths.
 
 ## Workflow follow-up
 

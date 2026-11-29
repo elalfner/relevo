@@ -48,7 +48,7 @@ Relevo lets an AI agent write and run code in your repository, unattended. This 
 
 | Control | Claude Code | Antigravity CLI |
 |---|---|---|
-| Closed tool list, no web | enforced by the runner | **partial**: `permissions.allow` and `permissions.deny` in a user-level settings file that the workflow writes outside the repository, so a pull request cannot loosen them. It is a list of command prefixes: `node` can run any script, as Bash can for Claude |
+| Closed tool list, no web | enforced by the runner | **partial**: `permissions.allow` and `permissions.deny` in a per-session `--settings` file written outside the repository (with `--mode auto` so allowed commands work in worktrees while `permissions.deny` stays enforced; verified on `agy 1.5.19`). It is a list of command prefixes: `node` can run any script, as Bash can for Claude |
 | Turn limit | enforced by the runner | enforced by Relevo's run guard, which reads the event stream and stops the agent; the tool has no limit of its own |
 | Cost limit | enforced by the runner (a real ceiling with an API key) | **does not exist.** `limits.run_max_tokens` (enforced by the guard) and the quota and budget of the Google Cloud project that owns the key are the ceiling; a budget alert is not a cap, so use a key made only for Relevo in its own project with a quota |
 | Skills that only a person may start | `disable-model-invocation` | the same key is honoured (seen on CLI 1.4.4) |
@@ -62,7 +62,7 @@ What the table does not say, for Antigravity:
 - **A refused tool does not fail the tool.** Antigravity exits 0 when a tool is refused. The guard reads the refusal from the event stream and fails the run, and says which tool.
 - **The guard counts what the tool reports.** A turn is a model response, of the main agent or of a subagent. Tokens are input plus output as the tool reports them; tokens read from the cache are not counted, so the limit is more lenient than the work the model did.
 - **A prefix list is not an operating-system boundary.** The closed list restricts which commands the agent may start, not what an allowed command does. This is the same limit as the one above for Claude.
-- **Not tried:** that the quality of the adversarial QA holds with a Gemini model; a full cloud run on a real runner (see the known limits in the changelog); whether the CLI can update itself during a run.
+- **Not tried:** that the quality of the adversarial QA holds with a Gemini model; a full code-producing cloud build completing on a real runner (on `agy 1.5.19`, the runner setup, verified binary download, per-session settings, guard launch, usage comment and quota-limit requeue were verified live, while the build itself stopped on test `GEMINI_API_KEY` quota; see `docs/pilot-findings.md`); whether the CLI can update itself during a run.
 
 ## The gate, the QA reviewers and their settings
 
@@ -74,10 +74,10 @@ QA is a script (the gate) and five reviewers (`spec`, `security`, `code`, `inter
 | A reviewer starts only on a diff whose checks ran | enforced by `receipt-check.mjs` before each reviewer, which recomputes the hash of the diff | the same script |
 | A reviewer cannot write or edit a file | enforced by the runner: the agent files of the lenses set `disallowedTools: Write, Edit, NotebookEdit` | **partial**: the lens agents are rendered with a tool list that has no write or edit tool, but it keeps the command tool, so a command can still change a file; the prefix list of the workflow is the limit |
 | The result is decided by a script that fails closed | enforced: `qa-aggregate.mjs`; a report without a valid first line is never read as a pass | the same script |
-| The reviewers are launched in the foreground and the run waits for all of them | the procedure says so and the skill launches the read-only lenses together, in one turn, after the receipt check of the batch | **partial**: Antigravity runs a subagent in the background; its instructions say to call them one at a time and never two together, and nothing enforces it |
-| The model of each role | given when the agent is launched | **does not exist**: `agents.*.model` is accepted and not applied; `/relevo:doctor` and `/relevo:init` print a warning that names each setting |
-| The effort of each role | given when the agent is launched (measured: an effort given at launch changes the reasoning of a subagent) | **does not exist**, as the model; the same warning |
-| The turn and cost limits count the subagents | **in part**: the cost of a subagent is counted; its turns are not, so Relevo adds them from the log and the comment about the run says when the total went past the limit (it does not stop the run) | **not verified**: whether the token total of the guard includes the subagents has not been tried |
+| The reviewers are launched in the foreground and the run waits for all of them | the procedure says so and the skill launches the read-only lenses together, in one turn, after the receipt check of the batch | **partial**: Antigravity launches the active lenses in parallel in one turn with a `schedule` batch watchdog (verified live on `agy 1.5.19` with all five lenses), by skill instruction rather than runner enforcement |
+| The model of each role | given when the agent is launched | **partial**: `agents.main.model` (`--model`) and native `invoke_subagent` tiers (`flash_lite`, `flash`, `pro`, `inherit`) apply (verified live on `agy 1.5.19`); custom subagent model IDs do not apply and `/relevo:doctor` and `/relevo:init` warn on them |
+| The effort of each role | given when the agent is launched (measured: an effort given at launch changes the reasoning of a subagent) | **partial**: `agents.main.effort` (`--effort`) applies for base slugs; per-subagent `effort` does not exist and `/relevo:doctor` and `/relevo:init` warn on it |
+| The turn and cost limits count the subagents | **in part**: the cost of a subagent is counted; its turns are not, so Relevo adds them from the log and the comment about the run says when the total went past the limit (it does not stop the run) | **enforced by the guard**: `agent-guard.mjs` counts turns and tokens of both the main agent and subagents from the event stream and subagent transcripts (verified in tests and on live local builds with `agy 1.5.19`) |
 
 Two things the table does not say:
 

@@ -196,7 +196,7 @@ test('the command: run starts the agent under the limits, writes the summary and
   const out = join(dir, 'gh-output');
   const r = spawnSync(process.execPath, [cli, 'run', '--agy', fake, '--prompt', '/relevo:go 7', '--max-turns', '5', '--max-tokens', '1000', '--timeout-minutes', '1', '--summary', join(dir, 'summary.json'), '--github-output', out], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /args=-p \/relevo:go 7 --output-format stream-json --print-timeout 2m/);
+  assert.match(r.stdout, /args=-p \/relevo:go 7 --mode auto --output-format stream-json --print-timeout 2m/);
   assert.match(r.stderr, /model turn/);
   assert.match(readFileSync(out, 'utf8'), /^execution_file=.*summary\.json$/m);
   const usage = readUsage(readFileSync(join(dir, 'summary.json'), 'utf8'));
@@ -265,9 +265,9 @@ test('S4: the limits of the guard are reached through the turns and tokens of th
   assert.equal((await byTurns.done).code, EXIT.turns, 'the main agent made 2 turns, with the lenses the 4th turn stops the run');
 });
 
-test('buildAgyArgs passes --model, --effort (only for base slugs), --settings and never --sandbox', () => {
+test('buildAgyArgs passes --mode auto, --model, --effort (only for base slugs), --settings and never --sandbox', () => {
   const base = buildAgyArgs({ prompt: '/relevo:go 7', timeoutMinutes: 50, model: 'gemini-4-neon', effort: 'high', settings: '/tmp/s.json' });
-  assert.deepEqual(base, ['-p', '/relevo:go 7', '--output-format', 'stream-json', '--print-timeout', '51m', '--model', 'gemini-4-neon', '--effort', 'high', '--settings', '/tmp/s.json']);
+  assert.deepEqual(base, ['-p', '/relevo:go 7', '--mode', 'auto', '--output-format', 'stream-json', '--print-timeout', '51m', '--model', 'gemini-4-neon', '--effort', 'high', '--settings', '/tmp/s.json']);
   assert.ok(!base.includes('--sandbox'));
 
   const suffixed = buildAgyArgs({ prompt: '/relevo:go 7', timeoutMinutes: 50, model: 'gemini-4-neon-high', effort: 'low', settings: '/tmp/s.json' });
