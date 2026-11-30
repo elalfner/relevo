@@ -265,6 +265,26 @@ export function recommendedSkillFacts({ stack, platforms, exists, tool, repoTop 
  *   repo
  *   git(args) -> stdout (optional)   readFolder(dir) -> [{ path, content }] (optional)   os, pluginRoot (optional)
  */
+/**
+ * Which tools a repository uses, from what is present or declared:
+ * - Claude Code when `.claude/settings.json` exists or `agent.build` is not `antigravity` (a missing config counts as Claude).
+ * - Antigravity when `agent.build` is `antigravity` or a Relevo Antigravity plugin (rendered or raw) exists.
+ */
+export function activeTools({ claudeSettings = false, agentBuild = 'claude', antigravityPlugins = [] } = {}) {
+  return {
+    claude: Boolean(claudeSettings) || agentBuild !== 'antigravity',
+    antigravity: agentBuild === 'antigravity' || (antigravityPlugins?.length ?? 0) > 0,
+  };
+}
+
+function toolsOf(f) {
+  return f.tools ?? activeTools({
+    claudeSettings: f.claudeSettings ?? Boolean(f.pluginDeclared?.declared || f.pluginDeclared?.unreadable),
+    agentBuild: f.config?.agent?.build ?? 'claude',
+    antigravityPlugins: [...(f.adapters ?? []), ...(f.rawAdapters ?? [])],
+  });
+}
+
 export function gatherFacts(p) {
   const f = { repo: p.repo ?? null };
   const tryRun = (fn, fallback = null) => {
@@ -278,6 +298,7 @@ export function gatherFacts(p) {
   f.node = process.versions.node;
   f.packageVersion = tryRun(() => JSON.parse(readFileSync(resolve(PLUGIN_ROOT, 'package.json'), 'utf8')).version);
   f.adapters = p.adapters ? tryRun(() => p.adapters(), []) : [];
+  f.rawAdapters = p.rawAdapters ? tryRun(() => p.rawAdapters(), []) : [];
   f.openspec = tryRun(() => String(p.tool('openspec', ['--version'])).trim());
   f.git = tryRun(() => Boolean(p.tool('git', ['--version'])), false);
   f.gh = tryRun(() => Boolean(p.tool('gh', ['--version'])), false);
@@ -311,14 +332,22 @@ export function gatherFacts(p) {
   // The installations Claude Code knows of: the user scope, and the project or local scope of this repository. null when
   // `claude` cannot list them. Only the command is read, never Claude Code's own files.
   const repoTop = tryRun(() => String(p.tool('git', ['rev-parse', '--show-toplevel'])).trim() || null, null);
-  f.installedPlugins = tryRun(() => JSON.parse(String(p.tool('claude', ['plugin', 'list', '--json'])))
-    .filter((e) => String(e.id).startsWith('relevo@') && (e.scope === 'user' || e.projectPath === repoTop))
-    .map((e) => ({ scope: e.scope, version: e.version ?? null })), null);
 
   f.configText = p.exists('relevo.yml') ? p.read('relevo.yml') : null;
   const loaded = f.configText === null ? null : loadConfig(f.configText, profileLookups({ pluginRoot: p.pluginRoot ?? PLUGIN_ROOT, read: readerFor(p, tryRun) }));
   f.config = loaded?.ok ? loaded.config : null;
   f.configErrors = loaded && !loaded.ok ? loaded.errors.map((e) => e.message) : [];
+  f.claudeSettings = p.exists('.claude/settings.json');
+  f.tools = activeTools({
+    claudeSettings: f.claudeSettings,
+    agentBuild: f.config?.agent?.build ?? 'claude',
+    antigravityPlugins: [...f.adapters, ...f.rawAdapters],
+  });
+  f.installedPlugins = f.tools.claude
+    ? tryRun(() => JSON.parse(String(p.tool('claude', ['plugin', 'list', '--json'])))
+      .filter((e) => String(e.id).startsWith('relevo@') && (e.scope === 'user' || e.projectPath === repoTop))
+      .map((e) => ({ scope: e.scope, version: e.version ?? null })), null)
+    : undefined;
   f.rulesFilesMissing = (f.config?.qa?.rules_from ?? []).filter((file) => !p.exists(file));
   f.rulesFileMissing = f.rulesFilesMissing.length > 0;
   // The QA lenses: the four agent files of the plugin, and any file of the repository that still names the former agent.
@@ -1617,6 +1646,7 @@ function buildRunnerAdvice(f) {
 
 /** Does the committed settings file declare the plugin? It is a local fact, so it needs no GitHub sign-in. */
 function pluginDeclaredChecks(f) {
+  if (!toolsOf(f).claude) return [];
   const r = [];
   if (f.pluginDeclared?.unreadable) r.push(warn('plugin.declared', '.claude/settings.json is not valid JSON, so it cannot be checked whether the repository declares the Relevo plugin', 'fix the file; /relevo:init then offers to declare the plugin'));
   else if (f.pluginDeclared?.declared) r.push(pass('plugin.declared', 'the repository declares the Relevo plugin in .claude/settings.json, so a teammate who opens it is offered it'));
@@ -1637,11 +1667,13 @@ function restrictedChecks(f) {
     r.push(fail('restricted.versioned', `git versions ${x.tracked.join(', ')}, which ${x.tracked.length === 1 ? 'is a restricted file' : 'are restricted files'}: the secret is already in the history and a run of go would stop on it`, 'rotate the secret, remove the file from the repository (git rm --cached) and keep it ignored'));
   } else r.push(pass('restricted.versioned', 'no restricted file is versioned'));
 
-  if (x.claude.unreadable.length > 0) r.push(warn('restricted.settings', `${x.claude.unreadable.join(', ')} is not valid JSON, so it cannot be checked whether it denies the read of the restricted files`, 'fix the file; /relevo:init then offers the denials'));
-  const uncovered = x.claude.uncovered;
-  if (x.present.length === 0) r.push(pass('restricted.denials', 'no restricted file exists in this working folder, so there is nothing to deny'));
-  else if (uncovered.length === 0 && x.claude.unreadable.length === 0) r.push(pass('restricted.denials', `the settings of Claude Code deny the read of ${x.present.join(', ')}`));
-  uncovered.forEach((path) => r.push(warn(`restricted.denial.${path}`, `${path} exists and no Read denial of the settings of Claude Code covers it, so an agent in this folder can read it`, 'run /relevo:init: it proposes the entries and writes them only after a yes')));
+  if (toolsOf(f).claude) {
+    if (x.claude.unreadable.length > 0) r.push(warn('restricted.settings', `${x.claude.unreadable.join(', ')} is not valid JSON, so it cannot be checked whether it denies the read of the restricted files`, 'fix the file; /relevo:init then offers the denials'));
+    const uncovered = x.claude.uncovered;
+    if (x.present.length === 0) r.push(pass('restricted.denials', 'no restricted file exists in this working folder, so there is nothing to deny'));
+    else if (uncovered.length === 0 && x.claude.unreadable.length === 0) r.push(pass('restricted.denials', `the settings of Claude Code deny the read of ${x.present.join(', ')}`));
+    uncovered.forEach((path) => r.push(warn(`restricted.denial.${path}`, `${path} exists and no Read denial of the settings of Claude Code covers it, so an agent in this folder can read it`, 'run /relevo:init: it proposes the entries and writes them only after a yes')));
+  }
 
   if (f.restrictedWorkflow === 'stale') r.push(warn('restricted.workflow', 'the denials between the relevo:restricted markers of relevo-go.yml are not the ones the list of restricted files gives (restricted_paths changed, or the block was edited), so the cloud agent runs with other denials', 'run /relevo:init and merge the workflow: it rewrites the block from the list'));
   else if (f.restrictedWorkflow === 'missing') r.push(warn('restricted.workflow', 'relevo-go.yml has no relevo:restricted block, so the cloud agent runs without the Read denials of the restricted files', 'run /relevo:init and merge the workflow: it adds the block'));
@@ -1660,7 +1692,7 @@ function restrictedChecks(f) {
  * project can run without it, but every new session starts without OpenSpec.
  */
 function webHookChecks(f) {
-  if (!f.remoteSession || !f.webHook) return [];
+  if (!toolsOf(f).claude || !f.remoteSession || !f.webHook) return [];
   if (f.webHook.unreadable) return [warn('web.openspec-hook', '.claude/settings.json is not valid JSON, so it cannot be checked whether it installs OpenSpec in web sessions', 'fix the file; /relevo:init then offers the hook')];
   if (f.webHook.declared) return [pass('web.openspec-hook', 'the repository installs OpenSpec at the start of a web session (SessionStart hook in .claude/settings.json)')];
   return [warn('web.openspec-hook', 'this is a web session and the repository has no SessionStart hook that installs OpenSpec, so every new session starts without it and go cannot run', `run /relevo:init to add the hook, commit .claude/settings.json, or install it now: ${OPENSPEC_INSTALL}`)];
@@ -1672,7 +1704,7 @@ function webHookChecks(f) {
  * the /relevo: commands. Like the OpenSpec hook it is judged only when doctor runs in a remote session, and it warns.
  */
 function webPluginHookChecks(f) {
-  if (!f.remoteSession || !f.webPluginHook) return [];
+  if (!toolsOf(f).claude || !f.remoteSession || !f.webPluginHook) return [];
   if (f.webPluginHook.unreadable) return [warn('web.plugin-hook', '.claude/settings.json is not valid JSON, so it cannot be checked whether it installs the Relevo plugin in web sessions', 'fix the file; /relevo:init then offers the hook')];
   if (f.webPluginHook.declared) {
     const r = [pass('web.plugin-hook', 'the repository installs the Relevo plugin at the start of a web session (SessionStart hook in .claude/settings.json)')];
@@ -1764,7 +1796,7 @@ export const byVersion = (a, b) => a.split('.').map(Number).reduce((x, n, i) => 
  * the command that moves the lagging one. It asks the npm registry nothing.
  */
 function versionChecks(f) {
-  if (f.installedPlugins === undefined) return [];
+  if (!toolsOf(f).claude || f.installedPlugins === undefined) return [];
   if (f.installedPlugins === null) return [warn('plugin.versions', 'the installed versions of the plugin could not be read: `claude plugin list --json` failed', 'check that Claude Code is installed (claude --version) and run claude plugin list')];
   const r = [];
   const scopes = f.installedPlugins.filter((e) => e.version);
@@ -1889,7 +1921,19 @@ function recommendedSkillChecks(f) {
  * moves and may keep an edit on purpose.
  */
 function adapterChecks(f) {
-  return (f.adapters ?? []).flatMap((a) => {
+  if (!toolsOf(f).antigravity) return [];
+  const rawList = f.rawAdapters ?? [];
+  const rawScopes = new Set(rawList.map((x) => x.scope));
+  const rawChecks = rawList.map((a) => {
+    const id = `adapters.antigravity.raw.${a.scope}`;
+    const name = `the Antigravity plugin of the ${a.scope} (${a.dir})`;
+    const why = a.reason === 'unresolved-root'
+      ? `${name} still contains unresolved \${CLAUDE_PLUGIN_ROOT} references (as from \`agy plugin install <url>\`), which breaks Relevo's scripts and agents`
+      : `${name} has no .relevo-adapter.json record (as from \`agy plugin install <url>\`), so its scripts and agents are not rendered and cannot run`;
+    const fix = `run \`relevo init --tools antigravity --scope ${a.scope}\` (or \`npx @elalfner/relevo init --tools antigravity --scope ${a.scope}\`) to replace it`;
+    return fail(id, why, fix);
+  });
+  const renderedChecks = (f.adapters ?? []).filter((a) => !rawScopes.has(a.scope)).flatMap((a) => {
     const id = `adapters.antigravity.${a.scope}`;
     const name = `the Antigravity plugin of the ${a.scope} (${a.dir})`;
     const r = [];
@@ -1898,6 +1942,7 @@ function adapterChecks(f) {
     if (a.edited.length > 0) r.push(warn(`${id}.edited`, `${name} has files edited by hand: ${a.edited.slice(0, 5).join(', ')}`, 'keep them, or run `relevo update --force` to overwrite them'));
     return r.length > 0 ? r : [pass(id, `${name} is complete and up to date`)];
   });
+  return [...rawChecks, ...renderedChecks];
 }
 
 /** The exit status of `doctor`: 1 when a check failed, 0 otherwise. Warnings and notes never fail it. */

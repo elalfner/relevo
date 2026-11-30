@@ -1426,3 +1426,42 @@ test('Scenario: Labels cannot be read - no item', () => {
   const items = plan(withConfig({ labels: null, labelDescriptions: null }));
   assert.equal(get(items, 'labels.describe'), undefined);
 });
+
+test('Scenario: Init scopes Claude-only items to repositories where Claude Code is active (Antigravity-only, dual-tool, Claude-only)', () => {
+  const agyText = 'agent:\n  build: antigravity\nlimits:\n  run_max_tokens: 2000000\nagents:\n  dev:\n    effort: high\nteam:\n  spec_writer: persona-a\n  members: [persona-a, persona-b]\nplatform: flutter-android\n';
+  const agyConfig = loadConfig(agyText).config;
+  const restricted = {
+    claude: { unreadable: [], missing: { deny: ['Read(.env)'], denyRead: ['.env'] } },
+    antigravity: { used: true, rules: ['read_file(/repo/.env)'] },
+  };
+  const baseFacts = {
+    configText: agyText,
+    config: agyConfig,
+    pluginDeclared: { declared: false },
+    webHook: { declared: false },
+    webPluginHook: { declared: false },
+    restricted,
+  };
+
+  // Antigravity-only: no .claude/settings.json, agent.build: antigravity -> Claude-only items omitted, Antigravity items kept
+  const agyOnly = plan(bare({ ...baseFacts, claudeSettings: false, tools: { claude: false, antigravity: true } }));
+  for (const id of ['install.plugin-project', 'install.web-hook', 'install.web-plugin-hook', 'install.restricted-deny']) {
+    assert.equal(get(agyOnly, id), undefined, `Antigravity-only should omit ${id}`);
+  }
+  assert.equal(get(agyOnly, 'install.restricted-deny.antigravity').status, 'todo');
+  assert.equal(get(agyOnly, 'warn.agent-settings').status, 'warning');
+
+  // Dual-tool: .claude/settings.json exists + Antigravity -> both sets included
+  const dual = plan(bare({ ...baseFacts, claudeSettings: true, tools: { claude: true, antigravity: true } }));
+  for (const id of ['install.plugin-project', 'install.web-hook', 'install.web-plugin-hook', 'install.restricted-deny', 'install.restricted-deny.antigravity']) {
+    assert.equal(get(dual, id).status, 'todo', `dual-tool should include ${id}`);
+  }
+  assert.equal(get(dual, 'warn.agent-settings').status, 'warning');
+
+  // Claude-only: unchanged items
+  const claudeOnly = plan(withConfig({ pluginDeclared: { declared: false }, webHook: { declared: false }, webPluginHook: { declared: false }, restricted: { ...restricted, antigravity: { used: false, rules: [] } } }));
+  for (const id of ['install.plugin-project', 'install.web-hook', 'install.web-plugin-hook', 'install.restricted-deny']) {
+    assert.equal(get(claudeOnly, id).status, 'todo');
+  }
+  assert.equal(get(claudeOnly, 'install.restricted-deny.antigravity'), undefined);
+});

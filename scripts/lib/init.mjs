@@ -12,7 +12,7 @@ import { agentWorkflow, withRestricted } from './agent-workflow.mjs';
 import { restrictedList } from './restricted-paths.mjs';
 import { activeCredentialLine, credentialMode, SUBSCRIPTION_SECRET, API_KEY_SECRET } from './execution-mode.mjs';
 import { claudeProposalText } from './restricted-settings.mjs';
-import { byVersion, isVueWeb, pluginInstallScope, variableRunners, OPENSPEC_INSTALL, REQUIRED_SKILLS, SKILL_INSTALL, WEB_HOOK_COMMAND, WEB_PLUGIN_HOOK_COMMAND, WORKFLOW_FILES, boostInstallCommands, recommendedInstallCommand } from './doctor.mjs';
+import { activeTools, byVersion, isVueWeb, pluginInstallScope, variableRunners, OPENSPEC_INSTALL, REQUIRED_SKILLS, SKILL_INSTALL, WEB_HOOK_COMMAND, WEB_PLUGIN_HOOK_COMMAND, WORKFLOW_FILES, boostInstallCommands, recommendedInstallCommand } from './doctor.mjs';
 
 export const REVIEW_MODES = ['none', 'peer', 'roles'];
 
@@ -448,30 +448,40 @@ export function planInit({ facts, answers, templates, current, admin, upgrades =
     items.push(item('review.autopilot', 'manual', 'A browser review of a Vue platform is driven by the agent: set review.autopilot to precheck (or verify) in relevo.yml'));
   }
 
-  // the plugin, declared in the project so that a teammate who clones the repository is offered it
-  if (facts.pluginDeclared?.declared) items.push(item('install.plugin-project', 'ok', 'The repository declares the Relevo plugin (.claude/settings.json)'));
-  else if (facts.pluginDeclared?.unreadable) items.push(item('install.plugin-project', 'manual', '.claude/settings.json is not valid JSON: fix it, then run init again to declare the Relevo plugin in the project'));
-  else if (facts.pluginDeclared) items.push(item('install.plugin-project', 'todo', 'Declare the Relevo plugin in the project, so that a teammate who clones the repository is offered it (the new .claude/settings.json is left for you to commit)', { install: true, command: PLUGIN_PROJECT_COMMAND, detail: PLUGIN_PROJECT_DETAIL }));
+  const tools = facts.tools ?? activeTools({
+    claudeSettings: facts.claudeSettings ?? Boolean(facts.pluginDeclared?.declared || facts.pluginDeclared?.unreadable),
+    agentBuild: facts.config?.agent?.build ?? answers?.agentBuild ?? 'claude',
+    antigravityPlugins: [...(facts.adapters ?? []), ...(facts.rawAdapters ?? [])],
+  });
 
-  // OpenSpec in the sessions of Claude Code on the web, where every new container starts without it
-  if (facts.webHook?.declared) items.push(item('install.web-hook', 'ok', 'The repository installs OpenSpec at the start of a web session (.claude/settings.json)'));
-  else if (facts.webHook?.unreadable) items.push(item('install.web-hook', 'manual', '.claude/settings.json is not valid JSON: fix it, then run init again to add the hook that installs OpenSpec in web sessions'));
-  else if (facts.webHook) items.push(item('install.web-hook', 'todo', 'Add a hook that installs OpenSpec at the start of a web session of Claude Code, where it is missing (the changed .claude/settings.json is left for you to commit)', { install: true, command: `node \${CLAUDE_PLUGIN_ROOT}/scripts/web-hook.mjs`, hook: WEB_HOOK_COMMAND, detail: WEB_HOOK_DETAIL }));
+  if (tools.claude) {
+    // the plugin, declared in the project so that a teammate who clones the repository is offered it
+    if (facts.pluginDeclared?.declared) items.push(item('install.plugin-project', 'ok', 'The repository declares the Relevo plugin (.claude/settings.json)'));
+    else if (facts.pluginDeclared?.unreadable) items.push(item('install.plugin-project', 'manual', '.claude/settings.json is not valid JSON: fix it, then run init again to declare the Relevo plugin in the project'));
+    else if (facts.pluginDeclared) items.push(item('install.plugin-project', 'todo', 'Declare the Relevo plugin in the project, so that a teammate who clones the repository is offered it (the new .claude/settings.json is left for you to commit)', { install: true, command: PLUGIN_PROJECT_COMMAND, detail: PLUGIN_PROJECT_DETAIL }));
 
-  // The Relevo plugin in the sessions of Claude Code on the web: a cloud session does not load the plugins a repository
-  // declares, so it is installed from a hook at the start of the session.
-  if (facts.webPluginHook?.declared && facts.webPluginHook.scope === 'project') items.push(item('install.web-plugin-hook', 'todo', 'Update the hook that installs the Relevo plugin in a web session so that it installs at the local scope and no longer rewrites .claude/settings.json (the changed file is left for you to commit)', { install: true, command: `node \${CLAUDE_PLUGIN_ROOT}/scripts/web-hook.mjs --hook plugin`, hook: WEB_PLUGIN_HOOK_COMMAND, current: facts.webPluginHook.command, detail: WEB_PLUGIN_HOOK_UPDATE_DETAIL }));
-  else if (facts.webPluginHook?.declared) items.push(item('install.web-plugin-hook', 'ok', 'The repository installs the Relevo plugin at the start of a web session (.claude/settings.json)'));
-  else if (facts.webPluginHook?.unreadable) items.push(item('install.web-plugin-hook', 'manual', '.claude/settings.json is not valid JSON: fix it, then run init again to add the hook that installs the Relevo plugin in web sessions'));
-  else if (facts.webPluginHook) items.push(item('install.web-plugin-hook', 'todo', 'Add a hook that installs the Relevo plugin at the start of a web session of Claude Code, so that whoever opens the repository on the web finds the /relevo: commands (the changed .claude/settings.json is left for you to commit)', { install: true, command: `node \${CLAUDE_PLUGIN_ROOT}/scripts/web-hook.mjs --hook plugin`, hook: WEB_PLUGIN_HOOK_COMMAND, detail: WEB_PLUGIN_HOOK_DETAIL }));
+    // OpenSpec in the sessions of Claude Code on the web, where every new container starts without it
+    if (facts.webHook?.declared) items.push(item('install.web-hook', 'ok', 'The repository installs OpenSpec at the start of a web session (.claude/settings.json)'));
+    else if (facts.webHook?.unreadable) items.push(item('install.web-hook', 'manual', '.claude/settings.json is not valid JSON: fix it, then run init again to add the hook that installs OpenSpec in web sessions'));
+    else if (facts.webHook) items.push(item('install.web-hook', 'todo', 'Add a hook that installs OpenSpec at the start of a web session of Claude Code, where it is missing (the changed .claude/settings.json is left for you to commit)', { install: true, command: `node \${CLAUDE_PLUGIN_ROOT}/scripts/web-hook.mjs`, hook: WEB_HOOK_COMMAND, detail: WEB_HOOK_DETAIL }));
+
+    // The Relevo plugin in the sessions of Claude Code on the web: a cloud session does not load the plugins a repository
+    // declares, so it is installed from a hook at the start of the session.
+    if (facts.webPluginHook?.declared && facts.webPluginHook.scope === 'project') items.push(item('install.web-plugin-hook', 'todo', 'Update the hook that installs the Relevo plugin in a web session so that it installs at the local scope and no longer rewrites .claude/settings.json (the changed file is left for you to commit)', { install: true, command: `node \${CLAUDE_PLUGIN_ROOT}/scripts/web-hook.mjs --hook plugin`, hook: WEB_PLUGIN_HOOK_COMMAND, current: facts.webPluginHook.command, detail: WEB_PLUGIN_HOOK_UPDATE_DETAIL }));
+    else if (facts.webPluginHook?.declared) items.push(item('install.web-plugin-hook', 'ok', 'The repository installs the Relevo plugin at the start of a web session (.claude/settings.json)'));
+    else if (facts.webPluginHook?.unreadable) items.push(item('install.web-plugin-hook', 'manual', '.claude/settings.json is not valid JSON: fix it, then run init again to add the hook that installs the Relevo plugin in web sessions'));
+    else if (facts.webPluginHook) items.push(item('install.web-plugin-hook', 'todo', 'Add a hook that installs the Relevo plugin at the start of a web session of Claude Code, so that whoever opens the repository on the web finds the /relevo: commands (the changed .claude/settings.json is left for you to commit)', { install: true, command: `node \${CLAUDE_PLUGIN_ROOT}/scripts/web-hook.mjs --hook plugin`, hook: WEB_PLUGIN_HOOK_COMMAND, detail: WEB_PLUGIN_HOOK_DETAIL }));
+  }
 
   // The read denials of restricted files, for a person's own agents: shown with their exact text, written only after a yes.
   const restricted = facts.restricted;
   if (restricted) {
-    const missing = restricted.claude.missing;
-    if (restricted.claude.unreadable.includes('.claude/settings.json')) items.push(item('install.restricted-deny', 'manual', '.claude/settings.json is not valid JSON: fix it, then run init again to add the read denials for the restricted files'));
-    else if (missing.deny.length === 0 && missing.denyRead.length === 0) items.push(item('install.restricted-deny', 'ok', 'The Claude Code settings of this repository deny the read of the restricted files (.claude/settings.json)'));
-    else items.push(item('install.restricted-deny', 'todo', 'Optional: deny the read of the restricted files (environment files, private keys, credential files, secrets/ and restricted_paths) in .claude/settings.json, as Read rules and as sandbox read denials; your other entries are kept', { install: true, optional: true, command: 'node ${CLAUDE_PLUGIN_ROOT}/scripts/restricted-settings.mjs', entries: claudeProposalText(missing), detail: RESTRICTED_DETAIL }));
+    if (tools.claude) {
+      const missing = restricted.claude.missing;
+      if (restricted.claude.unreadable.includes('.claude/settings.json')) items.push(item('install.restricted-deny', 'manual', '.claude/settings.json is not valid JSON: fix it, then run init again to add the read denials for the restricted files'));
+      else if (missing.deny.length === 0 && missing.denyRead.length === 0) items.push(item('install.restricted-deny', 'ok', 'The Claude Code settings of this repository deny the read of the restricted files (.claude/settings.json)'));
+      else items.push(item('install.restricted-deny', 'todo', 'Optional: deny the read of the restricted files (environment files, private keys, credential files, secrets/ and restricted_paths) in .claude/settings.json, as Read rules and as sandbox read denials; your other entries are kept', { install: true, optional: true, command: 'node ${CLAUDE_PLUGIN_ROOT}/scripts/restricted-settings.mjs', entries: claudeProposalText(missing), detail: RESTRICTED_DETAIL }));
+    }
     if (restricted.antigravity.used && restricted.antigravity.rules.length > 0) {
       items.push(item('install.restricted-deny.antigravity', 'todo', 'Optional: deny the read_file of the restricted files that exist in this folder in the Antigravity settings of your user, one rule for each, by exact path', { install: true, optional: true, command: 'node ${CLAUDE_PLUGIN_ROOT}/scripts/restricted-settings.mjs --agent antigravity', entries: JSON.stringify({ permissions: { deny: restricted.antigravity.rules } }, null, 2), detail: RESTRICTED_AGY_DETAIL }));
     }

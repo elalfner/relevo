@@ -2,7 +2,7 @@
 // Plans and applies the setup of a project of one person with no GitHub (`/relevo:init --local`). Usage:
 //   node scripts/init-local.mjs plan  [--answers answers.json] [--json]
 //   node scripts/init-local.mjs apply [--answers answers.json] [--json]
-// answers.json: { "platforms": { "app": { "stack": "vue", "path": ".", "targets": ["web"] } }, "cost": 5, "language": "en" }
+// answers.json: { "platforms": { "app": { "stack": "vue", "path": ".", "targets": ["web"] } }, "tools": ["claude"], "cost": 5, "tokens": 2000000, "language": "en" }
 // `plan` changes nothing. `apply` carries out the changes except installs (the skill asks first). It never calls gh and never touches the network.
 //   exit 0: done (or nothing to do)   exit 1: the plan needs answers, or a step failed   exit 2: bad arguments
 

@@ -128,3 +128,56 @@ export function findRecords({ root, home }) {
     .map((x) => ({ ...x, record: readRecord(x.dir) }))
     .filter((x) => x.record?.tool === 'antigravity');
 }
+
+const TEXT_FILE_RE = /\.(md|json|mjs|ya?ml)$/i;
+const SKIP_DIRS = new Set(['.git', 'node_modules']);
+
+function isRelevoPluginDir(dir) {
+  for (const manifest of [join(dir, 'plugin.json'), join(dir, '.claude-plugin', 'plugin.json')]) {
+    if (!existsSync(manifest)) continue;
+    try {
+      if (JSON.parse(readFileSync(manifest, 'utf8'))?.name === PLUGIN_NAME) return true;
+    } catch {
+      // unreadable manifest does not identify a Relevo plugin
+    }
+  }
+  return false;
+}
+
+const RENDERED_ENTRIES = ['skills', 'agents', 'hooks.json', 'hooks'];
+
+function hasUnresolvedRootIn(path) {
+  if (!existsSync(path)) return false;
+  if (TEXT_FILE_RE.test(path)) return readFileSync(path, 'utf8').includes('${CLAUDE_PLUGIN_ROOT}');
+  for (const e of readdirSync(path, { withFileTypes: true })) {
+    if (e.isDirectory()) {
+      if (!SKIP_DIRS.has(e.name) && hasUnresolvedRootIn(join(path, e.name))) return true;
+    } else if (e.name !== RECORD && TEXT_FILE_RE.test(e.name)) {
+      if (readFileSync(join(path, e.name), 'utf8').includes('${CLAUDE_PLUGIN_ROOT}')) return true;
+    }
+  }
+  return false;
+}
+
+function hasUnresolvedRoot(dir) {
+  return RENDERED_ENTRIES.some((entry) => hasUnresolvedRootIn(join(dir, entry)));
+}
+
+/**
+ * Relevo Antigravity plugin folders that were installed raw (for instance via `agy plugin install <url>`):
+ * missing a valid `.relevo-adapter.json` record, or still containing unresolved `${CLAUDE_PLUGIN_ROOT}`.
+ * Unrelated plugins (whose manifest does not name Relevo) are ignored.
+ */
+export function rawInstallFacts({ root, home }) {
+  const out = [];
+  for (const scope of ['project', 'machine']) {
+    if (scope === 'project' && !root) continue;
+    const dir = pluginDirFor({ scope, root, home });
+    if (!existsSync(dir) || !isRelevoPluginDir(dir)) continue;
+    const record = readRecord(dir);
+    const validRecord = Boolean(record && record.tool === 'antigravity' && record.files && typeof record.files === 'object');
+    if (!validRecord) out.push({ scope, dir, reason: 'no-record' });
+    else if (hasUnresolvedRoot(dir)) out.push({ scope, dir, reason: 'unresolved-root' });
+  }
+  return out;
+}

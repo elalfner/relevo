@@ -4,7 +4,7 @@
 
 ¿Eres nuevo? [Primeros pasos](get-started.es.md) te lleva de cero a tu primer pull request fusionado, paso a paso. Esta página es la referencia de lo que necesitas.
 
-Relevo es un plugin de Claude Code. En una terminal:
+Relevo es un plugin para Claude Code y para Antigravity. Para Claude Code, en una terminal:
 
 ```bash
 claude plugin marketplace add elalfner/relevo --sparse .claude-plugin
@@ -13,6 +13,14 @@ claude plugin install relevo@relevo
 
 Eso lo instala para todos los proyectos de la máquina. Para instalarlo solo en un repositorio, añade `--scope project` al segundo comando (compartido con el equipo en `.claude/settings.json`) o `--scope local` (solo para ti). Solo se instala el plugin (scripts, skills, agents, perfiles de stack y plantillas); la documentación está en línea.
 
+Para Antigravity, con o sin Claude Code, un solo comando (necesita la CLI de Antigravity, `agy`, en el path); después escribe `/relevo:doctor` en Antigravity:
+
+```bash
+npx @elalfner/relevo install --tools antigravity
+```
+
+**No instales la URL del repositorio con `agy plugin install https://github.com/elalfner/relevo`.** Copia las fuentes sin generarlas, así que los scripts y los agents de Relevo no pueden ejecutarse (`/relevo:doctor` lo marca como fallo y da el comando para reemplazarlo). Ejecuta `relevo init --tools antigravity` (o el comando de arriba).
+
 Un atajo, si prefieres un solo comando: `npm install -g @elalfner/relevo` te da `relevo install`, que pregunta dónde instalarlo (el proyecto viene preseleccionado; `relevo install --scope project` se salta la pregunta), `relevo update` y `relevo doctor`.
 
 ```bash
@@ -20,7 +28,13 @@ npm install -g @elalfner/relevo
 relevo install
 ```
 
-Reinicia Claude Code en tu proyecto y ejecuta `/relevo:doctor` para ver qué falta todavía.
+`relevo install` instala para las herramientas que encuentra, `claude` y `agy`:
+
+- **Una de ellas:** instala para esa. Sin ninguna, se detiene y dice dónde conseguir cada una.
+- **Las dos:** en una terminal pregunta cuáles (las dos preseleccionadas); sin terminal instala para las dos y lo dice. `--tools claude`, `--tools antigravity` o `--tools claude,antigravity` elige sin preguntar, y una herramienta elegida que falta lo detiene antes de instalar nada.
+- **Ámbito:** `--scope user` (la máquina) y `--scope project` valen para las dos herramientas. `--scope local` solo existe en Claude Code, así que se rechaza cuando Antigravity está entre las herramientas.
+
+Reinicia Claude Code en tu proyecto (o abre Antigravity) y ejecuta `/relevo:doctor` para ver qué falta todavía.
 
 ## Qué se instala
 
@@ -39,13 +53,13 @@ relevo init --tools claude,antigravity --scope project
 ```
 
 - **Qué herramientas, y dónde.** En una terminal pregunta qué herramientas (Claude Code, Antigravity) y si el ámbito es el proyecto o la máquina, con el proyecto preseleccionado dentro de un repositorio git. `--tools`, `--scope project|machine` y `--yes` se saltan las preguntas, y sin terminal nunca espera.
-- **Claude Code:** lo mismo que `relevo install`; no se genera nada para él.
+- **Claude Code:** lo mismo que `relevo install --tools claude`; no se genera nada para él.
 - **Antigravity, proyecto:** el plugin se escribe en `.agents/plugins/relevo/`, que leen el IDE, la App y la CLI. Haz commit para compartirlo. Un archivo `.relevo-adapter.json` dentro registra la versión y un hash de cada archivo.
 - **Antigravity, máquina:** el plugin se genera y se instala con `agy plugin install` (necesita la CLI de Antigravity, `agy`, en el path) en `~/.gemini/config/plugins/relevo/`.
 - **Mantenlo al día.** `relevo update` vuelve a generar el plugin, y `relevo doctor` (y `/relevo:doctor`) avisan de un archivo que falta, de uno de otra versión y de uno editado a mano. `update` no sobrescribe un archivo editado salvo que pases `--force`.
 - **La carpeta del plugin no puede tener un espacio** (ni un carácter de shell) en su ruta, porque las skills ejecutan sus scripts por esa ruta; el comando lo dice y no cambia nada.
 - **`relevo init` no es `/relevo:init`.** El comando deja en su sitio los archivos de Relevo para una herramienta; la skill prepara las etiquetas, las reglas y los workflows del repositorio. Haz las dos cosas.
-- **Qué cambia respecto de Claude Code:** la construcción en la nube y lo que puede hacer cumplir ([Seguridad](security.es.md#qué-agente-construye)), y `/relevo:go <n> --local`, que inicia `claude`, o `agy` cuando `agent.build` es `antigravity`, en un worktree aparte; en una sesión de Antigravity `/relevo:go <n>` ya construye en un worktree aislado propio. Una construcción completa con Antigravity, local o en la nube, no se ha probado de extremo a extremo.
+- **Qué cambia respecto de Claude Code:** la construcción en la nube y lo que puede hacer cumplir ([Seguridad](security.es.md#qué-agente-construye)), y `/relevo:go <n> --local`, que inicia `claude`, o `agy` cuando `agent.build` es `antigravity` o se pasa `--agent antigravity`, en un worktree aparte; en una sesión de Antigravity `/relevo:go <n>` ya construye en un worktree aislado propio. Una construcción local completa con Antigravity (`agy 1.5.19`, defaults de Gemini 4, cinco lentes de QA en paralelo) ya se verificó de extremo a extremo; en la nube se verificaron el montaje del runner, la descarga comprobada de la CLI y el reencolado por cuota, y una construcción completa en la nube con una `GEMINI_API_KEY` con cuota todavía no se ha completado (`docs/pilot-findings.md`).
 
 ## Trabajar en la web sin clonar
 
@@ -74,7 +88,7 @@ Desde entonces, quien abra el repositorio en Claude Code en la web encuentra los
 
 ## Qué necesitas
 
-- **Claude Code**, donde corre el plugin.
+- **Claude Code o Antigravity**, donde corre el plugin.
 - **Un repositorio de GitHub.** La versión 1 usa GitHub para los issues, los pull requests y las Actions.
 - **Un proyecto en Flutter, Vue, Laravel o Supabase.** Son los stacks para los que Relevo trae un perfil; en Flutter, `review` funciona hoy con Android en un dispositivo (la web necesita el autopilot, que está desactivado por defecto); Laravel y Supabase se revisan con sus propios tests. Los demás stacks se declaran en [Stacks y plataformas](stacks.es.md).
 - **Herramientas con las que Relevo trabaja pero que no incluye:** la herramienta de línea de comandos de [OpenSpec](https://github.com/Fission-AI/OpenSpec) (Node.js 20.19 o más reciente), `git`, la CLI de GitHub (`gh`), la toolchain de tu plataforma y, para `think`, las skills que aparecen en [Comandos](commands.es.md#skills-que-usa-think). `/relevo:init` ofrece instalar lo que falte, un comando a la vez.

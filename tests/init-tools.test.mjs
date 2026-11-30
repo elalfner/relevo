@@ -6,9 +6,10 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RECORD, editedFiles, findRecords, hashTree, installAntigravity, pluginDirFor, readRecord } from '../scripts/lib/adapters/install.mjs';
-import { initScopeChoices, parseInitArgs, resolveInitScope, runInit, runUpdate } from '../scripts/lib/init-tools.mjs';
+import { RECORD, editedFiles, findRecords, hashTree, installAntigravity, pluginDirFor, rawInstallFacts, readRecord } from '../scripts/lib/adapters/install.mjs';
+import { initScopeChoices, parseInitArgs, resolveInitScope, runInit, runInstall, runUpdate } from '../scripts/lib/init-tools.mjs';
 import { selectMany } from '../scripts/lib/select.mjs';
+import { execute } from '../scripts/lib/cli.mjs';
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 const version = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8')).version;
@@ -233,4 +234,70 @@ test('the command: init without --tools and without a terminal asks for them ins
   const r = spawnSync(process.execPath, [bin, 'init'], { cwd: tmp(), encoding: 'utf8', input: '' });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /init needs --tools without a terminal: claude, antigravity/);
+});
+
+const installDeps = (options = {}) => {
+  const home = tmp();
+  const root = tmp();
+  const tools = fakeTools({ home, ...options });
+  return { home, root, calls: tools.calls, deps: { ...tools, packageRoot, home, root, cwd: root } };
+};
+
+test('Scenario: Only Antigravity is installed - install renders the plugin for the scope and ends with /relevo:doctor', () => {
+  for (const [scope, target] of [['user', 'machine'], ['project', 'project']]) {
+    const { home, root, calls, deps } = installDeps({ hasClaude: false });
+    const r = runInstall({ tools: ['antigravity'], scope }, deps);
+    assert.equal(r.code, 0, r.lines.join('\n'));
+    assert.equal(readRecord(pluginDirFor({ scope: target, root, home })).scope, target);
+    assert.match(r.lines.at(-1), /\/relevo:doctor/);
+    assert.doesNotMatch(r.lines.join('\n'), /\/relevo:init/);
+    assert.ok(!calls.some((c) => c.startsWith('claude ')));
+  }
+});
+
+test('Scenario: Both tools - each is installed and names /relevo:doctor', () => {
+  const { home, root, calls, deps } = installDeps();
+  const r = runInstall({ tools: ['claude', 'antigravity'], scope: 'user' }, deps);
+  assert.equal(r.code, 0, r.lines.join('\n'));
+  assert.ok(calls.includes('claude plugin install relevo@relevo --scope user'));
+  assert.ok(existsSync(join(pluginDirFor({ scope: 'machine', root, home }), RECORD)));
+  assert.equal(r.lines.filter((l) => l.includes('/relevo:doctor')).length, 2);
+});
+
+test('Scenario: The local scope with Antigravity - it stops before installing anything', () => {
+  for (const tools of [['antigravity'], ['claude', 'antigravity']]) {
+    const { root, home, calls, deps } = installDeps();
+    const r = runInstall({ tools, scope: 'local' }, deps);
+    assert.equal(r.code, 1);
+    assert.match(r.lines.join('\n'), /no local scope.*\n.*--scope project or --scope user/);
+    assert.deepEqual(calls, []);
+    assert.ok(!existsSync(pluginDirFor({ scope: 'project', root, home })));
+  }
+});
+
+test('Claude Code alone installs and prints exactly what it did before', () => {
+  for (const scope of ['user', 'project', 'local']) {
+    const a = installDeps();
+    const b = installDeps();
+    b.deps.cwd = a.deps.cwd;
+    assert.deepEqual(runInstall({ tools: ['claude'], scope }, a.deps), execute({ command: 'install', scope }, b.deps));
+    assert.deepEqual(a.calls, b.calls);
+  }
+});
+
+test('Scenario: Replacing a raw Antigravity installation works for both scopes without --force', () => {
+  for (const scope of ['project', 'machine']) {
+    const { home, root, deps } = installDeps();
+    const dest = pluginDirFor({ scope, root, home });
+    mkdirSync(join(dest, '.claude-plugin'), { recursive: true });
+    mkdirSync(join(dest, 'skills', 'go'), { recursive: true });
+    writeFileSync(join(dest, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'relevo', version: '0.19.0' }));
+    writeFileSync(join(dest, 'skills', 'go', 'SKILL.md'), 'node ${CLAUDE_PLUGIN_ROOT}/scripts/go.mjs\n');
+    assert.equal(rawInstallFacts({ root, home }).length, 1);
+
+    const r = installAntigravity({ packageRoot, scope, root, home, run: deps.run, has: deps.has });
+    assert.equal(r.code, 0, r.lines.join('\n'));
+    assert.equal(readRecord(dest)?.tool, 'antigravity');
+    assert.deepEqual(rawInstallFacts({ root, home }), []);
+  }
 });
