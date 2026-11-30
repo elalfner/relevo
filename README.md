@@ -96,6 +96,23 @@ Ask for several builds and the queue takes it from there. You test what is ready
 </tr>
 </table>
 
+<details>
+<summary><b>What comes next at each step</b></summary>
+
+- `draft`: `/relevo:issue <n>` · the spec writer
+- `ready`: `/relevo:go <n>` · the assignee
+- `built`: `/relevo:review <n>` · the assignee
+- `in-review`, to continue it: `/relevo:review <n>` · the assignee
+- `pr-open`, after someone other than the author approves: `/relevo:ship <n>` · whoever merges
+- `needs-spec`: `/relevo:issue <n>` · the spec writer
+- `build-failed`, when QA rejected the work: `/relevo:fix <n>` · the assignee
+- `changes-requested`: `/relevo:fix <n>` · the author
+- `needs-reviewer`: no command, assign a reviewer or ask someone to take it · the spec writer
+
+The other states are waits: the rest is in [The life of an issue](docs/guide.md#the-life-of-an-issue).
+
+</details>
+
 ## Why Relevo?
 
 - **You have the last word.** Approving and merging are a person's decisions.

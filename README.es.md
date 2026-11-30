@@ -96,6 +96,23 @@ Pide el build de varios issues y la cola se encarga. Tú pruebas lo que ya está
 </tr>
 </table>
 
+<details>
+<summary><b>Qué sigue en cada paso</b></summary>
+
+- `draft`: `/relevo:issue <n>` · quien escribe las specs
+- `ready`: `/relevo:go <n>` · la persona asignada
+- `built`: `/relevo:review <n>` · la persona asignada
+- `in-review`, para continuarla: `/relevo:review <n>` · la persona asignada
+- `pr-open`, cuando alguien que no sea el autor apruebe: `/relevo:ship <n>` · quien fusiona
+- `needs-spec`: `/relevo:issue <n>` · quien escribe las specs
+- `build-failed`, cuando QA rechazó el trabajo: `/relevo:fix <n>` · la persona asignada
+- `changes-requested`: `/relevo:fix <n>` · el autor
+- `needs-reviewer`: sin comando, asigna a alguien que revise o pide que alguien lo tome · quien escribe las specs
+
+Los demás estados son esperas: el resto está en [La vida de un issue](docs/guide.es.md#la-vida-de-un-issue).
+
+</details>
+
 ## ¿Por qué usar Relevo?
 
 - **Tú tienes la última palabra.** Aprobar y mergear son decisiones de una persona.

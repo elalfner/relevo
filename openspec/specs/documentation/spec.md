@@ -519,6 +519,53 @@ The section SHALL say that the interface agent runs when there are screens and t
 - **WHEN** a person reads the note under the picture
 - **THEN** it says that bugs advises, or blocks if turned on
 
+### Requirement: The documentation says to run one command per conversation
+The guide and the commands page SHALL each hold the paragraph below, word for word, in English, and the commands page SHALL have it next to the comparison between `go` in a session and `--local`: "**One conversation per command.** Every turn of a conversation sends again everything said before it, so the longer a conversation is, the more tokens each step costs. Run each Relevo command in a new conversation: the issue, its branch and its comments hold what the next command needs. The one step that depends on the conversation is `think` followed by `issue`: save the agreement when `think` offers it, then run `/relevo:issue <path>`."
+
+The Spanish pages SHALL each hold this one, word for word, in the same place: "**Una conversación por comando.** Cada turno de una conversación vuelve a enviar todo lo dicho antes, así que cuanto más larga es, más tokens cuesta cada paso. Ejecuta cada comando de Relevo en una conversación nueva: el issue, su rama y sus comentarios guardan lo que necesita el siguiente. El único paso que depende de la conversación es `think` seguido de `issue`: guarda el acuerdo cuando `think` lo ofrezca y luego ejecuta `/relevo:issue <ruta>`."
+
+#### Scenario: English pages
+- **WHEN** a person reads the guide or the commands page in English
+- **THEN** each holds the English paragraph, and the commands page has it next to the comparison
+
+#### Scenario: Spanish pages
+- **WHEN** a person reads the same two pages in Spanish
+- **THEN** each holds the Spanish paragraph in the same place
+
+### Requirement: The cover says what comes next at each hand-off
+The cover, in both languages, SHALL have, right below the three hand-off cards, a collapsed section whose title says that it holds what comes next at each step. It SHALL give one line per hand-off with the state, the command that follows and who runs it, and SHALL link "The life of an issue" of the guide in its language for the rest, copying no table of the guide.
+
+#### Scenario: A visitor reads the cover in English
+- **WHEN** a person opens the section below the cards of `README.md`
+- **THEN** it has one line each for `draft`, `ready`, `built`, `in-review`, `pr-open`, `needs-spec`, `build-failed`, `changes-requested` and `needs-reviewer`, and a link to "The life of an issue" of `docs/guide.md`
+
+#### Scenario: A visitor reads the cover in Spanish
+- **WHEN** a person opens the section below the cards of `README.es.md`
+- **THEN** it has the same lines in Spanish, in the same place, with the same commands, and the link goes to "La vida de un issue" of `docs/guide.es.md`
+
+#### Scenario: A hand-off with no command
+- **WHEN** a person reads the line of `needs-reviewer`
+- **THEN** it says that there is no command, what to do and who does it
+
+#### Scenario: A wait
+- **WHEN** a person looks for `queued`, `building`, `blocked` or `ship`
+- **THEN** none of them has a line, and one sentence says that the other states are waits and sends to the guide
+
+#### Scenario: The section about the logo
+- **WHEN** the collapsed sections of the cover are read in order
+- **THEN** the one about the logo and the commands is still the last one
+
+### Requirement: The commands of the cover come from the table of next steps
+Each line of that section SHALL give the command and the role that the table of next steps gives for its state, or for its default variant when the state has more than one, and SHALL give no command when the table gives none. A test SHALL check this in both languages.
+
+#### Scenario: The table changes a command
+- **WHEN** the table gives another command for a state that has a line and a cover still says the former one
+- **THEN** the test fails and names the cover and the state
+
+#### Scenario: A state with variants
+- **WHEN** a person reads the line of `build-failed`
+- **THEN** it gives the command of the default variant, says the case it applies to, and the link to the guide covers the other cases
+
 ### Requirement: The documentation installs Relevo for Antigravity
 The README and the install page, in English and Spanish, SHALL give the Antigravity installation next to the Claude Code one, with the `relevo install` / `relevo init --tools antigravity` command, and SHALL warn that installing the repository URL with `agy plugin install` does not work and say what to run instead.
 

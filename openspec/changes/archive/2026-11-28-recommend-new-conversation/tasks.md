@@ -21,4 +21,5 @@
 ## 4. Verification
 
 - [x] 4.1 Run the whole test suite and `openspec validate recommend-new-conversation`
-- [ ] 4.2 By hand, by a person: run `think`, `issue` from the saved file in a new conversation, and an interactive `go`, and read what each says
+- [x] 4.2 By hand, by a person: run `think`, `issue` from the saved file in a new conversation, and an interactive `go`, and read what each says
+  - Run by the agent instead, headless with Sonnet, and accepted by the maintainer. `go` stopped at entering the worktree (not approvable headless), after its warning. Antigravity was not tried.
