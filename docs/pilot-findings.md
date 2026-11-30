@@ -837,3 +837,82 @@ Task 6.2 of `dual-tool-install-init-doctor-docs` (#233) against the private Flut
   - **Verified on a real `ubuntu-latest` runner**: `Install the Antigravity CLI` downloaded `agy 1.5.19` and passed `sha512sum --check --strict`; `Set up the Antigravity run` rendered and installed the plugin into `$RUNNER_TEMP/home/.gemini/config/plugins/relevo` and wrote `$RUNNER_TEMP/relevo-agy-settings.json`; `agent-guard.mjs run` started with `--settings` and `GEMINI_API_KEY`; when `agy` returned a Gemini API quota/credit error at 1s, `usage-limit.mjs` detected it, posted the usage comment (`This run used 0 turns, 0 tokens.`), and automatically returned #209 to `relevo:queued` (`retry 1 of 3`).
   - **Not exercised in the cloud**: a full code-producing build completing on a GitHub Actions runner (blocked at 1s by quota/billing on the test `GEMINI_API_KEY`), and adversarial QA defect-catching quality with Gemini models.
 
+---
+
+# The starting context of each agent (measured 2026-11-29)
+
+Issue #228: what an agent of Relevo carries before it reads anything of the change. Nothing was changed.
+
+## Environment and method
+
+- Claude Code 2.1.332 on macOS, headless (`claude -p`), a subscription sign-in. The models are the default of each agent: `dev`, `qa-code`, `qa-interface` and `qa-bugs` on Sonnet 5.5, `qa-spec` and `qa-security` on Opus 5.5.
+- A new configuration folder with no memory, no MCP server (`--strict-mcp-config`) and the sync of skills, plugins and connectors from the account turned off. The plugin was a copy of the one of `dev`, loaded with `--plugin-dir`. The project was made up: one committed `CLAUDE.md` of four lines, one source file and a `package.json`. It has to be outside the scratch folder of a session, because Claude Code does not load a `CLAUDE.md` from there.
+- One session launched the six agents, each with the prompt "Reply with the word ok and call no tool.". The figure of an agent is `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` of its first message.
+- A part was measured by removing it and measuring again: skills (the `Skill` tool disallowed), tools (`tools: Read` plus `disallowedTools: Read`), the instructions of the agent (its body replaced by one line), the project file (removed), git (`CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1`) and the commit attribution reminder (set to empty). The request that Claude Code records for a subagent was read to confirm what each variation took out.
+- Every measurement was taken twice and every pair was identical, so any difference is larger than the spread.
+
+## What an agent starts with
+
+Tokens. The parts were removed one on top of the other, in the order of the rows, so each column adds up to its total.
+
+| Part | `dev` | `qa-spec` | `qa-security` | `qa-code` | `qa-interface` | `qa-bugs` |
+|---|---|---|---|---|---|---|
+| Skills (the `Skill` tool and the list of skills) | 3,680 | 3,680 | 3,680 | 3,680 | 3,680 | 3,680 |
+| Other tools | 6,933 | 6,339 | 6,339 | 6,341 | 6,341 | 6,341 |
+| Instructions of the agent | 4,706 | 2,494 | 1,884 | 2,179 | 1,922 | 2,689 |
+| Project files | 149 | 149 | 149 | 149 | 149 | 149 |
+| Git status of the project | 197 | 197 | 197 | 197 | 197 | 197 |
+| Unexplained | 870 | 867 | 867 | 870 | 870 | 870 |
+| **Total** | **16,535** | **13,726** | **13,116** | **13,416** | **13,159** | **13,926** |
+
+- **Other tools** holds the definitions of the built-in tools, the names of the deferred ones and what comes with them: the git instructions of the command tool and the commit attribution reminder go away with the tools.
+- **Unexplained** is what was left after every removal. It could not be separated, and no cause is given for it.
+- **The parts overlap.** Removed one at a time from the full context, git saves 710 tokens (708 on Opus) and the attribution reminder 210 (208). The git switch also takes the reminder out, and so do the tools, so those single savings add up to 723 more than the table holds. They are not rescaled.
+- **The project file** was four lines. A real one costs what it holds.
+
+### What a machine with more installed adds
+
+On top of the totals, the same for every agent:
+
+- 20 made-up skills, each with a description of about 270 characters: 1,540 tokens (about 77 each).
+- Three made-up MCP servers with 20 tools each: 1,340 tokens (about 22 each; the tools are deferred, so at the start they are mostly names).
+
+## In a cloud build (measured 2026-11-30)
+
+One build of a very small issue in the sandbox: Claude Code 2.1.332 on a GitHub-hosted Ubuntu runner, with a plugin commit whose agent files are identical to the ones measured above, started from a throwaway branch with a step that printed only the input figures of the first message of each agent. It ended `built`. The totals are of the real launch of each agent, in one run.
+
+| Agent | `dev` | `qa-spec` | `qa-security` | `qa-code` | `qa-interface` | `qa-bugs` |
+|---|---|---|---|---|---|---|
+| Cloud build | 19,622 | 16,422 | 15,761 | 16,137 | 15,855 | 16,582 |
+| Controlled run | 16,535 | 13,726 | 13,116 | 13,416 | 13,159 | 13,926 |
+| Difference | 3,087 | 2,696 | 2,645 | 2,721 | 2,696 | 2,656 |
+
+The difference was **not broken down**. The two runs differ in more than one thing at once: the launch prompt (a real task here, one line there), the project, the system, and what the runner offers (its main session listed 25 tools, 37 skills and no MCP server). The parts of the table above were measured only in the controlled run.
+
+## The 55,000 of the issue
+
+Not reproduced for any agent: they start with 13,100 to 16,500 tokens in the controlled run and 15,800 to 19,600 in the cloud build. The only first message near that figure in the cloud build was the one of the **main agent**, with 51,440, which is outside what was measured here. Whether the figure of the issue came from it is not known.
+
+## Candidates to be reduced
+
+| Candidate | Saving measured per agent | What could stop working |
+|---|---|---|
+| Disallow `Skill` | 3,680 | An agent is no longer offered any installed skill. The extra skills of a role reach the agents as file paths, which they read, so those should keep working. A project that counts on an agent using a skill by itself would lose that |
+| Disallow `Agent`, `ListAgents`, `ReportFindings`, `NotebookEdit`, `SendMessage`, `Monitor`, `TaskStop`, `WebSearch`, `WebFetch`, `PushNotification`, `RemoteTrigger`, `DesignSync` and the `Cron` and `Worktree` tools | 3,658 (`dev`), 3,650 (each lens) | An agent could not start another agent, watch or stop a background command, edit a notebook or look something up on the web (the cloud workflow already refuses the web) |
+| Both lists together | 7,338 (`dev`), 7,330 (each lens) | The two rows above |
+| A closed list instead (`tools: Bash, Read`, and `Edit, Write` for `dev`) | The same 7,338 and 7,330. With the three made-up servers it saves 1,950 more than the two lists | Everything above, and every MCP tool: the optional Dart and Flutter server of the `flutter` profile, and any server a project relies on. `Glob` and `Grep` were not offered in this run; where a runner does offer them, a closed list without them removes them |
+| Turn off the git instructions | 710 | The setting is for the whole session, the main agent included, and takes the branch and status snapshot and the attribution reminder away |
+
+Closing tools does save: it is not one of those cases where nothing is measured. None of these rows was tried on a build, so what could stop working is read from the agent files and the stack profiles, not observed. Antigravity names its tools differently, and whether the adapter would carry a list over was not checked.
+
+The instructions of the agent and the project files are not candidates here: they are what the agent works from, and shortening them could change what it finds.
+
+## What is worth changing
+
+- **Worth trying, in its own issue:** the two disallow lists. About 7,300 tokens at the start of each agent, 44 % of `dev` and 53 % to 56 % of a lens, and MCP servers keep working. Those savings come from the controlled run, and the cloud workflow already refuses some of those tools, so what a build saves there is not known. Before adopting it: a cloud build and the lens evaluation, to see that no build or finding is lost.
+- **Not worth it:** a closed list, which gains nothing over the two lists unless a machine has MCP servers, and there it gains by taking them away.
+- **Not worth it for now:** the git switch, which is small and reaches the main agent.
+
+## Not tried
+
+The parts and the savings in the cloud; a build or a review with any list applied; Antigravity; the main agent; how the context grows during a run; a second cloud build; a project with a large rules file or with memory.
