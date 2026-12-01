@@ -699,6 +699,34 @@ Date: 2026-11-25. A sandbox issue that asked for three new test files, which the
 
 ---
 
+# A plugin hook inside the cloud action (measured 2026-11-26)
+
+Task 1.1 of `bound-run-time` (#220): does a `PreToolUse` hook shipped by the plugin run when `claude-code-action` loads it with `--plugin-dir`? One cloud build of a four-task issue in the sandbox, from a throwaway branch whose hook logged every call and refused the first call of a subagent, once ([run](https://github.com/elalfner/relevo-sandbox/actions/runs/45931462232)).
+
+- **The hook runs.** 73 calls were logged: 39 of the orchestrator and 34 of the developer and the five QA lenses.
+- **Subagent calls are told apart.** They carry `agent_id` and `agent_type` (`relevo:dev`, `relevo:qa-*`); the orchestrator's calls carry neither.
+- **A launch is visible.** The nine launches appear as the tool `Agent` with `subagent_type`.
+- **The hook sees `RELEVO_PROGRESS_DIR`**, so it can find the state of the build.
+- **A refusal reaches the subagent.** The refused developer call came back as `PreToolUse:Bash hook error: <reason>`, the developer made four more calls and the build ended `built`.
+- **Not tried**: refusing every later call of a subagent, refusing an `Agent` launch, and the time the hook adds to a call.
+
+---
+
+# The hard stop in a cloud build (measured 2026-11-26)
+
+Task 6.2 of `bound-run-time` (#220): one cloud build in the sandbox with the plugin of `23f75d6`, its go workflow, `limits.run_max_minutes: 5` and a temporary test that sleeps 20 minutes ([run](https://github.com/elalfner/relevo-sandbox/actions/runs/45934291810)). The hard stop was therefore 15 minutes after the run entered `planning`.
+
+- **The suite was cut.** The developer of the last group started the full test run; `long-run.mjs wait` answered `cut by the time limit of the run after 380s`.
+- **The developer was made to end.** Its next call was refused by the hook with the time limit as the reason.
+- **The run stopped where expected.** The guard said `stop`, with `hard_stop_passed`, at 15.1 minutes. The job took 16.5 minutes in all, where the suite alone would have taken 20.
+- **The work was kept.** The branch holds the specification, two checkpoints and `wip: stopped by limit`, and the issue is `build-failed` with `--resume` as the next step.
+- **The comment says what was cut** (the developer of group 3, in the full test run) and the task left. It did not name the gate and the lenses as not run, which the specification of `go` asks for.
+- **The usage comment was posted**, with 13.4 minutes for the cut developer.
+- **The job deadline was recorded**: 55 minutes after the start of a job with `timeout-minutes: 60`. It was not reached, so the cap itself cut nothing.
+- **Not tried**: a cut validation gate, a refused agent launch, and the comment of a run with no usage figures. The unit tests cover them.
+
+---
+
 # Use on real projects (measured 2026-11-25)
 
 Four private repositories, with Vue and Flutter projects (one of them a Flutter plugin). The work measured goes from 2026-10-23 to 2026-11-25. The figures come from the pull requests and comments on GitHub and from a line count of the working copies. The repositories are private, so a reader cannot check them.
@@ -718,3 +746,218 @@ Four private repositories, with Vue and Flutter projects (one of them a Flutter 
 
 - **Cloud builds without a result:** of 70 closed progress comments in three of the repositories, 15 ended without a result. Their causes were not all classified.
 - **Refused merges:** 30 "not merged" notices in the largest repository, among them conflicts, a base branch that moved, checks that GitHub had not finished and a specification that could not be archived.
+
+## The record of what QA stopped (sandbox #205 and #206, task 4.2 of `record-qa-findings`)
+
+The sandbox workflow was pinned to `82ecee3` of `dev` (sandbox PR 204). #205, a small issue about the header of the to-do list, was built in the cloud and then corrected with `/relevo:fix` on a machine, from a clone with the plugin of that commit.
+
+- **`go`:** `built` in about 4 minutes, 2 of 2 tasks, QA passed on the first attempt, 62 turns, about $1.34 notional. The comment carries `<!-- relevo:qa-record -->` with one round: green gate, no blocking finding, 4 notes.
+- **`fix`:** the correction asked for the widget test that a project rule requires. The comment says `Kind of correction: a defect` and carries the record with `"kind":"defect"`: green gate, no blocking finding, 2 notes.
+- **`relevo qa-report --list`**, against the real comments of the sandbox: 2 runs recorded (1 of `go`, 1 of `fix`), 0 in which QA stopped something, corrections by kind `defect 1`, and one line for each run.
+- **QA passed #205 with no test for the new behaviour**, although a rule of the project asks for a widget test for every user-visible behaviour. The issue left the tests to a later one, and no reviewer cited the rule. The record cannot show this: it counts what was blocked, not what was let through.
+- **#206 did not reach QA.** It was written to be rejected, with a limit of lines that its own scope did not allow to meet. The build saw the contradiction at the specification and returned it to `needs-spec` after 1 minute, so nothing was recorded.
+- Not seen: a rejection by the reviewers or a red gate, so no finding text has gone through a real comment or the list (only the tests cover it); the digest line (the sandbox has no `digest.issue`); `trust: public`; and a person correcting the kind that `fix` named.
+
+---
+
+# Antigravity `agy 1.5.18` empirical spike (measured 2026-11-27)
+
+Tasks 1.1–1.2 of `antigravity-adapter-parity` (#231): live probes against local authenticated Antigravity CLI `1.5.18` (`agy --version` → `1.5.18`) before changing any adapter tool mapping, hook payload contract, or assumption (Constraint C3).
+
+## `init.tools` registry and `RELEVO_AGY_CHECK=1` (A2)
+
+- `RELEVO_AGY_CHECK=1 node --test tests/adapter-antigravity.test.mjs` passed 18/18 against `agy 1.5.18`: both `agy plugin validate` and the live `init.tools` check succeeded.
+- `agy -p "Reply with the word ok." --output-format stream-json` emitted `init.tools` containing the existing table names: `view_file`, `list_dir`, `write_to_file`, `replace_file_content`, `multi_replace_file_content`, `run_command`, `grep_search`, and `find_by_name` (plus `notebook_edit`, `sed_file`, `invoke_subagent`, `manage_subagents`, `manage_task`, `schedule`, `send_message`, `run_workflow`, `command_status`, `send_command_input`, `ask_question`, `search_web`, `read_url_content`, and browser/MCP tools).
+- Note on naming split: agent frontmatter and `init.tools` use `view_file`/`write_to_file`/`replace_file_content`, whereas runtime `PreToolUse` `toolCall.name` emits function-call names such as `read_file`, `invoke_subagent`, `run_command`, and `send_message`. `ANTIGRAVITY_TOOLS` in `scripts/lib/adapters/tools.mjs` must therefore keep the `init.tools` names.
+
+## `invoke_subagent` model tiers under `gemini-4-neon-high` (A1)
+
+- Launching parallel `research` subagents from a `gemini-4-neon-high` orchestrator (`--model gemini-4-neon-high --dangerously-skip-permissions --output-format stream-json`) and inspecting `modelName` in `PreToolUse` hook payloads showed:
+  - Orchestrator: `gemini-4-neon-high`
+  - `Model: "pro"`: `gemini-4-hydrogen-tiered-xhigh`
+  - `Model: "flash"`: `gemini-4-hydrogen-tiered-high`
+- Follow-up probe on custom agent frontmatter `model:` (`agy plugin validate` + live `invoke_subagent`):
+  - Exact model IDs (e.g., `model: gemini-3.8-flash-high`) are **rejected** by `agy plugin validate` (`Invalid model tier gemini-3.8-flash-high. The loader skips this agent`); only tier names (`inherit`, `flash_lite`, `flash`, `pro`) are valid.
+  - `model: inherit` (the default when `Model` is omitted) ran on the parent's exact model: **`gemini-4-neon-high`**, avoiding the downgrade to `gemini-4-hydrogen-tiered-*`.
+
+## `--model` + `--effort` interaction and `--settings` (A3)
+
+- **Conflicting effort suffix fails**: `agy -p "Reply ok." --model gemini-4-neon-high --effort low --output-format stream-json` exited `1` with `error: invalid model selection (--model "gemini-4-neon-high" --effort "low"): --model gemini-4-neon-high conflicts with --effort=low`.
+- **Base model + `--effort` succeeds**: `agy -p "Reply ok." --model gemini-4-neon --effort low --output-format stream-json` exited `0` (`init.model`: `"gemini-4-neon"`).
+- **`--settings` with cached subscription login**: `agy -p "Reply ok." --settings '{"permissions":{"deny":["search_web"]}}' --output-format stream-json` exited `0` using the cached subscription login without `modelProvider`.
+
+## `--sandbox` with `git` and `gh`
+
+- Inside `agy --sandbox --dangerously-skip-permissions`:
+  - `git status -sb`: exited `0` (workspace read/write works).
+  - `gh auth status`: exited `1` with `open ~/.config/gh/config.yml: operation not permitted` (the sandbox blocks reads outside the workspace and network access, so `gh` cannot run inside `--sandbox`).
+
+## `stream-json` events (A4)
+
+- Confirmed on `agy 1.5.18`:
+  - `init` carries `conversation_id` and `init.tools`.
+  - Subagent launches emit `step_update` with `step_type: "subagent"`, `tool_name: "invoke_subagent"`, and on `DONE` populate `subagent_info.subagents[].conversation_id`, `log_uri`, and `workspace_uris`.
+  - Each `agent_response` step and the final `result` emit `usage` (`input_tokens`, `output_tokens`, `thinking_tokens`, `cache_read_tokens`, `total_tokens`).
+
+## Native `PreToolUse` hook contract and subagent discrimination
+
+- **Allow vs deny stdout**:
+  - Empty stdout (exit `0`) **allows** the tool call.
+  - Printing `{}` (empty JSON object without `decision`) **denies** the tool call (`tool call denied by pre-tool hook:`). Hooks that allow a call must print nothing.
+  - Printing `{"decision":"deny","reason":"<msg>"}` **denies** the tool call and surfaces `tool call denied by pre-tool hook: <msg>` to the agent.
+- **Payload shape (camelCase)**: `conversationId`, `cwd`, `hookEventName: "PreToolUse"`, `lastUserInput`, `modelName`, `stepIdx`, `toolCall: { id, name, args }`, `transcriptPath`, `artifactDirectoryPath`, `workspacePaths`.
+- **Orchestrator vs subagent**:
+  - `agy 1.5.18` emits no `agent_id`, `agentId`, `parentConversationId`, or `isSubagent` field in `PreToolUse`.
+  - The orchestrator carries its non-empty `lastUserInput` on every tool call (both before launching subagents and after reactive wakeup).
+  - Subagents carry `lastUserInput: ""` and a distinct `conversationId`.
+  - Subagents deliver their final report to the parent via `toolCall.name === "send_message"`, so `time-guard.mjs` must never deny `send_message` at the hard stop (otherwise a cut subagent cannot return its final report).
+  - To also support interactive `Workspace: 'share'` builds (where the inner `relevo-builder` is itself a subagent with `lastUserInput: ""`), `time-guard.mjs` can record the `conversationId` that launches `relevo-*` subagents as the orchestrator inside the progress directory so its own cleanup calls stay allowed after the hard stop.
+
+## Live `/relevo:go` end-to-end verification on `agy 1.5.18` (measured 2026-11-28)
+
+Task 6.2 of `antigravity-adapter-parity` (#231): rendered the Antigravity plugin from the branch into a throwaway local `tracker: files` repository (`/tmp/relevo-live-qa-verify/.agents/plugins/relevo/`, with root `hooks.json`) and ran `agy -p "/relevo:go 1" --model gemini-4-neon-high --dangerously-skip-permissions --output-format stream-json` for a small Node issue (`Add farewell helper`).
+
+- **Synced interactive `go` & isolation**: the outer session printed `next-step.mjs --build-warning --issue 1`, launched `invoke_subagent` (`TypeName: "self"`, `Role: "relevo-builder"`, `Workspace: 'share'`) with a `schedule` (`DurationSeconds: 1200`) watchdog, waited reactively without polling, terminated `relevo-builder` via `manage_subagents` (`Action: "kill"`), left the repository root clean on `main`, and closed with `next-step.mjs --state built --issue 1 --conversation`.
+- **Developer & parallel QA lenses**: inside `relevo-builder`, `relevo-dev` ran (`step 50`) and was killed on completion (`step 54`); after the validation gate passed (`node --check index.mjs`, `node --test`), `step 61` issued **5 parallel tool calls in one turn**: `invoke_subagent` for `relevo-qa-spec`, `relevo-qa-security`, `relevo-qa-code`, and `relevo-qa-bugs`, plus `schedule` (`DurationSeconds: 900`) as the batch watchdog (`interface` was `SKIPPED` for `interface: none`).
+- **Reactive cleanup**: finished lens subagents were killed via `manage_subagents` (`Action: "kill"`) as reports arrived (`steps 69, 75, 81`), and the watchdog was cancelled via `manage_task` (`Action: "kill"`) on `step 81`.
+- **Outcome & root `hooks.json`**: root `hooks.json` loaded and ran without blocking healthy calls; issue `#1` reached `relevo:built` (`QA PASSED`, commits `docs: specification for #1`, `wip: checkpoint 1/1 (#1)`, `feat: Add farewell helper (#1)` on `feature/1-add-farewell-helper`) in ~8 minutes (`480.7s`).
+- **Not exercised in this live run**: forced hard-stop refusal in a live build (covered by `tests/time-guard.test.mjs` and the `PreToolUse` deny probe above) and single-lens watchdog timeout retry (all four lenses passed on the first attempt).
+
+## Live local & cloud Antigravity E2E verification on `agy 1.5.19` (measured 2026-11-28/29, issue #233)
+
+Task 6.2 of `dual-tool-install-init-doctor-docs` (#233) against the private Flutter sandbox repository with `agent.build: antigravity`, coexisting `limits.run_max_cost: 5` and `limits.run_max_tokens: 2000000`, and Gemini 4 defaults (`agents.main`: `gemini-4-neon` + `high`; `dev` and all five QA lenses: `inherit`).
+
+- **Finding — `--mode auto` required for `agy 1.5.19` print mode on macOS**: the first local attempt on sandbox #210 without `--mode auto` started `agy -p` in `permission_mode: "request-review"`, where `run_command` ran inside the macOS Seatbelt sandbox (blocking `gh`, `openspec`, and worktree `.git` resolution) and rejected `BypassSandbox: true` retries with `tool call denied by pre-tool hook`. A live probe on `agy 1.5.19` confirmed that passing `--mode auto` in `buildAgyArgs` (`scripts/lib/agent-guard.mjs`) allows `BypassSandbox: true` for commands in `permissions.allow` (`gh auth status` exited 0) while still enforcing `permissions.deny` (`curl` failed with `Permission denied for command(curl ...). Matches user-configured deny rule.`).
+- **Full local build (sandbox #210 via `go-local.mjs 210 --agent antigravity`, `GEMINI_API_KEY` unset)**:
+  - **Outcome**: issue #210 (`Add taskChecklistLine helper`) reached `relevo:built` (`QA PASSED`, 2/2 tasks done, `flutter analyze` and `flutter test` green, branch `feature/210-add-taskchecklistline-helper-antigravity` pushed at `7c5a802`, hand-off comment posted with issue hash `0b1f083c` and 3-scenario checklist, temporary worktree removed).
+  - **Turns, tokens & duration**: `107 turns`, `449,692 tokens` (plus `5,612,187` cached), `1,150s` (~19 min), `exit 0`.
+  - **Parallel QA lenses**: all five lenses (`spec`, `security`, `code`, `interface`, `bugs`) started within 3.7s of each other in a single turn with a `schedule` batch watchdog and completed in parallel in ~102s (`security` 75s, `interface` 73s, `code` 87s, `bugs` 86s, `spec` 102s), with reactive `manage_subagents` cleanup and `manage_task` watchdog cancellation.
+  - **Time-guard hook & user settings isolation**: the native `PreToolUse` hook (`time-guard.mjs`) ran throughout and recorded `orchestrator-id.txt` (`7e2bc66e-3dfa-438d-a216-4204f30286e7`) without blocking healthy calls. `~/.gemini/antigravity-cli/settings.json` remained byte-for-byte untouched (identical SHA-256 before and after).
+- **GitHub Actions cloud run (sandbox #209, run `46221284639`)**:
+  - **Verified on a real `ubuntu-latest` runner**: `Install the Antigravity CLI` downloaded `agy 1.5.19` and passed `sha512sum --check --strict`; `Set up the Antigravity run` rendered and installed the plugin into `$RUNNER_TEMP/home/.gemini/config/plugins/relevo` and wrote `$RUNNER_TEMP/relevo-agy-settings.json`; `agent-guard.mjs run` started with `--settings` and `GEMINI_API_KEY`; when `agy` returned a Gemini API quota/credit error at 1s, `usage-limit.mjs` detected it, posted the usage comment (`This run used 0 turns, 0 tokens.`), and automatically returned #209 to `relevo:queued` (`retry 1 of 3`).
+  - **Not exercised in the cloud**: a full code-producing build completing on a GitHub Actions runner (blocked at 1s by quota/billing on the test `GEMINI_API_KEY`), and adversarial QA defect-catching quality with Gemini models.
+
+---
+
+# The starting context of each agent (measured 2026-11-29)
+
+Issue #228: what an agent of Relevo carries before it reads anything of the change. Nothing was changed.
+
+## Environment and method
+
+- Claude Code 2.1.332 on macOS, headless (`claude -p`), a subscription sign-in. The models are the default of each agent: `dev`, `qa-code`, `qa-interface` and `qa-bugs` on Sonnet 5.5, `qa-spec` and `qa-security` on Opus 5.5.
+- A new configuration folder with no memory, no MCP server (`--strict-mcp-config`) and the sync of skills, plugins and connectors from the account turned off. The plugin was a copy of the one of `dev`, loaded with `--plugin-dir`. The project was made up: one committed `CLAUDE.md` of four lines, one source file and a `package.json`. It has to be outside the scratch folder of a session, because Claude Code does not load a `CLAUDE.md` from there.
+- One session launched the six agents, each with the prompt "Reply with the word ok and call no tool.". The figure of an agent is `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` of its first message.
+- A part was measured by removing it and measuring again: skills (the `Skill` tool disallowed), tools (`tools: Read` plus `disallowedTools: Read`), the instructions of the agent (its body replaced by one line), the project file (removed), git (`CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1`) and the commit attribution reminder (set to empty). The request that Claude Code records for a subagent was read to confirm what each variation took out.
+- Every measurement was taken twice and every pair was identical, so any difference is larger than the spread.
+
+## What an agent starts with
+
+Tokens. The parts were removed one on top of the other, in the order of the rows, so each column adds up to its total.
+
+| Part | `dev` | `qa-spec` | `qa-security` | `qa-code` | `qa-interface` | `qa-bugs` |
+|---|---|---|---|---|---|---|
+| Skills (the `Skill` tool and the list of skills) | 3,680 | 3,680 | 3,680 | 3,680 | 3,680 | 3,680 |
+| Other tools | 6,933 | 6,339 | 6,339 | 6,341 | 6,341 | 6,341 |
+| Instructions of the agent | 4,706 | 2,494 | 1,884 | 2,179 | 1,922 | 2,689 |
+| Project files | 149 | 149 | 149 | 149 | 149 | 149 |
+| Git status of the project | 197 | 197 | 197 | 197 | 197 | 197 |
+| Unexplained | 870 | 867 | 867 | 870 | 870 | 870 |
+| **Total** | **16,535** | **13,726** | **13,116** | **13,416** | **13,159** | **13,926** |
+
+- **Other tools** holds the definitions of the built-in tools, the names of the deferred ones and what comes with them: the git instructions of the command tool and the commit attribution reminder go away with the tools.
+- **Unexplained** is what was left after every removal. It could not be separated, and no cause is given for it.
+- **The parts overlap.** Removed one at a time from the full context, git saves 710 tokens (708 on Opus) and the attribution reminder 210 (208). The git switch also takes the reminder out, and so do the tools, so those single savings add up to 723 more than the table holds. They are not rescaled.
+- **The project file** was four lines. A real one costs what it holds.
+
+### What a machine with more installed adds
+
+On top of the totals, the same for every agent:
+
+- 20 made-up skills, each with a description of about 270 characters: 1,540 tokens (about 77 each).
+- Three made-up MCP servers with 20 tools each: 1,340 tokens (about 22 each; the tools are deferred, so at the start they are mostly names).
+
+## In a cloud build (measured 2026-11-30)
+
+One build of a very small issue in the sandbox: Claude Code 2.1.332 on a GitHub-hosted Ubuntu runner, with a plugin commit whose agent files are identical to the ones measured above, started from a throwaway branch with a step that printed only the input figures of the first message of each agent. It ended `built`. The totals are of the real launch of each agent, in one run.
+
+| Agent | `dev` | `qa-spec` | `qa-security` | `qa-code` | `qa-interface` | `qa-bugs` |
+|---|---|---|---|---|---|---|
+| Cloud build | 19,622 | 16,422 | 15,761 | 16,137 | 15,855 | 16,582 |
+| Controlled run | 16,535 | 13,726 | 13,116 | 13,416 | 13,159 | 13,926 |
+| Difference | 3,087 | 2,696 | 2,645 | 2,721 | 2,696 | 2,656 |
+
+The difference was **not broken down**. The two runs differ in more than one thing at once: the launch prompt (a real task here, one line there), the project, the system, and what the runner offers (its main session listed 25 tools, 37 skills and no MCP server). The parts of the table above were measured only in the controlled run.
+
+## The 55,000 of the issue
+
+Not reproduced for any agent: they start with 13,100 to 16,500 tokens in the controlled run and 15,800 to 19,600 in the cloud build. The only first message near that figure in the cloud build was the one of the **main agent**, with 51,440, which is outside what was measured here. Whether the figure of the issue came from it is not known.
+
+## Candidates to be reduced
+
+| Candidate | Saving measured per agent | What could stop working |
+|---|---|---|
+| Disallow `Skill` | 3,680 | An agent is no longer offered any installed skill. The extra skills of a role reach the agents as file paths, which they read, so those should keep working. A project that counts on an agent using a skill by itself would lose that |
+| Disallow `Agent`, `ListAgents`, `ReportFindings`, `NotebookEdit`, `SendMessage`, `Monitor`, `TaskStop`, `WebSearch`, `WebFetch`, `PushNotification`, `RemoteTrigger`, `DesignSync` and the `Cron` and `Worktree` tools | 3,658 (`dev`), 3,650 (each lens) | An agent could not start another agent, watch or stop a background command, edit a notebook or look something up on the web (the cloud workflow already refuses the web) |
+| Both lists together | 7,338 (`dev`), 7,330 (each lens) | The two rows above |
+| A closed list instead (`tools: Bash, Read`, and `Edit, Write` for `dev`) | The same 7,338 and 7,330. With the three made-up servers it saves 1,950 more than the two lists | Everything above, and every MCP tool: the optional Dart and Flutter server of the `flutter` profile, and any server a project relies on. `Glob` and `Grep` were not offered in this run; where a runner does offer them, a closed list without them removes them |
+| Turn off the git instructions | 710 | The setting is for the whole session, the main agent included, and takes the branch and status snapshot and the attribution reminder away |
+
+Closing tools does save: it is not one of those cases where nothing is measured. None of these rows was tried on a build, so what could stop working is read from the agent files and the stack profiles, not observed. Antigravity names its tools differently, and whether the adapter would carry a list over was not checked.
+
+The instructions of the agent and the project files are not candidates here: they are what the agent works from, and shortening them could change what it finds.
+
+## What is worth changing
+
+- **Worth trying, in its own issue:** the two disallow lists. About 7,300 tokens at the start of each agent, 44 % of `dev` and 53 % to 56 % of a lens, and MCP servers keep working. Those savings come from the controlled run, and the cloud workflow already refuses some of those tools, so what a build saves there is not known. Before adopting it: a cloud build and the lens evaluation, to see that no build or finding is lost.
+- **Not worth it:** a closed list, which gains nothing over the two lists unless a machine has MCP servers, and there it gains by taking them away.
+- **Not worth it for now:** the git switch, which is small and reaches the main agent.
+
+## Not tried
+
+The parts and the savings in the cloud; a build or a review with any list applied; Antigravity; the main agent; how the context grows during a run; a second cloud build; a project with a large rules file or with memory.
+
+# The tool lists of the agents (tried and applied 2026-12-01)
+
+Issue #239, after "The starting context of each agent": the six agents now disallow the tools that none of them uses. **All the tools of the list were left in and applied**, none had to be taken out: `Skill`, `Agent`, `ListAgents`, `ReportFindings`, `NotebookEdit`, `SendMessage`, `Monitor`, `TaskStop`, `WebSearch`, `WebFetch`, `PushNotification`, `RemoteTrigger`, `DesignSync`, `CronCreate`, `CronDelete`, `CronList`, `EnterWorktree` and `ExitWorktree`. The lenses keep disallowing `Write` and `Edit`; `dev` keeps both.
+
+## What an agent starts with in the cloud
+
+Two builds in the sandbox on the same day, of two issues with the same text (a very small change in a Flutter app): one with the plugin of `dev` and one with the same plugin plus the lists. Claude Code 2.1.333 on a GitHub-hosted runner, from two throwaway branches that differ only in the plugin commit, with a step that printed only the input figures of the first message of each agent. Both ended `built` with all six agents launched.
+
+| Agent | `dev` | `qa-spec` | `qa-security` | `qa-code` | `qa-interface` | `qa-bugs` |
+|---|---|---|---|---|---|---|
+| Without the lists | 19,561 | 16,416 | 15,737 | 16,083 | 15,841 | 16,559 |
+| With the lists | 11,610 | 8,343 | 7,654 | 7,993 | 7,712 | 8,451 |
+| Saved | 7,951 | 8,073 | 8,083 | 8,090 | 8,129 | 8,108 |
+
+Each agent starts with 41 % (`dev`) to 51 % less. The saving is larger than the 7,300 of the controlled run; why was not looked into. The main agent is not changed by the lists: 51,808 and 52,427.
+
+## What is offered
+
+A local run of `dev` and `qa-code` with an invented MCP server: neither was offered a tool of its list, and both were offered the tool of the server. `dev` was offered `Bash`, `Edit`, `Read`, `ToolSearch` and `Write`; `qa-code`, `Bash`, `Read` and `ToolSearch`. `Glob` and `Grep` were not offered in that run.
+
+The render for Antigravity finishes and gives each agent the same tools as before (checked by the tests, not by a real build).
+
+## The lens evaluation
+
+Every case, once, with each lens running without the tools its agent disallows (`docs/lens-evaluation.md`).
+
+| Lens | Defects found | Good variants flagged |
+|---|---|---|
+| `spec` | 4/4 | 0/4 |
+| `security` | 3/3 | 0/3 |
+| `code` | 1/1 | 0/1 |
+| `interface` | 3/3 | 0/3 |
+| `bugs` | 4/4 | 1/4 |
+
+- **The flagged good variant is not counted as a loss.** The case of the sensitive action without an audit row was run again with the list the lens had before, and its good variant was flagged too. The lens points at another function of the fixture, in both variants, that records a change even when no row was changed.
+- **The times of this pass say nothing.** Several shell commands of the `spec` lens waited about two minutes for an approval that nobody gave and were refused: the permission settings of the machine that ran it.
+
+## What an agent loses
+
+An agent is no longer offered a skill installed in the project or on the machine. The extra skills of a role still reach the agents as paths that they read. An agent also cannot start another agent, watch or stop a background command, edit a notebook or search the web.
+
+## Not tried
+
+A build with an MCP server connected, an extra skill of a role or a stack other than `flutter`; more than one build of each kind or more than one pass of the evaluation; a real build on Antigravity; the lenses as real subagents in the evaluation, where each one is the main session of its own call.

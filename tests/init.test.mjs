@@ -1133,7 +1133,7 @@ test('Scenario: Antigravity in use with the skills only under .claude/skills - t
 });
 
 // ---- agent settings with Antigravity (specialist-review-lenses)
-test('Scenario: Init with Antigravity - the plan carries the warning that the setting is not applied, and goes on', () => {
+test('Scenario: Init with Antigravity - warns specifically on unapplied settings or effort-suffix conflict, and stays quiet on applied settings', () => {
   const withConfig = (agent, given) => bare({ config: { ...loadConfig(template).config, agent: { build: agent }, agents_given: given } });
   const items = plan(withConfig('antigravity', ['agents.qa.security.model', 'agents.dev.effort']));
   const warning = get(items, 'warn.agent-settings');
@@ -1142,6 +1142,13 @@ test('Scenario: Init with Antigravity - the plan carries the warning that the se
   assert.match(renderPlan(items), /\[warning\] Not applied with this agent/);
   assert.equal(get(plan(withConfig('claude', ['agents.dev.model'])), 'warn.agent-settings'), undefined);
   assert.equal(get(plan(withConfig('antigravity', [])), 'warn.agent-settings'), undefined);
+
+  const applied = loadConfig('agent:\n  build: antigravity\nlimits:\n  run_max_tokens: 2000000\nplatform: flutter-android\nagents:\n  antigravity:\n    main:\n      model: gemini-4-neon\n      effort: high\n    dev:\n      model: inherit\n').config;
+  assert.equal(get(plan(bare({ config: applied })), 'warn.agent-settings'), undefined);
+  assert.equal(get(plan(bare({ config: applied })), 'warn.agent-main-effort-conflict'), undefined);
+
+  const conflict = loadConfig('agent:\n  build: antigravity\nlimits:\n  run_max_tokens: 2000000\nplatform: flutter-android\nagents:\n  antigravity:\n    main:\n      model: gemini-4-neon-high\n      effort: low\n').config;
+  assert.match(get(plan(bare({ config: conflict })), 'warn.agent-main-effort-conflict').description, /conflicts with effort "low"/);
 });
 
 test('Scenario: A new configuration file - the three design system keys appear commented out with their explanation', () => {
@@ -1340,4 +1347,121 @@ test('a written workflow starts on the go label, and a workflow of an earlier ve
 test('Scenario: Init for Nhost - the plugin ships the profile, so the plan has no .relevo/stacks/nhost.md', () => {
   const items = planInit({ facts: ownFacts, answers: goAnswers({ platforms: { backend: { stack: 'nhost', path: 'backend' } } }), templates: { ...templates, shippedStacks: SHIPPED }, current: empty(), admin: true });
   assert.equal(profileOf(items, 'nhost'), undefined);
+});
+
+// --- Init updates the label descriptions that differ ---
+
+const DESCRIPTIONS = Object.fromEntries(labelDefinitions({}).map((l) => [l.name, l.description]));
+const described = (over = {}, facts = {}) => withConfig({ labels: allLabels, labelDescriptions: { ...DESCRIPTIONS, ...over }, ...facts });
+const calling = () => {
+  const calls = [];
+  return { calls, io: { gh: (a) => { calls.push(a); return JSON.stringify({ commit: { sha: 'abc' } }); }, write() {}, append() {} } };
+};
+const edits = (calls) => calls.filter((a) => a[0] === 'label' && a[1] === 'edit');
+const OLD = { 'relevo:built': 'Built and QA passed; waiting for the assignee', 'relevo:blocked': 'Waiting for a dependency to merge' };
+
+test('Scenario: Older descriptions - one item lists each label that differs with both texts, and planning edits nothing', () => {
+  const items = plan(described(OLD));
+  const item = get(items, 'labels.describe');
+  assert.equal(item.status, 'todo');
+  assert.deepEqual(item.changes, Object.entries(OLD).map(([name, from]) => ({ name, from, to: DESCRIPTIONS[name] })));
+  const text = renderPlan(items);
+  Object.entries(OLD).forEach(([name, from]) => assert.ok(text.includes(`${name}\n            old: ${from}\n            new: ${DESCRIPTIONS[name]}`), name));
+});
+
+test('Scenario: Accepted - gh label edit changes only the description', () => {
+  const { calls, io } = calling();
+  const results = applyPlan(plan(described(OLD)).filter((i) => i.id === 'labels.describe'), { repo: 'o/r', io });
+  assert.deepEqual(results.map((r) => r.ok), [true]);
+  assert.deepEqual(calls, Object.keys(OLD).map((name) => ['label', 'edit', name, '--repo', 'o/r', '--description', DESCRIPTIONS[name]]));
+});
+
+test('Scenario: Declined - the item alone is skipped, the rest is applied, and a later plan lists it again', () => {
+  const { calls, io } = calling();
+  applyPlan(skipItems(plan(described(OLD)), ['labels.describe']), { repo: 'o/r', io });
+  assert.deepEqual(edits(calls), []);
+  assert.ok(calls.length > 0, 'the other changes were applied');
+  assert.ok(get(plan(described(OLD)), 'labels.describe'));
+});
+
+test('Scenario: Renamed label - the configured name is listed and edited', () => {
+  const text = `${renderConfig(template, ANSWERS)}\nlabels:\n  built: team:built\n`;
+  const { config } = loadConfig(text);
+  const labels = labelDefinitions({ built: 'team:built' }).map((l) => l.name);
+  const items = plan(bare({ configText: text, config, labels, labelDescriptions: { ...DESCRIPTIONS, 'team:built': 'old' } }));
+  assert.deepEqual(get(items, 'labels.describe').changes.map((c) => c.name), ['team:built']);
+});
+
+test('Scenario: Changed by hand - the text of the person is shown next to the new one, also when it is empty', () => {
+  const items = plan(described({ 'relevo:ready': 'ours: ask Ana', 'relevo:queued': '' }));
+  assert.deepEqual(get(items, 'labels.describe').changes.map((c) => c.from), ['ours: ask Ana', '']);
+  assert.match(renderPlan(items), /old: ""\n/);
+});
+
+test('Scenario: Already matching - no item', () => {
+  assert.equal(get(plan(described()), 'labels.describe'), undefined);
+});
+
+test('Scenario: Missing label - it is created with the new description and not listed', () => {
+  const { 'relevo:built': _gone, ...rest } = DESCRIPTIONS;
+  const items = plan(withConfig({ labels: allLabels.filter((n) => n !== 'relevo:built'), labelDescriptions: rest }));
+  assert.equal(get(items, 'labels.describe'), undefined);
+  assert.deepEqual(get(items, 'labels').labels.map((l) => [l.name, l.description]), [['relevo:built', DESCRIPTIONS['relevo:built']]]);
+});
+
+test('Scenario: Requests and marks - ship, urgent, go and local are left alone', () => {
+  const other = Object.fromEntries(['ship', 'urgent', 'go', 'local'].map((k) => [`relevo:${k}`, 'something else']));
+  assert.equal(get(plan(described(other)), 'labels.describe'), undefined);
+});
+
+test('Scenario: Files tracker - no item', () => {
+  const text = 'tracker: files\ngit_provider: local\nlimits:\n  run_max_cost: 5\nplatform: flutter-android\n';
+  const loaded = loadConfig(text);
+  assert.ok(loaded.ok, JSON.stringify(loaded.errors));
+  const items = plan(bare({ configText: text, config: loaded.config, labels: allLabels, labelDescriptions: { ...DESCRIPTIONS, ...OLD } }));
+  assert.equal(get(items, 'labels.describe'), undefined);
+});
+
+test('Scenario: Labels cannot be read - no item', () => {
+  const items = plan(withConfig({ labels: null, labelDescriptions: null }));
+  assert.equal(get(items, 'labels.describe'), undefined);
+});
+
+test('Scenario: Init scopes Claude-only items to repositories where Claude Code is active (Antigravity-only, dual-tool, Claude-only)', () => {
+  const agyText = 'agent:\n  build: antigravity\nlimits:\n  run_max_tokens: 2000000\nagents:\n  dev:\n    effort: high\nteam:\n  spec_writer: persona-a\n  members: [persona-a, persona-b]\nplatform: flutter-android\n';
+  const agyConfig = loadConfig(agyText).config;
+  const restricted = {
+    claude: { unreadable: [], missing: { deny: ['Read(.env)'], denyRead: ['.env'] } },
+    antigravity: { used: true, rules: ['read_file(/repo/.env)'] },
+  };
+  const baseFacts = {
+    configText: agyText,
+    config: agyConfig,
+    pluginDeclared: { declared: false },
+    webHook: { declared: false },
+    webPluginHook: { declared: false },
+    restricted,
+  };
+
+  // Antigravity-only: no .claude/settings.json, agent.build: antigravity -> Claude-only items omitted, Antigravity items kept
+  const agyOnly = plan(bare({ ...baseFacts, claudeSettings: false, tools: { claude: false, antigravity: true } }));
+  for (const id of ['install.plugin-project', 'install.web-hook', 'install.web-plugin-hook', 'install.restricted-deny']) {
+    assert.equal(get(agyOnly, id), undefined, `Antigravity-only should omit ${id}`);
+  }
+  assert.equal(get(agyOnly, 'install.restricted-deny.antigravity').status, 'todo');
+  assert.equal(get(agyOnly, 'warn.agent-settings').status, 'warning');
+
+  // Dual-tool: .claude/settings.json exists + Antigravity -> both sets included
+  const dual = plan(bare({ ...baseFacts, claudeSettings: true, tools: { claude: true, antigravity: true } }));
+  for (const id of ['install.plugin-project', 'install.web-hook', 'install.web-plugin-hook', 'install.restricted-deny', 'install.restricted-deny.antigravity']) {
+    assert.equal(get(dual, id).status, 'todo', `dual-tool should include ${id}`);
+  }
+  assert.equal(get(dual, 'warn.agent-settings').status, 'warning');
+
+  // Claude-only: unchanged items
+  const claudeOnly = plan(withConfig({ pluginDeclared: { declared: false }, webHook: { declared: false }, webPluginHook: { declared: false }, restricted: { ...restricted, antigravity: { used: false, rules: [] } } }));
+  for (const id of ['install.plugin-project', 'install.web-hook', 'install.web-plugin-hook', 'install.restricted-deny']) {
+    assert.equal(get(claudeOnly, id).status, 'todo');
+  }
+  assert.equal(get(claudeOnly, 'install.restricted-deny.antigravity'), undefined);
 });

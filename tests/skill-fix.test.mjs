@@ -181,3 +181,36 @@ test('Scenario: Fix says that --resume continues an unfinished build, and only f
   assert.match(body, /goes on with the correction only if the person wants to correct the work instead|only if the person wants to correct/);
   assert.match(body, /For `wip: rejected by QA`[^.]*(does not|never|not) mention `--resume`|rejected by QA[^.]*no `--resume`/s);
 });
+
+test('Scenario: Fix finishes - the comment gets the state, the assignee is told with no ask, and no step is written by hand', () => {
+  assert.match(body, /`state` \(the `to` that `fix-state\.mjs` printed\)/);
+  assert.match(body, /the issue's assignee as `recipient`, with no `ask`/);
+  assert.doesNotMatch(body, /Your next step: \/relevo:/);
+});
+
+test('Scenario: Fix of an issue with a pull request - the report ends with the step read from the labels after the fix', () => {
+  const report = body.split('## Report')[1];
+  assert.match(report, /scripts\/next-step\.mjs --labels "<the issue's labels, comma separated>" --issue <issue>/);
+  assert.match(report, /A fix that stopped keeps the instruction/);
+});
+
+
+test('Scenario: Each attempt of QA is recorded - the QA reference, go and fix pass one log of the run to the scripts and the message', () => {
+  const read = (p) => readFileSync(root(p), 'utf8');
+  const qa = read('skills/go/references/qa-run.md');
+  assert.match(qa, /validation-gate\.mjs [^\n]*--log <qa_log>/);
+  assert.match(qa, /qa-aggregate\.mjs [^\n]*--log <qa_log>/);
+  assert.match(qa, /`review` gives no `<qa_log>`/);
+  for (const skill of [read('skills/go/SKILL.md'), body]) {
+    assert.match(skill, /--log <qa_log>/);
+    assert.match(skill, /`qa_log` \(the path of the QA record/);
+  }
+});
+
+test('Scenario: A defect, and the person disagrees - the skill names the five kinds, says the one it chose, takes the person\'s and passes it', () => {
+  const decide = body.slice(body.indexOf('### 1. Understand the defect'), body.indexOf('### 2. Specification first'));
+  for (const kind of ['defect', 'spec-gap', 'change', 'integration', 'unfinished']) assert.match(decide, new RegExp(`^- \`${kind}\`:`, 'm'));
+  assert.match(decide, /Say it to the person/);
+  assert.match(decide, /use theirs/);
+  assert.match(body.slice(body.indexOf('### 7. The issue')), /`kind` \(the kind of step 1/);
+});

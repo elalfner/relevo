@@ -24,12 +24,20 @@ claude plugin install relevo@relevo
 
 Restart Claude Code in your project and run `/relevo:doctor` to see what is still missing. What you need and the first steps are in [Install](docs/install.md).
 
-You need: Claude Code, git, GitHub and its CLI, Node 20.19 or later and OpenSpec.
+With Antigravity, with or without Claude Code, one command installs it (it needs the Antigravity CLI, `agy`); then type `/relevo:doctor` in Antigravity:
+
+```bash
+npx @elalfner/relevo install --tools antigravity
+```
+
+Do not run `agy plugin install https://github.com/elalfner/relevo`: it copies the sources without rendering them, so Relevo's scripts and agents cannot run.
+
+You need: Claude Code or Antigravity, git, GitHub and its CLI, Node 20.19 or later and OpenSpec.
 
 <details>
 <summary>Prefer one command? Use npm</summary>
 
-`npm install -g @elalfner/relevo` gives you `relevo install`, which asks where to install it (the project is preselected; `relevo install --scope project` skips the question), `relevo update` and `relevo doctor`.
+`npm install -g @elalfner/relevo` gives you `relevo install`, which installs it for the tools it finds (Claude Code, Antigravity), asks where (the project is preselected; `relevo install --scope project` skips the question), `relevo update` and `relevo doctor`.
 
 ```bash
 npm install -g @elalfner/relevo
@@ -87,6 +95,23 @@ Ask for several builds and the queue takes it from there. You test what is ready
 <td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-review-white.svg"><img alt="review" src="docs/brand/states/relevo-state-review-black.svg" width="96"></picture><br><b>You decide</b><br>Test, ask for fixes or approve the merge.<br><code>/relevo:review</code></td>
 </tr>
 </table>
+
+<details>
+<summary><b>What comes next at each step</b></summary>
+
+- `draft`: `/relevo:issue <n>` · the spec writer
+- `ready`: `/relevo:go <n>` · the assignee
+- `built`: `/relevo:review <n>` · the assignee
+- `in-review`, to continue it: `/relevo:review <n>` · the assignee
+- `pr-open`, after someone other than the author approves: `/relevo:ship <n>` · whoever merges
+- `needs-spec`: `/relevo:issue <n>` · the spec writer
+- `build-failed`, when QA rejected the work: `/relevo:fix <n>` · the assignee
+- `changes-requested`: `/relevo:fix <n>` · the author
+- `needs-reviewer`: no command, assign a reviewer or ask someone to take it · the spec writer
+
+The other states are waits: the rest is in [The life of an issue](docs/guide.md#the-life-of-an-issue).
+
+</details>
 
 ## Why Relevo?
 

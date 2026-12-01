@@ -1,4 +1,4 @@
-# relevo-template: 0.19.0
+# relevo-template: 0.20.0
 # Relevo: builds an issue in the cloud. It starts when someone with write access applies `relevo:go` to an issue that is `relevo:ready`
 # (`ready` approves the text and starts nothing; `go` requests the build). A build on a machine (/relevo:go <n>) never starts it.
 # `go` on a `relevo:build-failed` issue starts it too: a rebuild when no branch was left, and a resume (from the branch, building only the
@@ -25,7 +25,7 @@ name: relevo-go
 # The version of @elalfner/relevo whose scripts this workflow runs. The plugin's templates carry the version they
 # were released with, and `/relevo:init` reports this file as different when it is older; change it by hand to update.
 env:
-  RELEVO_VERSION: '0.19.0'
+  RELEVO_VERSION: '0.20.0'
   # The version of OpenSpec that the job installs for itself.
   OPENSPEC_VERSION: '1.14.3'
   # The version of Bun that the build job installs, caches and hands to the agent action. It is the one claude-code-action
@@ -202,6 +202,8 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           ISSUE: ${{ github.event.issue.number || inputs.issue }}
         run: |
+          # When the job started, for the hard stop of the run.
+          date +%s > "$RUNNER_TEMP/relevo-job-start"
           mkdir -p "$RUNNER_TEMP/relevo"
           npm pack "@elalfner/relevo@$RELEVO_VERSION" --silent --pack-destination "$RUNNER_TEMP" > /dev/null || exit 0
           tar -xzf "$RUNNER_TEMP"/elalfner-relevo-*.tgz --strip-components=1 -C "$RUNNER_TEMP/relevo" || exit 0
@@ -391,7 +393,7 @@ jobs:
           rm -rf "$dir"
           mkdir -p "$dir"
           echo "RELEVO_PROGRESS_DIR=$dir" >> "$GITHUB_ENV"
-          RELEVO_PROGRESS_DIR="$dir" nohup node "$script" watch --issue "$ISSUE" --decision "$DECISION" --max-minutes 65 > "$dir/watch.log" 2>&1 &
+          RELEVO_PROGRESS_DIR="$dir" nohup node "$script" watch --issue "$ISSUE" --decision "$DECISION" --max-minutes 65 --job-start "$(cat "$RUNNER_TEMP/relevo-job-start" 2>/dev/null)" > "$dir/watch.log" 2>&1 &
           exit 0
 
       # Fetches what the issue points to (its Design reference, and the Code pointers that name a file of a linked
@@ -653,7 +655,8 @@ jobs:
           exit 0
 
       # What the run used, read from the agent's execution log. The format of that log is not documented, so the
-      # reader is tolerant: when it finds nothing it posts nothing, and this step can never fail the job.
+      # reader is tolerant: when the agent ran and it finds nothing, the comment says that the usage is unknown and why.
+      # This step can never fail the job.
       - name: Report what the run used
         if: always()
         continue-on-error: true
@@ -661,15 +664,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ github.event.issue.number || inputs.issue }}
           EXECUTION_FILE: ${{ steps.agent.outputs.execution_file }}
+          AGENT_OUTCOME: ${{ steps.agent.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           # With a subscription token and no API key the cost is notional.
           ONLY_SUBSCRIPTION: ${{ secrets.ANTHROPIC_API_KEY == '' && secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
         run: |
-          [ -n "$EXECUTION_FILE" ] || exit 0
-          flag=""; [ "$ONLY_SUBSCRIPTION" = "true" ] && flag="--subscription"
+          # A job that ended before the agent step used nothing to report.
+          [ -n "$AGENT_OUTCOME" ] && [ "$AGENT_OUTCOME" != "skipped" ] || exit 0
+          flag="--unknown-run $RUN_URL"; [ "$ONLY_SUBSCRIPTION" = "true" ] && flag="$flag --subscription"
           [ -n "$RELEVO_PROGRESS_DIR" ] && flag="$flag --progress-dir $RELEVO_PROGRESS_DIR"
           [ -f relevo.yml ] && flag="$flag --config relevo.yml"
           line=$(node .relevo-plugin/scripts/run-usage.mjs --file "$EXECUTION_FILE" $flag)
-          [ -n "$line" ] && gh issue comment "$ISSUE" --body "$line"
+          if [ -n "$line" ]; then
+            gh issue comment "$ISSUE" --body "$line" || echo "::warning::The usage of the run could not be posted on issue $ISSUE"
+          fi
           exit 0
 
       # The output of the agent, printed after its step ends and only when it is turned on (run.full_output in relevo.yml, or the
@@ -912,8 +920,9 @@ jobs:
       # The build job closes its own progress comment, but a runner that stopped answering GitHub ran none of those steps, so
       # the comment would say "in progress" for as long as the issue exists. This step runs on another runner: when the build
       # ended as failed or cancelled and the comment is still open (the closing markers are what the checks of the build read
-      # before they write), it replaces the comment by one line. A comment that the build job already closed is left alone, and
-      # no label or comment changes. It never fails the job.
+      # before they write), it replaces the comment by what happened and the next step, which are the words of the `lost-runner`
+      # variant of the table in scripts/lib/next-step.mjs (a test compares them). A comment that the build job already closed is
+      # left alone, and no label or other comment changes. It never fails the job.
       - name: Close the progress comment of a build that ended without closing it
         continue-on-error: true
         env:
@@ -928,9 +937,11 @@ jobs:
           [ -n "$id" ] || exit 0
           lang=$(gh api "repos/$GITHUB_REPOSITORY/contents/relevo.yml" --jq .content 2>/dev/null | base64 -d 2>/dev/null | sed -n 's/^language:[[:space:]]*\([a-z][a-z]*\).*/\1/p' | head -n 1)
           line="The Relevo build ended without an outcome: its runner stopped answering.
-          Run: $RUN_URL"
+          Run: $RUN_URL
+          Your next step: read the run, then remove relevo:building and apply relevo:ready again (it starts nothing), then apply relevo:go or run /relevo:go $ISSUE (the assignee)."
           [ "$lang" = "es" ] && line="La construcción de Relevo terminó sin resultado: su runner dejó de responder.
-          Ejecución: $RUN_URL"
+          Ejecución: $RUN_URL
+          Tu siguiente paso: lee la ejecución, luego quita relevo:building y vuelve a poner relevo:ready (no inicia nada), luego pon relevo:go o ejecuta /relevo:go $ISSUE (la persona asignada)."
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$line
 
           <!-- relevo:progress -->

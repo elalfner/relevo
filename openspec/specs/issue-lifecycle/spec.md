@@ -91,7 +91,7 @@ A comment that notifies a person SHALL be posted only at a hand-off, and SHALL m
 - **THEN** one comment says whether it waits for the assignee's capacity or for a free agent slot and nobody is mentioned; later evaluations that leave it queued post nothing
 
 ### Requirement: Hand-off message content
-Each hand-off message SHALL state what happened, what is expected of the recipient, the exact command to run next and who runs it, the riskiest area to check first (when known) and the expected time. It SHALL link to long logs instead of embedding them.
+Each hand-off message SHALL state what happened, what is expected of the recipient and who acts, the command to run next when there is one, the riskiest area to check first (when known) and the expected time. It SHALL link to long logs instead of embedding them.
 
 #### Scenario: Successful build
 - **WHEN** a build passes QA
@@ -109,6 +109,10 @@ Each hand-off message SHALL state what happened, what is expected of the recipie
 - **WHEN** an issue goes back to the spec writer
 - **THEN** the message says whether something is missing or something is ambiguous, and the next step follows from that reason
 
+#### Scenario: A hand-off with no command
+- **WHEN** the fix of a hand-off is not a command, as when a reviewer has to be assigned or a workflow edited
+- **THEN** the message names who acts and what to do, and gives no command
+
 ### Requirement: Review reminders and escalation
 When a pull request is not reviewed within `limits.review_sla_hours`, a reminder SHALL be sent to the peer. After a second equal period it SHALL mention the spec writer and add `needs-reviewer`.
 
@@ -119,7 +123,7 @@ When a pull request is not reviewed within `limits.review_sla_hours`, a reminder
 - **THEN** the spec writer is mentioned and `needs-reviewer` is added
 
 ### Requirement: The next step comes from one source
-The next step shown by every hand-off and failure message SHALL come from one table that gives, for each lifecycle state (and the reason for `needs-spec`), the command and who runs it, in the language of the repository. Every state of the lifecycle SHALL have an entry.
+The next step shown by every hand-off and failure message SHALL come from one table that gives, for each state of an issue (and the reason or variant where the step depends on one), the command when there is one and who acts, in the language of the repository. Every lifecycle label, and the states `draft` and `closed`, SHALL have an entry. No message or skill SHALL write a command that the table does not give.
 
 #### Scenario: Every state has an entry
 - **WHEN** the lifecycle gains a state
@@ -136,6 +140,18 @@ The next step shown by every hand-off and failure message SHALL come from one ta
 #### Scenario: Spanish repository
 - **WHEN** `language` is `es`
 - **THEN** the line is written in Spanish and the command stays unchanged
+
+#### Scenario: A draft
+- **WHEN** `next-step.mjs --state draft --issue 7` runs
+- **THEN** it prints that the spec writer runs `/relevo:issue 7`, after `/relevo:think #7` if the idea needs exploring
+
+#### Scenario: A closed issue
+- **WHEN** `next-step.mjs --state closed --issue 7` runs
+- **THEN** it prints that nobody has to act, that the issue was delivered, and that promoting the base branch to the release branch is a separate pull request
+
+#### Scenario: The state read from the labels
+- **WHEN** the next step is asked with the labels of an open issue, under their default or configured names
+- **THEN** it is the step of its lifecycle state, or of `draft` when no label gives a state
 
 ### Requirement: The ship label is a request, not a state
 The lifecycle SHALL have a `ship` label (default name `relevo:ship`) that asks for an unattended ship. It SHALL be added next to `pr-open` and SHALL NOT replace it, it SHALL be renamable in `labels` like the others, and every ship run SHALL remove it whether it merges or stops.
@@ -390,7 +406,7 @@ The lifecycle SHALL have a `local` label (default name `relevo:local`) that mark
 - **THEN** the gates ignore the label, and it is removed when the issue next changes state
 
 ### Requirement: A failed build has one label, whatever the reason
-A build that ends without a hand-off SHALL leave the issue with the `build-failed` label, whatever the reason: QA rejected the work, a limit stopped the run, or the build could not start or finish. There SHALL be one such label, owned by the assignee, and its description SHALL say that the build did not end in a hand-off and that the comment says why and what to do. The name of the label SHALL NOT name one of the reasons.
+A build that ends without a hand-off SHALL leave the issue with the `build-failed` label, whatever the reason: QA rejected the work, a limit stopped the run, or the build could not start or finish. There SHALL be one such label, owned by the assignee, and its description SHALL name the common recoveries and say that the comment says which applies. The name of the label SHALL NOT name one of the reasons.
 
 #### Scenario: QA rejected the work
 - **WHEN** QA still rejects the work after the retries
@@ -402,7 +418,7 @@ A build that ends without a hand-off SHALL leave the issue with the `build-faile
 
 #### Scenario: The description of the label
 - **WHEN** the label is created in a repository
-- **THEN** its description says that the build did not end in a hand-off, and does not say that QA rejected it
+- **THEN** its description names `/relevo:go <n> --resume` and `/relevo:fix <n>`, says that the comment says which, and does not say that QA rejected the work
 
 ### Requirement: The next-step table gives a build that stopped before it finished its own variant
 The next-step table SHALL give `build-failed` a variant for a build that stopped at a limit or was cut with its work kept on the branch. It SHALL be owned by the assignee, its command SHALL be `/relevo:go {n} --resume`, and its hint SHALL say that it continues the build from where it stopped and that `/relevo:fix {n}` is for work that QA rejected. The variant for work that QA rejected, and the one for a refused checkpoint after earlier ones were pushed, SHALL keep `/relevo:fix {n}`.
@@ -429,3 +445,152 @@ The `build_failed` comment of a build that stopped at a limit with its work kept
 #### Scenario: The tasks cannot be read
 - **WHEN** the number of tasks done or the total is not known
 - **THEN** the comment names the next step without the figure and does not invent one
+
+### Requirement: Every message says the next step or why nobody acts
+Every kind of message SHALL be classified as `hand-off` (says who acts and what to do), `wait` (says that nothing is to be done now and why) or `info`. `info` SHALL be a closed list: the messages printed on the terminal about a local build, and the closing of the progress comment, which only says where the result is. This SHALL hold in every supported language.
+
+#### Scenario: A message with no class
+- **WHEN** a kind of message is added and given no class
+- **THEN** a test fails and names the kind
+
+#### Scenario: Shipped
+- **WHEN** `ship_done` is posted
+- **THEN** it says that nothing is left to do for the issue and that promoting the base branch to the release branch is a separate pull request
+
+#### Scenario: Go on an issue already built
+- **WHEN** `go_already_built` is posted
+- **THEN** it gives the next step, from the table, of the state the issue is in
+
+#### Scenario: A review reminder
+- **WHEN** `review_reminder` is posted
+- **THEN** it asks the reviewer to approve the pull request or request changes
+
+#### Scenario: A refused label
+- **WHEN** a `go`, `ready` or `urgent` label is removed because the person may not apply it
+- **THEN** the comment says who can do what was asked, or that nothing is to be done and why
+
+#### Scenario: A fix that tells nobody
+- **WHEN** a fix ends on an issue that is `built`, `in-review` or `pr-open`
+- **THEN** its comment gives the next step of that state without mentioning anyone
+
+#### Scenario: A build in progress
+- **WHEN** the progress comment of a cloud build is posted
+- **THEN** it says that nothing is to be done now because the agent is building
+
+### Requirement: A lost runner is a hand-off with the restart
+The table SHALL give `building` a variant for a build whose runner stopped answering, with no command and the assignee as who acts. It SHALL say to read the run, remove `relevo:building`, apply `relevo:ready` again (it starts nothing), and then apply `relevo:go` or run `/relevo:go <n>`. The comment that closes the progress of that build SHALL carry the same words in the language of the repository, and SHALL NOT change any label.
+
+#### Scenario: The runner is lost
+- **WHEN** the build job ends as failed or cancelled with its progress comment still open
+- **THEN** the comment is closed with the run link and the restart of the table, and the issue keeps its labels
+
+#### Scenario: The words drift apart
+- **WHEN** the line the workflow writes differs from the table in either language
+- **THEN** a test fails
+
+### Requirement: The table has a variant for the local delivery
+For a project with `tracker: files`, the table SHALL give an issue whose review passed its own variant: `/relevo:ship <n>`, run by the person. It SHALL speak of no pull request and no approval on GitHub.
+
+#### Scenario: Review passed in a files project
+- **WHEN** `review` records a passed review in a project with `tracker: files`
+- **THEN** its report ends with `/relevo:ship <n>` from the local variant
+
+### Requirement: The reports of the commands end with the next step
+The final report of `review`, `fix` and `ship` SHALL end with the next step, read from the table, of the state the issue is in when the command ends. The report of `init` SHALL end, after its steps by hand, with `/relevo:think` and then `/relevo:issue`, read from the same source. A command that stops with instructions of its own to run again SHALL keep them.
+
+#### Scenario: Review opens the pull request
+- **WHEN** `/relevo:review <n>` opens the pull request
+- **THEN** the report ends with `/relevo:ship <n>`, run by whoever merges, after someone other than the author approves on GitHub
+
+#### Scenario: Nobody can review
+- **WHEN** the review opens the pull request and no member is eligible to review it
+- **THEN** the report also gives the step of `needs-reviewer`
+
+#### Scenario: Fix finishes
+- **WHEN** `/relevo:fix <n>` finishes on an issue with no pull request
+- **THEN** the report ends with the step of `built` or `in-review`, whichever the issue is in
+
+#### Scenario: Fix of an issue with a pull request
+- **WHEN** `/relevo:fix <n>` finishes on an issue that had a pull request
+- **THEN** the report ends with the step of `pr-open`
+
+#### Scenario: Ship stops
+- **WHEN** `/relevo:ship <n>` stops without merging
+- **THEN** the report names the state the issue is in and gives the step of that state, and does not say `pr-open` for an issue that is not
+
+#### Scenario: Init ends
+- **WHEN** `/relevo:init` ends
+- **THEN** the report names `/relevo:think` and then `/relevo:issue` after the steps by hand
+
+### Requirement: The guide has a row for every state
+The table of "The life of an issue" in the guide, in English and in Spanish, SHALL have a row for every state of the table, including `draft` and `closed`, with the same commands and owner.
+
+#### Scenario: Reading the guide
+- **WHEN** the table of the guide is compared with the table of next steps
+- **THEN** `draft` and `closed` have a row, and every command of a state or of its variants is in its row
+
+### Requirement: The label descriptions carry the next step
+The description of each state label, each exit label and `needs-reviewer` SHALL first say what the label means and then name the next command that the next-step table gives for it or, when the table gives no command, say that nothing is to be done, or who has to do what. It SHALL name no command that the table does not give for that state. It SHALL be in English and have at most 100 characters. The descriptions of `ship`, `urgent`, `go` and `local` SHALL stay as they are.
+
+#### Scenario: A state with a command
+- **WHEN** the `built` label is created
+- **THEN** its description says that it is built and QA passed, and then names `/relevo:review <n>`
+
+#### Scenario: A state where nobody acts
+- **WHEN** the `queued`, `building` or `blocked` label is created
+- **THEN** its description says what it is waiting for or doing, and then that nothing is to be done
+
+#### Scenario: Approval
+- **WHEN** the `ready` label is created
+- **THEN** its description names `/relevo:go <n>` and says that approving starts nothing
+
+#### Scenario: The spec goes back
+- **WHEN** the `needs-spec` label is created
+- **THEN** its description says that the spec needs work, names `/relevo:issue <n>` and says that the comment says the rest
+
+#### Scenario: A failed build
+- **WHEN** the `build-failed` label is created
+- **THEN** its description is `Build failed. Next: /relevo:go <n> --resume or /relevo:fix <n>; the comment says which`
+
+#### Scenario: No reviewer
+- **WHEN** the `needs-reviewer` label is created
+- **THEN** its description says that the spec writer assigns one or asks someone, and does not say that nothing is to be done
+
+#### Scenario: A command the table does not give
+- **WHEN** a description names a command that the table does not give for that state
+- **THEN** a test fails and names the label
+
+### Requirement: The reports recommend a new conversation
+When a command that a person ran ends or stops, and its next step is a command that the same person can run, now or later, the report in the conversation SHALL say in one short sentence, next to the next step, to run it in a new conversation, in the language of the repository (`en` or `es`). It SHALL NOT say so when nobody has a command to run, when the step waits for the approval of another person, when the build was requested from the cloud, or when nobody is watching the run. A message that Relevo posts on an issue SHALL NOT carry the sentence. The exception is the hand-off of `think` to `issue` in this same conversation, which the capability `think` defines.
+
+#### Scenario: A command to run
+- **WHEN** a command that a person ran ends and its next step is `/relevo:review <n>`
+- **THEN** the report says next to it to run it in a new conversation
+
+#### Scenario: A command to run later
+- **WHEN** the next step has no command to run now and its text names a command the person can run afterwards, such as a retry after deleting a branch
+- **THEN** the report carries the sentence
+
+#### Scenario: Nothing to run
+- **WHEN** the next step is a wait (`queued`, `closed`) or a build requested from the cloud
+- **THEN** the report has no recommendation of a new conversation
+
+#### Scenario: Waiting for another person
+- **WHEN** the next step is that of a pull request that waits for the approval of another person
+- **THEN** the report has no recommendation of a new conversation
+
+#### Scenario: Nobody watching
+- **WHEN** a build runs in the cloud or in the process that `--local` starts
+- **THEN** neither its report nor its comments carry the sentence
+
+#### Scenario: Local build typed in a conversation
+- **WHEN** `/relevo:go <n> --local` was typed in a conversation and the build ends with a command for the person
+- **THEN** the report shown in that conversation carries the sentence
+
+#### Scenario: A posted message
+- **WHEN** Relevo posts a message on an issue
+- **THEN** the message does not carry the sentence
+
+#### Scenario: Spanish repository
+- **WHEN** `language` is `es`
+- **THEN** the sentence is in Spanish

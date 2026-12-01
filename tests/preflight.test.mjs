@@ -51,6 +51,17 @@ test('Scenario: OpenSpec is missing - the run stops, gives the install command a
   assert.match(out, /npm install --global @fission-ai\/openspec/);
 });
 
+test('Scenario: Too old - the openspec check fails and names both versions and the install command', () => {
+  const r = check({ 'openspec --version': ok('1.6.0\n') }, ['openspec']);
+  assert.equal(r.ok, false);
+  assert.match(formatPreflight(r), /^openspec: OpenSpec 1\.6\.0 is older than 1\.13\.2/);
+  assert.match(formatPreflight(r), /fix: upgrade it with `npm install --global @fission-ai\/openspec@latest`/);
+});
+
+test('Scenario: The minimum and newer, or an unreadable version - the openspec check passes', () => {
+  for (const output of ['1.13.2', '1.14.3', '2.2.0', 'no version here']) assert.equal(check({ 'openspec --version': ok(output) }, ['openspec']).ok, true, output);
+});
+
 test('OpenSpec that does not run is reported with /relevo:doctor', () => {
   const r = check({ 'openspec --version': { status: 127, stdout: '', stderr: '' } }, ['openspec']);
   assert.equal(r.ok, false);

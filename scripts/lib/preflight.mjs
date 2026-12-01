@@ -8,6 +8,7 @@
 //                      (see tree-baseline.mjs); optional, and without it every change counts
 
 import { loadConfig } from './config.mjs';
+import { OPENSPEC_MINIMUM, OPENSPEC_UPGRADE, openspecTooOld } from './openspec-version.mjs';
 
 export const CHECKS = ['config', 'openspec', 'openspec-root', 'clean-tree', 'gh'];
 export const DEFAULT_CHECKS = ['config', 'openspec', 'openspec-root', 'clean-tree'];
@@ -29,7 +30,11 @@ function checkConfig({ readConfig }) {
 
 function checkOpenspec({ run }) {
   const r = run('openspec', ['--version']);
-  return r.status === 0 ? pass('openspec') : fail('openspec', 'the OpenSpec command line does not run. Stop here: do not go on from memory and do not write anything under openspec/changes/ by hand', 'install it with `npm install --global @fission-ai/openspec` (Node.js 20.19 or newer), or run /relevo:doctor');
+  if (r.status === 0) {
+    const old = openspecTooOld(r.stdout);
+    return old === null ? pass('openspec') : fail('openspec', `OpenSpec ${old} is older than ${OPENSPEC_MINIMUM}, the oldest version that Relevo works with. Stop here`, `upgrade it with \`${OPENSPEC_UPGRADE}\` (Node.js 20.19 or newer)`);
+  }
+  return fail('openspec', 'the OpenSpec command line does not run. Stop here: do not go on from memory and do not write anything under openspec/changes/ by hand', 'install it with `npm install --global @fission-ai/openspec` (Node.js 20.19 or newer), or run /relevo:doctor');
 }
 
 function checkOpenspecRoot({ run }) {

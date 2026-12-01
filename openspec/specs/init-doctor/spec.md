@@ -174,7 +174,7 @@ When the person lacks administrator permission, `init` SHALL print the repositor
 - **THEN** `doctor` reports all green
 
 ### Requirement: Required external tools
-Relevo SHALL declare its external dependencies: the OpenSpec command-line tool (Node.js 20.19 or newer), `git`, the platform toolchain, and for `review` the device bridge. It SHALL also declare the skills that `think` invokes: `openspec-explore`, `grill-with-docs`, `grilling` and `domain-modeling`. `doctor` SHALL detect each one and show the exact install command for what is missing. For each skill found as a folder, `doctor` SHALL also read its frontmatter and, when it sets `disable-model-invocation`, report that the person must launch it by hand; this is a notice, not a failure.
+Relevo SHALL declare its external dependencies: the OpenSpec command-line tool (Node.js 20.19 or newer), `git`, the platform toolchain, and for `review` the device bridge. It SHALL also declare the skills that `think` invokes: `openspec-explore`, `grill-with-docs`, `grilling` and `domain-modeling`. `doctor` SHALL detect each one — checking `.claude/skills`, `.agents/skills`, `~/.claude/skills`, `~/.agents/skills`, and `~/.gemini/config/skills` — and show the exact install command for what is missing. For each skill found as a folder, `doctor` SHALL also read its frontmatter and, when it sets `disable-model-invocation`, report that the person must launch it by hand; this is a notice, not a failure.
 
 #### Scenario: Skill missing
 - **WHEN** a skill that `think` invokes, such as `domain-modeling`, is not installed
@@ -183,6 +183,10 @@ Relevo SHALL declare its external dependencies: the OpenSpec command-line tool (
 #### Scenario: Skill reserved for the person
 - **WHEN** `grill-with-docs` is installed and its frontmatter sets `disable-model-invocation`
 - **THEN** `doctor` passes that check with a notice that `/grill-with-docs` must be run by hand, and does not fail
+
+#### Scenario: Skill installed in Antigravity global folder
+- **WHEN** a required skill such as `grilling` or `domain-modeling` exists in `~/.agents/skills` or `~/.gemini/config/skills`
+- **THEN** `doctor` detects it as installed and reads its frontmatter for `disable-model-invocation`
 
 #### Scenario: OpenSpec missing
 - **WHEN** the OpenSpec tool is not installed
@@ -1208,14 +1212,22 @@ For a platform whose stack has an interface, `doctor` SHALL note that the automa
 - **THEN** `doctor` reports the path
 
 ### Requirement: `doctor` and `init` warn about settings that the agent does not apply
-When the agent in use does not apply a setting of `agents`, `doctor` and `init` SHALL print a warning that names each setting and says it is not applied, and SHALL NOT fail for it.
+When the agent in use does not apply a setting of `agents` — or when an Antigravity `agents.main.model` carries an effort suffix that conflicts with `agents.main.effort` — `doctor` and `init` SHALL print a targeted warning naming only the unapplied or conflicting setting(s) and explaining why, and SHALL NOT fail for it. Supported Antigravity settings (`agents.main` without effort-suffix conflict, `agents.ladder`, and subagent roles using native `invoke_subagent` tiers `flash_lite`, `flash`, `pro`, `inherit` or `auto`) SHALL produce no warning.
 
 #### Scenario: Antigravity
-- **WHEN** `agent.build` is `antigravity` and the file sets an agent setting
-- **THEN** `doctor` and `init` warn that it is not applied and go on
+- **WHEN** `agent.build` is `antigravity` and `relevo.yml` sets `effort` on `dev` or a QA lens, or sets a subagent model outside `[flash_lite, flash, pro, inherit]`
+- **THEN** `doctor` and `init` warn naming only those unapplied settings and go on
+
+#### Scenario: Antigravity with conflicting main model effort suffix
+- **WHEN** `agent.build` is `antigravity` and `agents.antigravity.main` sets `model: gemini-4-neon-high` and `effort: low`
+- **THEN** `doctor` warns naming the conflict and stating that `--effort` will be omitted
+
+#### Scenario: Antigravity with only applied settings
+- **WHEN** `agent.build` is `antigravity` and `relevo.yml` sets only `agents.antigravity.main: { model: gemini-4-neon, effort: high }` and native subagent tiers
+- **THEN** neither `doctor` nor `init` prints an unapplied-agent-settings warning
 
 #### Scenario: Claude with every setting applied
-- **WHEN** the agent applies every setting of the file
+- **WHEN** `agent.build` is `claude` and the agent applies every setting of the file
 - **THEN** no warning is printed
 
 ### Requirement: `doctor` checks that the lens agents are in place
@@ -1485,7 +1497,7 @@ When the person says the repository uses a self-hosted runner, `init` SHALL also
 - **THEN** `doctor` gives no such advice
 
 ### Requirement: Init can set up a local project
-`/relevo:init --local` SHALL, after the person confirms the plan, create the git repository when there is none, write a `relevo.yml` with `tracker: files`, `git_provider: local`, `review.mode: none`, `depth: prototype` and the cost limit of an unattended run, and create `.relevo/issues/`. It SHALL ask for nothing from GitHub, install no workflow and create no label. Running it again SHALL list only what differs.
+`/relevo:init --local` SHALL, after the person confirms the plan, create the git repository when there is none, write a `relevo.yml` with `tracker: files`, `git_provider: local`, `review.mode: none`, `depth: prototype`, the agent that builds and the limit of an unattended run of each chosen tool, and create `.relevo/issues/`. It SHALL ask for nothing from GitHub, install no workflow and create no label. Running it again SHALL list only what differs.
 
 #### Scenario: Empty folder
 - **WHEN** the person runs `/relevo:init --local` in a folder with no repository
@@ -1495,12 +1507,28 @@ When the person says the repository uses a self-hosted runner, `init` SHALL also
 - **WHEN** it runs again with nothing changed
 - **THEN** it reports that nothing needs to change
 
+#### Scenario: Antigravity only
+- **WHEN** the person chooses `antigravity` as the only tool and gives a token limit
+- **THEN** the written `relevo.yml` has `agent.build: antigravity` and `limits.run_max_tokens`, no `limits.run_max_cost`, and validates
+
+#### Scenario: Claude Code only
+- **WHEN** the person chooses `claude` as the only tool and gives a cost limit
+- **THEN** the written `relevo.yml` has `limits.run_max_cost`, the default `agent.build`, and validates, as before this change
+
+#### Scenario: Both tools
+- **WHEN** the person chooses both tools and gives a cost limit and a token limit
+- **THEN** the written `relevo.yml` has `agent.build: claude`, both `limits.run_max_cost` and `limits.run_max_tokens`, and validates, so `/relevo:go <n> --local --agent antigravity` can run without editing it
+
 ### Requirement: Init asks no question the setup can answer
-`--local` SHALL take the base branch from the repository (or `main` for a new one), and SHALL ask only for the cost limit when the agent is `claude` and for the language of the messages.
+`--local` SHALL take the base branch from the repository (or `main` for a new one), and SHALL ask only for the tool or tools the person uses, the cost limit when `claude` is among them, the token limit when `antigravity` is among them, and the language of the messages.
 
 #### Scenario: New repository
 - **WHEN** the repository is created by init
 - **THEN** its branch is `main` and `branches.base` says so
+
+#### Scenario: A missing limit
+- **WHEN** the answers name `antigravity` among the tools and give no token limit
+- **THEN** the plan says it needs the token limit and writes nothing
 
 ### Requirement: Doctor checks a local project by what it needs
 For `tracker: files`, `doctor` SHALL check git, OpenSpec, the toolchain of the platform, the skills that `think` invokes, `relevo.yml`, and that the base branch exists and has a commit. It SHALL NOT check GitHub, labels, rulesets, secrets, workflows or a remote, and SHALL NOT report their absence as a failure or a warning.
@@ -1527,3 +1555,80 @@ For `tracker: files`, `doctor` SHALL check git, OpenSpec, the toolchain of the p
 #### Scenario: Unreadable configuration
 - **WHEN** `openspec/config.yaml` cannot be read, or its `schema:` line has no usable name
 - **THEN** the report says the schema could not be read, and does not show a pass
+
+### Requirement: Init updates the label descriptions that differ
+When a state label, an exit label or `needs-reviewer` exists under its effective name with a description other than the current one, the plan of `init` SHALL have one item `labels.describe` that lists each such label with its old and new text. Nothing SHALL be edited before the person says yes, and the person SHALL be able to decline this item alone. Applying it SHALL change only the description, never the name or the color.
+
+#### Scenario: Older descriptions
+- **WHEN** `init` plans on a repository whose labels exist with an older description
+- **THEN** the plan has `labels.describe`, listing each label that differs with the old and the new text, and nothing is edited
+
+#### Scenario: Accepted
+- **WHEN** the person accepts the plan with the item
+- **THEN** each listed label gets the new description with `gh label edit <name> --description <text>`, and its name and color are unchanged
+
+#### Scenario: Declined
+- **WHEN** the person declines this item and accepts the rest
+- **THEN** no description is edited, the other changes are applied, and a later run lists the item again
+
+#### Scenario: Renamed label
+- **WHEN** `labels.built` is `team:built` and that label has an older description
+- **THEN** the item lists and edits `team:built`
+
+#### Scenario: Changed by hand
+- **WHEN** a person changed the description of one of these labels to another text
+- **THEN** the item lists it with that text and the new one, for the person to decide
+
+#### Scenario: Already matching
+- **WHEN** the description of a label already matches
+- **THEN** the item does not list it, and when every one matches the plan has no `labels.describe` item
+
+#### Scenario: Missing label
+- **WHEN** a label does not exist yet
+- **THEN** it is created with the new description and is not listed in `labels.describe`
+
+#### Scenario: Requests and marks
+- **WHEN** the descriptions of `ship`, `urgent`, `go` or `local` differ
+- **THEN** `labels.describe` does not list them
+
+#### Scenario: Files tracker
+- **WHEN** the project has `tracker: files`
+- **THEN** the plan has no `labels.describe` item
+
+#### Scenario: Labels cannot be read
+- **WHEN** `init` cannot read the labels of the repository
+- **THEN** the plan has no `labels.describe` item
+
+#### Scenario: A web session
+- **WHEN** the item is applied in a session of Claude Code on the web
+- **THEN** the descriptions are edited over the REST API
+
+### Requirement: Init and doctor scope their checks to the tools a repository uses
+`init` and `doctor` SHALL treat Claude Code as used when `.claude/settings.json` exists or `agent.build` is not `antigravity`, and Antigravity as used when `agent.build` is `antigravity` or a Relevo Antigravity plugin exists for the project or the machine. They SHALL plan and check what only Claude Code needs only when Claude Code is used, and SHALL check both tools when both are used.
+
+#### Scenario: Antigravity only
+- **WHEN** `init` or `doctor` runs in a repository with no `.claude/settings.json` and `agent.build: antigravity`
+- **THEN** it checks what Antigravity needs and reports no Claude-only item or check: no `install.plugin-project`, `install.web-hook`, `install.web-plugin-hook` or Claude read-denial item, and no `plugin.declared`, `plugin.versions` or web-hook warning
+
+#### Scenario: Both tools
+- **WHEN** the repository has `.claude/settings.json` and builds with Antigravity, or has a rendered Antigravity plugin
+- **THEN** `doctor` reports the checks of the Claude Code plugin and of the Antigravity plugin, suppressing neither, and `init` plans the items of both
+
+#### Scenario: Claude Code only
+- **WHEN** the repository has no Antigravity plugin and `agent.build` is `claude` or absent
+- **THEN** `init` and `doctor` report what they reported before this change
+
+#### Scenario: Unapplied Antigravity settings
+- **WHEN** Antigravity is used and `relevo.yml` sets a field Antigravity does not apply, such as `effort` on a subagent role
+- **THEN** `doctor` and `init` warn naming that field, and confirm that `agents.main` and the subagent tiers are applied, never ignoring the field silently
+
+### Requirement: Doctor refuses an OpenSpec below the minimum version
+`/relevo:doctor` SHALL report `tools.openspec` as a failure, with the command that upgrades it, when the installed OpenSpec is older than the minimum that `go` accepts, and SHALL use the same minimum and the same reading of the version as `go`.
+
+#### Scenario: Too old
+- **WHEN** doctor runs with OpenSpec 1.13.1
+- **THEN** `tools.openspec` fails, naming 1.13.1, 1.13.2 and the install command
+
+#### Scenario: Supported
+- **WHEN** doctor runs with OpenSpec 1.13.2 or newer
+- **THEN** `tools.openspec` passes

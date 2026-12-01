@@ -2,7 +2,7 @@
 
 [English](commands.md) · Español
 
-Se distribuye como un plugin de Claude Code llamado `relevo`:
+Se distribuye como un plugin llamado `relevo`, para Claude Code y para Antigravity:
 
 | Comando | Qué hace |
 |---|---|
@@ -15,6 +15,8 @@ Se distribuye como un plugin de Claude Code llamado `relevo`:
 | `/relevo:ship` | Verifica la aprobación, archiva la spec, mergea y cierra el ciclo |
 | `/relevo:status` | Quién espera a quién, más un resumen diario |
 | `/relevo:doctor` | Comprueba que el entorno y los ajustes del repositorio son correctos, incluidas las herramientas y skills que pide cada [perfil de stack](stacks.es.md) |
+
+En una terminal, `relevo install [--tools claude,antigravity] [--scope user|project|local]` instala el plugin para las herramientas que nombres, o para las que estén en el path (`claude`, `agy`): con las dos pregunta si hay terminal e instala para ambas si no la hay. `local` es solo de Claude Code. Ver [Instalación](install.es.md).
 
 ## Cada comando, con sus argumentos
 
@@ -84,6 +86,8 @@ El número de un issue `ready`. En la nube corre cuando alguien pone la etiqueta
 
 Usa la sesión cuando quieras mirar e intervenir; usa `--local` para dejarlo corriendo con los mismos límites que la nube.
 
+**Una conversación por comando.** Cada turno de una conversación vuelve a enviar todo lo dicho antes, así que cuanto más larga es, más tokens cuesta cada paso. Ejecuta cada comando de Relevo en una conversación nueva: el issue, su rama y sus comentarios guardan lo que necesita el siguiente. El único paso que depende de la conversación es `think` seguido de `issue`: guarda el acuerdo cuando `think` lo ofrezca y luego ejecuta `/relevo:issue <ruta>`.
+
 ### `/relevo:review [issue-number]`
 
 El número de un issue `built`. Empieza la revisión en el dispositivo o en un navegador, muestra un resumen corto, la lista de capturas y la lista de verificación, y te espera. Tú escribes `ok 1 2`, `fail 3 <qué pasó>`, `capture <nombre>`, `waive <n> <motivo>` o `done`.
@@ -120,6 +124,8 @@ El resumen diario que publica el workflow del resumen tiene el mismo contenido p
 
 El resumen termina además con el tiempo de cada etapa de un issue, como la mediana de las etapas que terminaron en los últimos siete días y cuántas fueron, por ejemplo `Etapas, últimos 7 días (mediana): puerta 13 s (4), construcción 6 min (3), esperando por ti 3 h (3), revisión en dispositivo 24 h (2)`. [Qué cuenta](execution.es.md#cuánto-tarda-cada-etapa).
 
+Cuando ejecuciones de los últimos siete días dejaron un registro de QA, el resumen dice además cuántas, en cuántas QA detuvo algo y cuántas correcciones de `fix` fueron defectos, por ejemplo `QA, últimos 7 días: 4 ejecuciones con registro, 2 detenidas por QA, 1 defecto corregido por una persona.` ([qué se registra](#lo-que-detuvo-qa)).
+
 ```text
 /relevo:status
 ```
@@ -139,6 +145,18 @@ El informe empieza con una línea que dice qué juzgó: el repositorio, y si los
 `node scripts/gate-selftest.mjs [--base <ref>] [--platform <nombre>] [--config relevo.yml]` siembra tres casos en un worktree de prueba (un test unitario que falla, una historia de navegador que falla y un cambio solo de documentación), ejecuta la compuerta de validación en cada uno e imprime lo que devolvió y si coincide con lo que el caso espera (`ok`, `unexpected` o `could-not-run`). Sale con 0 cuando todos los casos ejecutados coincidieron y con 1 cuando alguno no. El worktree se separa de la referencia base (por defecto `origin/<branches.base>`) y se elimina al final: no escribe en la rama base ni en tu copia de trabajo, no crea ninguna rama y no hace push.
 
 Un caso que la pila no puede sembrar se omite y el informe dice por qué: la historia de navegador solo se siembra cuando la comprobación `test` de la plataforma ejecuta Playwright. Un resultado `unexpected` en un caso que debe fallar significa que la comprobación no ejecuta lo que se sembró. Si el repositorio no tiene `relevo.yml`, la plataforma no tiene perfil de pila o no tiene comprobación `test`, el comando no ejecuta nada e imprime los casos como instrucciones. El informe termina con los comandos que muestran el agregado del CI remoto sobre los mismos casos desde una rama de prueba y la borran después; el comando no los ejecuta.
+
+## Lo que detuvo QA
+
+`go` y `fix` guardan, en cada intento, lo que bloquearon la compuerta y los revisores y cuántas notas dejaron, y el comentario que cierra la ejecución lleva ese registro en un marcador oculto. `fix` además dice en su comentario qué tipo de corrección hizo: un defecto (`defect`), un vacío de la especificación (`spec-gap`), un cambio de idea (`change`), una integración (`integration`) o completar trabajo sin terminar (`unfinished`); puedes corregir el tipo que nombra. La línea de comandos suma esos registros, desde tu terminal. Lee los comentarios del repositorio con `gh` y no escribe nada:
+
+```bash
+npx @elalfner/relevo qa-report --list
+```
+
+`--repo owner/name` nombra otro repositorio distinto al de la carpeta, `--since YYYY-MM-DD` deja los comentarios creados desde ese día (UTC) y `--list` añade cada ejecución con el texto de sus hallazgos, para que juzgues una muestra. El informe abre con los hallazgos bloqueantes del primer intento, por revisor y clase (un intento posterior puede repetir un hallazgo con otras palabras), y dice cuáles estaban en ejecuciones que terminaron aprobadas. Cuenta también las ejecuciones con registro, aquellas en que QA detuvo algo y las correcciones de `fix` por tipo. Si no hay nada registrado, lo dice y no da cifras.
+
+Solo cuenta lo que tiene registro: no el QA de `review`, ni una ejecución cortada antes de su comentario, ni una construcción de una versión anterior (en la nube, hasta que los workflows fijen una versión que registre), ni un proyecto con `tracker: files`. Un hallazgo que bloqueó no prueba un defecto: puede ser un falso positivo o cuestión de estilo. [Qué guarda el registro](security.es.md#qué-guarda-el-registro-de-qa).
 
 ## El formato del issue
 
@@ -185,7 +203,7 @@ Una plataforma Supabase tampoco tiene pantalla, así que su review no usa dispos
 
 ### Revisar una app iOS
 
-Para una plataforma cuyo destino es `ios` (Flutter, o un stack SwiftUI definido en `.relevo/stacks/`), el dispositivo es un iOS Simulator y la revisión es solo de observación por defecto: tú manejas la app, el agente guarda capturas cuando se lo pides (`xcrun simctl io screenshot`, nunca las abre) y audita el log de la app cuando dices `done`. Necesita macOS con Xcode y un simulador arrancado; si hay varios, fija `IOS_SIMULATOR` a un UDID o un nombre. La revisión nunca arranca un simulador. En la auditoría, un `Fault` (incluye los problemas de ejecución que reporta SwiftUI) y un `Error` de la app o de una librería que no es de Apple son hallazgos; los errores de los frameworks de Apple se cuentan y se listan como ruido del sistema. Un log vacío, o un simulador que ya no está arrancado, es no concluyente. Un informe de cierre inesperado de la app, posterior al inicio de la revisión, es un hallazgo aunque el log esté vacío. Un iPhone físico no se admite.
+Para una plataforma cuyo destino es `ios` (Flutter, o un stack SwiftUI definido en `.relevo/stacks/`), el dispositivo es un iOS Simulator y la revisión es solo de observación por defecto: tú manejas la app, el agente guarda capturas cuando se lo pides (`xcrun simctl io screenshot`, nunca las abre) y audita el log de la app cuando dices `done`. Necesita macOS con Xcode y un simulador arrancado; si hay varios, fija `IOS_SIMULATOR` a un UDID o un nombre. La revisión nunca arranca un simulador. En la auditoría, un `Fault` (incluye los problemas de ejecución que reporta SwiftUI) es un hallazgo, y también un `Error` salvo que sea ruido del sistema: su subsistema empieza por `com.apple.`, o no tiene subsistema y lo escribió una imagen del sistema (bajo `/System/Library/` o `/usr/lib/`, también dentro del runtime del simulador). El ruido del sistema se cuenta y no es un hallazgo; el informe además lista los ignorados por su imagen (imagen, mensaje, veces; como máximo cinco). Un hallazgo sin subsistema nombra el archivo de la imagen que lo escribió. Un log vacío, o un simulador que ya no está arrancado, es no concluyente. Un informe de cierre inesperado de la app, posterior al inicio de la revisión, es un hallazgo aunque el log esté vacío. Un iPhone físico no se admite.
 
 ## Dejar que el agente ayude con la revisión
 

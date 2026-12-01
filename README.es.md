@@ -24,12 +24,20 @@ claude plugin install relevo@relevo
 
 Reinicia Claude Code en tu proyecto y ejecuta `/relevo:doctor` para ver qué falta todavía. Qué necesitas y los primeros pasos están en [Instalación](docs/install.es.md).
 
-Necesitas: Claude Code, git, GitHub y su CLI, Node 20.19 o superior y OpenSpec.
+Con Antigravity, con o sin Claude Code, un comando lo instala (necesita la CLI de Antigravity, `agy`); después escribe `/relevo:doctor` en Antigravity:
+
+```bash
+npx @elalfner/relevo install --tools antigravity
+```
+
+No ejecutes `agy plugin install https://github.com/elalfner/relevo`: copia las fuentes sin generarlas, así que los scripts y los agents de Relevo no pueden ejecutarse.
+
+Necesitas: Claude Code o Antigravity, git, GitHub y su CLI, Node 20.19 o superior y OpenSpec.
 
 <details>
 <summary>¿Prefieres un solo comando? Usa npm</summary>
 
-`npm install -g @elalfner/relevo` te da `relevo install`, que pregunta dónde instalarlo (el proyecto viene preseleccionado; `relevo install --scope project` se salta la pregunta), `relevo update` y `relevo doctor`.
+`npm install -g @elalfner/relevo` te da `relevo install`, que lo instala para las herramientas que encuentra (Claude Code, Antigravity), pregunta dónde instalarlo (el proyecto viene preseleccionado; `relevo install --scope project` se salta la pregunta), `relevo update` y `relevo doctor`.
 
 ```bash
 npm install -g @elalfner/relevo
@@ -87,6 +95,23 @@ Pide el build de varios issues y la cola se encarga. Tú pruebas lo que ya está
 <td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-review-white.svg"><img alt="review" src="docs/brand/states/relevo-state-review-black.svg" width="96"></picture><br><b>Tú decides</b><br>Pruebas, pides correcciones o apruebas el merge.<br><code>/relevo:review</code></td>
 </tr>
 </table>
+
+<details>
+<summary><b>Qué sigue en cada paso</b></summary>
+
+- `draft`: `/relevo:issue <n>` · quien escribe las specs
+- `ready`: `/relevo:go <n>` · la persona asignada
+- `built`: `/relevo:review <n>` · la persona asignada
+- `in-review`, para continuarla: `/relevo:review <n>` · la persona asignada
+- `pr-open`, cuando alguien que no sea el autor apruebe: `/relevo:ship <n>` · quien fusiona
+- `needs-spec`: `/relevo:issue <n>` · quien escribe las specs
+- `build-failed`, cuando QA rechazó el trabajo: `/relevo:fix <n>` · la persona asignada
+- `changes-requested`: `/relevo:fix <n>` · el autor
+- `needs-reviewer`: sin comando, asigna a alguien que revise o pide que alguien lo tome · quien escribe las specs
+
+Los demás estados son esperas: el resto está en [La vida de un issue](docs/guide.es.md#la-vida-de-un-issue).
+
+</details>
 
 ## ¿Por qué usar Relevo?
 

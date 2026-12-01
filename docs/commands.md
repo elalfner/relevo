@@ -2,7 +2,7 @@
 
 English · [Español](commands.es.md)
 
-Distributed as a Claude Code plugin named `relevo`:
+Distributed as a plugin named `relevo`, for Claude Code and for Antigravity:
 
 | Command | What it does |
 |---|---|
@@ -15,6 +15,8 @@ Distributed as a Claude Code plugin named `relevo`:
 | `/relevo:ship` | Verifies approval, archives the spec, merges, closes the loop |
 | `/relevo:status` | Who is waiting on what, plus a daily digest |
 | `/relevo:doctor` | Checks that the environment and repo settings are correct, including the tools and skills each [stack profile](stacks.md) asks for |
+
+In a terminal, `relevo install [--tools claude,antigravity] [--scope user|project|local]` installs the plugin for the tools named, or for the ones on the path (`claude`, `agy`): with both it asks in a terminal and installs for both without one. `local` is Claude Code only. See [Install](install.md).
 
 ## Each command, with its arguments
 
@@ -84,6 +86,8 @@ The number of a `ready` issue. In the cloud it runs when someone applies the `go
 
 Use the session when you want to watch and step in; use `--local` to leave it running under the same limits as the cloud.
 
+**One conversation per command.** Every turn of a conversation sends again everything said before it, so the longer a conversation is, the more tokens each step costs. Run each Relevo command in a new conversation: the issue, its branch and its comments hold what the next command needs. The one step that depends on the conversation is `think` followed by `issue`: save the agreement when `think` offers it, then run `/relevo:issue <path>`.
+
 ### `/relevo:review [issue-number]`
 
 The number of a `built` issue. It starts the review on the device, in a browser or, for a backend such as Laravel or Supabase, with the project's tests, shows a short brief, the shot list (none for a backend) and the checklist, and waits for you. You write `ok 1 2`, `fail 3 <what happened>`, `capture <name>`, `waive <n> <reason>` or `done`.
@@ -120,6 +124,8 @@ The daily digest posted by the digest workflow has the same content for the team
 
 The digest also ends with the time of each stage of an issue, as the median of the stages that finished in the last seven days and how many they were, for example `Stages, last 7 days (median): gate 13 s (4), build 6 min (3), waiting for you 3 h (3), device review 24 h (2)`. [What it counts](execution.md#how-long-each-stage-takes).
 
+When runs of the last seven days left a QA record, the digest also says how many, in how many QA stopped something and how many corrections of `fix` were defects, for example `QA, last 7 days: 4 runs recorded, 2 stopped by QA, 1 defect corrected by a person.` ([what is recorded](#what-qa-stopped)).
+
 ```text
 /relevo:status
 ```
@@ -141,6 +147,18 @@ The report starts with a line that says what it judged: the repository, and whet
 `node scripts/gate-selftest.mjs [--base <ref>] [--platform <name>] [--config relevo.yml]` seeds three cases in a scratch worktree (a failing unit test, a failing browser story and a docs-only change), runs the validation gate on each and prints what it returned and whether that is what the case expects (`ok`, `unexpected` or `could-not-run`). It exits 0 when every case that ran agreed, 1 when one did not. The worktree is detached from the base ref (by default `origin/<branches.base>`) and removed at the end: it never writes to the base branch or to your working tree, creates no branch and pushes nothing.
 
 A case that the stack cannot seed is skipped and the report says why: the browser story is seeded only when the `test` check of the platform runs Playwright. An `unexpected` result on a failing case means the check does not run what was seeded. If the repository has no `relevo.yml`, the platform has no stack profile or no `test` check, the command runs nothing and prints the cases as instructions. The report ends with the commands that show the remote CI aggregate on the same cases from a scratch branch and delete it afterwards; the command does not run them.
+
+## What QA stopped
+
+`go` and `fix` keep, for each attempt, what the gate and the reviewers blocked and how many notes they left, and the comment that ends the run carries that record in a hidden marker. `fix` also says in its comment what kind of correction it made: a defect (`defect`), a gap in the specification (`spec-gap`), a change of mind (`change`), an integration (`integration`) or the completion of unfinished work (`unfinished`); you can correct the kind it names. The command line adds those records up, from your terminal. It reads the comments of the repository with `gh` and writes nothing:
+
+```bash
+npx @elalfner/relevo qa-report --list
+```
+
+`--repo owner/name` names another repository than the one of the folder, `--since YYYY-MM-DD` keeps the comments created from that day (UTC) and `--list` adds each run with its finding texts, so that you can judge a sample. The report leads with the blocking findings of the first attempt, by reviewer and class (a later attempt may repeat a finding in other words), and says which of them were in runs that ended passed. It also counts the runs recorded, the runs in which QA stopped something and the corrections of `fix` by kind. With nothing recorded it says so and gives no figures.
+
+It counts only what has a record: not the QA of `review`, not a run cut before its comment, not a build by an earlier version (in the cloud, until the workflows pin a version that records) and not a project with `tracker: files`. A finding that blocked is not proof of a defect: it can be a false positive or a matter of style. [What the record holds](security.md#what-the-qa-record-holds).
 
 ## The issue format
 
@@ -187,7 +205,7 @@ A Supabase platform has no screen either, so its review has no device, no browse
 
 ### Reviewing an iOS app
 
-For a platform whose target is `ios` (Flutter, or a SwiftUI stack defined in `.relevo/stacks/`), the device is an iOS Simulator and the review is observe-only by default: you drive the app, the agent saves captures on request (`xcrun simctl io screenshot`, never opened) and audits the log of the app when you say `done`. With `review.autopilot` set to `precheck` or `verify` the agent may also walk the checklist in the simulator (see the next section). It needs macOS with Xcode and a booted simulator; with several booted, set `IOS_SIMULATOR` to a UDID or a name. You start the simulator and the app yourself: the review never boots a simulator and never installs or launches the app. In the audit, a `Fault` (it includes the runtime issues SwiftUI reports) and an `Error` of the app or of a library that is not Apple's are findings; the errors of Apple frameworks are counted and listed as system noise. An empty log, or a simulator that is no longer booted, is inconclusive. A crash report of the app newer than the start of the review is a finding, even when the log is empty. A physical iPhone is not supported.
+For a platform whose target is `ios` (Flutter, or a SwiftUI stack defined in `.relevo/stacks/`), the device is an iOS Simulator and the review is observe-only by default: you drive the app, the agent saves captures on request (`xcrun simctl io screenshot`, never opened) and audits the log of the app when you say `done`. With `review.autopilot` set to `precheck` or `verify` the agent may also walk the checklist in the simulator (see the next section). It needs macOS with Xcode and a booted simulator; with several booted, set `IOS_SIMULATOR` to a UDID or a name. You start the simulator and the app yourself: the review never boots a simulator and never installs or launches the app. In the audit, a `Fault` (it includes the runtime issues SwiftUI reports) is a finding, and so is an `Error` unless it is system noise: its subsystem begins with `com.apple.`, or it has no subsystem and a system image wrote it (under `/System/Library/` or `/usr/lib/`, also inside the simulator runtime). System noise is counted and is not a finding; the report also lists those ignored because of the image (image, message, times; at most five). A finding with no subsystem names the file of the image that wrote it. An empty log, or a simulator that is no longer booted, is inconclusive. A crash report of the app newer than the start of the review is a finding, even when the log is empty. A physical iPhone is not supported.
 
 ## Letting the agent help with the review
 

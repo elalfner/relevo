@@ -39,19 +39,19 @@ A thinking partner that helps a person settle an idea before it becomes an issue
 - **THEN** `think` continues, and later asks the person to launch that skill instead of invoking it
 
 ### Requirement: Think hands off to issue
-When the exploration and the grilling end, `think` SHALL point to `/relevo:issue` as the next step, whatever next step the invoked skills suggest on their own, and SHALL say that `issue` can use this conversation. When the grilling skill is launched by the person, `think` SHALL give this pointer, and the note that the settled terms stay in "To document" and that nothing was written to the repository, in the message that asks the person to launch it, because `think` may not regain control when that skill ends. It SHALL write the agreement to a file only when the person asks to keep it for another session.
+When the exploration and the grilling end, `think` SHALL point to `/relevo:issue` as the next step, whatever next step the invoked skills suggest on their own. When the grilling skill is launched by the person, `think` SHALL give this pointer, and the note that the settled terms stay in "To document" and that nothing was written to the repository, in the message that asks the person to launch it, because `think` may not regain control when that skill ends; that message SHALL also say that when the interview ends they are offered to save the agreement and continue with `/relevo:issue <path>` in a new conversation. It SHALL write the agreement to a file only after the person says yes or asks to keep it.
 
 #### Scenario: Invoked skill suggests another next step
 - **WHEN** `openspec-explore` suggests `/opsx:propose` as the next step
 - **THEN** `think` points to `/relevo:issue` instead
 
 #### Scenario: Keeping the agreement
-- **WHEN** the person asks to keep the agreement
-- **THEN** `think` writes it to the path they choose, says it is not committed, and says `issue` can read it from that path
+- **WHEN** the person asks to keep the agreement, or says yes to the offer
+- **THEN** `think` writes the file, says it is not committed, and gives `/relevo:issue <path>` in a new conversation as the next step
 
 #### Scenario: Hand-off when the person launches the skill
 - **WHEN** `think` asks the person to run a reserved grilling skill
-- **THEN** the same message says to run `/relevo:issue` when the interview ends and that nothing was written to the repository
+- **THEN** the same message says that when the interview ends they are offered to save the agreement and continue with `/relevo:issue <path>` in a new conversation, and that nothing was written to the repository
 
 ### Requirement: Writes follow the invoked skills' rules
 Any file written while `think` runs, such as OpenSpec artifacts that the person asks for, SHALL be written only as the invoked skill's own rules allow. `think` SHALL NOT write `GLOSSARY.md` or any file under `docs/adr/`, and SHALL NOT write a file itself except the agreement file the person asked for and, after a direct yes, the preview files of the interface step, which are written outside the repository.
@@ -136,13 +136,6 @@ Before asking the person to run a grilling skill reserved for them, `think` SHAL
 #### Scenario: Missing information only
 - **WHEN** the comment says the reason is `missing`
 - **THEN** the next step named is `/relevo:issue 42`, without a `think`
-
-### Requirement: A long session can be continued in a clean chat
-When the session is long, `think` SHALL offer to save the agreement so the person can continue with `/relevo:issue <path>` in a new conversation, and SHALL write the file only after a direct yes.
-
-#### Scenario: Offer in a long session
-- **WHEN** the exploration has been long
-- **THEN** `think` offers to save the agreement and writes nothing before the person says yes
 
 ### Requirement: Think uses only read-only OpenSpec commands
 `think` SHALL use only `openspec list`, `openspec show` and `openspec status`, in addition to what the invoked skills do under their own rules, and SHALL NOT run `init`, `update`, `validate` or `sync`. When it needs the code of another repository it SHALL ask the person to add it to the session.
@@ -233,3 +226,18 @@ In a files project, `/relevo:think` SHALL point to `/relevo:issue` as the next s
 #### Scenario: End of the conversation
 - **WHEN** the interview ends in a files project
 - **THEN** the hand-off names `/relevo:issue` and no GitHub concept
+
+### Requirement: The agreement can always be continued in a new conversation
+When the interview ends, whether the session is long or short, the closing message of `think` SHALL offer to save the agreement in a file outside the repository and SHALL ask a direct yes/no question that names the file. It SHALL write the file only after a direct yes. When the person says no or does not answer, it SHALL write nothing, SHALL give `/relevo:issue` in this same conversation as the next step, SHALL NOT insist and SHALL NOT recommend a new conversation.
+
+#### Scenario: Offer in a short session
+- **WHEN** the interview ends after a few turns
+- **THEN** `think` offers to save the agreement, names the file and writes nothing before a yes
+
+#### Scenario: Yes
+- **WHEN** the person says yes
+- **THEN** the file is written, the message says it is not committed, and the next step is `/relevo:issue <path>` in a new conversation
+
+#### Scenario: No or no answer
+- **WHEN** the person says no, or goes on without answering
+- **THEN** nothing is written and the next step is `/relevo:issue` in this same conversation, with no second offer

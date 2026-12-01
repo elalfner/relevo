@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SHIP_APP_SECRETS, buildTimeoutMinutes, RECOMMENDED, REQUIRED_SKILLS, boostInstallCommands, recommendedInstallCommand, WORKFLOW_FILES, recommendedSkillFacts, exitCode, gatherFacts, isVueWeb, reportHeader, playwrightFacts, pluginDeclaration, readOnlyGh, webHookDeclaration, webPluginHookDeclaration, pluginInstallScope, WEB_HOOK_COMMAND, WEB_PLUGIN_HOOK_COMMAND, refMatches, renderReport, runChecks, summarizeProtection, versionAtLeast } from '../scripts/lib/doctor.mjs';
+import { SHIP_APP_SECRETS, activeTools, buildTimeoutMinutes, defaultSkillDirs, RECOMMENDED, REQUIRED_SKILLS, boostInstallCommands, recommendedInstallCommand, WORKFLOW_FILES, recommendedSkillFacts, exitCode, gatherFacts, isVueWeb, reportHeader, playwrightFacts, pluginDeclaration, readOnlyGh, webHookDeclaration, webPluginHookDeclaration, pluginInstallScope, WEB_HOOK_COMMAND, WEB_PLUGIN_HOOK_COMMAND, refMatches, renderReport, runChecks, summarizeProtection, versionAtLeast } from '../scripts/lib/doctor.mjs';
 import { labelDefinitions } from '../scripts/lib/labels.mjs';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { folderHash } from '../scripts/lib/role-skills.mjs';
@@ -9,6 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveProfile } from '../scripts/lib/stack-profile.mjs';
+import { RECORD, installAntigravity, pluginDirFor, rawInstallFacts } from '../scripts/lib/adapters/install.mjs';
 
 const PLUGIN_ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const FLUTTER = resolveProfile({ platform: { stack: 'flutter' }, pluginRoot: PLUGIN_ROOT, read: (path) => { try { return readFileSync(path, 'utf8'); } catch { return null; } } }).profile;
@@ -73,6 +74,17 @@ test('Scenario: OpenSpec missing - the install command and the Node.js requireme
   assert.match(r.fix, /20\.19/);
   assert.equal(byId(runChecks(healthy({ node: '18.0.0' })), 'tools.node').status, 'fail');
   assert.ok(versionAtLeast('20.19.0', '20.19') && versionAtLeast('22.1.0', '20.19') && !versionAtLeast('20.18.9', '20.19'));
+});
+
+test('Scenario: Too old - OpenSpec below the minimum fails with both versions and the install command', () => {
+  const r = byId(runChecks(healthy({ openspec: '1.13.1' })), 'tools.openspec');
+  assert.equal(r.status, 'fail');
+  assert.match(r.message, /OpenSpec 1\.13\.1 is older than 1\.13\.2/);
+  assert.match(r.fix, /npm install --global @fission-ai\/openspec@latest/);
+});
+
+test('Scenario: Supported - the minimum and newer pass', () => {
+  for (const openspec of ['1.13.2', '1.14.3', '2.2.0']) assert.equal(byId(runChecks(healthy({ openspec })), 'tools.openspec').status, 'pass', openspec);
 });
 
 test('Scenario: Skill missing - think needs openspec-explore, grill-with-docs, grilling and domain-modeling', () => {
@@ -306,6 +318,23 @@ test('gatherFacts reads tools, skills, files and the GitHub state through the in
   assert.equal(f.pluginMarketplace, 'https://github.com/o/relevo.git');
   assert.equal(f.pluginRepoPrivate, true);
   assert.equal(f.openspecRootTracked, true);
+});
+
+test('gatherFacts keeps the description of each label, empty when it has none, and none at all when the labels cannot be read', () => {
+  const read = (labels) => gatherFacts({
+    tool: () => 'ok',
+    gh: (args) => {
+      if (args[args.length - 1] !== 'repos/o/r/labels?per_page=100' || labels === null) throw new Error('HTTP 404');
+      return JSON.stringify([labels]);
+    },
+    exists: () => false, read: () => null, listDir: () => [], skillDirs: [], repo: 'o/r',
+  });
+  const f = read([{ name: 'relevo:ready', description: 'old text' }, { name: 'bug', description: null }]);
+  assert.deepEqual(f.labels, ['relevo:ready', 'bug']);
+  assert.deepEqual(f.labelDescriptions, { 'relevo:ready': 'old text', bug: '' });
+  const unreadable = read(null);
+  assert.equal(unreadable.labels, null);
+  assert.equal(unreadable.labelDescriptions, null);
 });
 
 test('Scenario: Agent tries to push outside feature branches - doctor warns when the push-scope ruleset is missing', () => {
@@ -2506,12 +2535,21 @@ test('Scenario: A workflow for another agent has no Claude step - nothing is jud
 });
 
 // ---- the QA lenses (specialist-review-lenses)
-test('Scenario: Antigravity - doctor warns that an agent setting is not applied, names it, and does not fail', () => {
+test('Scenario: Antigravity - doctor warns specifically on unapplied settings or main effort-suffix conflicts, and stays quiet on applied settings', () => {
   const r = runChecks(healthy({ config: { ...config, agent: { build: 'antigravity' }, agents_given: ['agents.qa.security.model'] } }));
   const w = byId(r, 'agents.settings');
   assert.equal(w.status, 'warn');
   assert.match(w.message, /agents\.qa\.security\.model is not applied with this agent/);
   assert.equal(byId(runChecks(healthy({ config: { ...config, agent: { build: 'claude' }, agents_given: ['agents.dev.model'] } })), 'agents.settings'), undefined, 'Claude with every setting applied: no warning');
+
+  const applied = loadConfig('agent:\n  build: antigravity\nlimits:\n  run_max_tokens: 2000000\nplatform: flutter-android\nagents:\n  antigravity:\n    main:\n      model: gemini-4-neon\n      effort: high\n    dev:\n      model: inherit\n').config;
+  assert.equal(byId(runChecks(healthy({ config: applied })), 'agents.settings'), undefined, 'applied Antigravity settings produce no warning');
+  assert.equal(byId(runChecks(healthy({ config: applied })), 'agents.main-effort-conflict'), undefined);
+
+  const conflict = loadConfig('agent:\n  build: antigravity\nlimits:\n  run_max_tokens: 2000000\nplatform: flutter-android\nagents:\n  antigravity:\n    main:\n      model: gemini-4-neon-high\n      effort: low\n').config;
+  const cw = byId(runChecks(healthy({ config: conflict })), 'agents.main-effort-conflict');
+  assert.equal(cw.status, 'warn');
+  assert.match(cw.message, /gemini-4-neon-high.*conflicts with effort "low"/);
 });
 
 test('Scenario: Antigravity with settings - the only finding that the lenses add is the warning that the settings are not applied', () => {
@@ -3167,4 +3205,147 @@ test('Scenario: Unreadable configuration - the report says so and does not show 
 test('without an OpenSpec root there is no schema check: openspec.root already fails', () => {
   assert.equal(schemaOf(null), null);
   assert.equal(byId(runChecks(healthy({ openspecRoot: false, openspecSchema: null })), 'openspec.schema'), undefined);
+});
+
+test('Scenario: Skill installed in Antigravity global folder - doctor checks ~/.agents/skills and ~/.gemini/config/skills and reads frontmatter', () => {
+  const home = '/home/alice';
+  const dirs = defaultSkillDirs(home);
+  assert.ok(dirs.includes(`${home}/.agents/skills`));
+  assert.ok(dirs.includes(`${home}/.gemini/config/skills`));
+  const files = {
+    [`${home}/.agents/skills/grilling/SKILL.md`]: '---\nname: grilling\n---\n',
+    [`${home}/.gemini/config/skills/grill-with-docs/SKILL.md`]: '---\nname: grill-with-docs\ndisable-model-invocation: true\n---\n',
+    [`${home}/.agents/skills/domain-modeling/SKILL.md`]: '---\nname: domain-modeling\n---\n',
+    '.agents/skills/openspec-explore/SKILL.md': '---\nname: openspec-explore\n---\n',
+  };
+  const f = gatherFacts({
+    ...probes({ localFiles: {}, remote: {} }),
+    skillDirs: dirs,
+    exists: (p) => p in files || Object.keys(files).some((k) => k.startsWith(`${p}/`)),
+    read: (p) => files[p] ?? '',
+  });
+  for (const name of REQUIRED_SKILLS) assert.equal(f.skills[name], true, `${name} should be detected`);
+  assert.ok(f.manualOnlySkills.includes('grill-with-docs'), 'frontmatter disable-model-invocation is read from ~/.gemini/config/skills');
+  const checks = runChecks(healthy({ skills: f.skills, manualOnlySkills: f.manualOnlySkills }));
+  assert.equal(byId(checks, 'skills.grilling').status, 'pass');
+  assert.equal(byId(checks, 'skills.domain-modeling').status, 'pass');
+  assert.equal(byId(checks, 'skills.openspec-explore').status, 'pass');
+  assert.equal(byId(checks, 'skills.grill-with-docs').status, 'note');
+});
+
+test('Scenario: Doctor detects a raw Antigravity installation (missing record, unresolved root, rendered passes, unrelated ignored)', () => {
+  const home = mkdtempSync(join(tmpdir(), 'relevo-raw-home-'));
+  const root = mkdtempSync(join(tmpdir(), 'relevo-raw-root-'));
+
+  // 1. Machine folder installed raw from repo URL (.claude-plugin/plugin.json, no .relevo-adapter.json)
+  const machineDir = pluginDirFor({ scope: 'machine', root, home });
+  mkdirSync(join(machineDir, '.claude-plugin'), { recursive: true });
+  writeFileSync(join(machineDir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'relevo', version: '0.19.0' }));
+  let raw = rawInstallFacts({ root, home });
+  assert.deepEqual(raw, [{ scope: 'machine', dir: machineDir, reason: 'no-record' }]);
+  let checks = runChecks(healthy({ rawAdapters: raw }));
+  const rawMachine = byId(checks, 'adapters.antigravity.raw.machine');
+  assert.equal(rawMachine.status, 'fail');
+  assert.match(rawMachine.message, /\.relevo-adapter\.json.*agy plugin install/i);
+  assert.match(rawMachine.fix, /relevo init --tools antigravity --scope machine/);
+  assert.match(rawMachine.fix, /npx @elalfner\/relevo init --tools antigravity --scope machine/);
+
+  // 2. Project folder with a record, but a file still has unresolved ${CLAUDE_PLUGIN_ROOT}
+  const projectDir = pluginDirFor({ scope: 'project', root, home });
+  mkdirSync(join(projectDir, 'skills', 'go'), { recursive: true });
+  writeFileSync(join(projectDir, 'plugin.json'), JSON.stringify({ name: 'relevo', version: '0.19.0' }));
+  writeFileSync(join(projectDir, RECORD), JSON.stringify({ tool: 'antigravity', scope: 'project', package: '0.19.0', files: {} }));
+  writeFileSync(join(projectDir, 'skills', 'go', 'SKILL.md'), 'Run node ${CLAUDE_PLUGIN_ROOT}/scripts/go.mjs\n');
+  raw = rawInstallFacts({ root, home });
+  assert.equal(raw.length, 2);
+  assert.deepEqual(raw.find((x) => x.scope === 'project'), { scope: 'project', dir: projectDir, reason: 'unresolved-root' });
+  checks = runChecks(healthy({
+    rawAdapters: raw,
+    adapters: [{ scope: 'project', dir: projectDir, package: '0.19.0', edited: [], missing: [] }],
+  }));
+  const rawProject = byId(checks, 'adapters.antigravity.raw.project');
+  assert.equal(rawProject.status, 'fail');
+  assert.match(rawProject.message, /\$\{CLAUDE_PLUGIN_ROOT\}/);
+  assert.match(rawProject.fix, /relevo init --tools antigravity --scope project/);
+  assert.equal(byId(checks, 'adapters.antigravity.project'), undefined, 'no contradictory pass when raw check failed');
+
+  // 3. A rendered plugin passes with zero raw findings
+  const cleanRoot = mkdtempSync(join(tmpdir(), 'relevo-clean-root-'));
+  const cleanHome = mkdtempSync(join(tmpdir(), 'relevo-clean-home-'));
+  const r = installAntigravity({ packageRoot: PLUGIN_ROOT, scope: 'project', root: cleanRoot, home: cleanHome, run: () => ({ code: 0, output: '' }), has: () => true });
+  assert.equal(r.code, 0, r.lines.join('\n'));
+  assert.deepEqual(rawInstallFacts({ root: cleanRoot, home: cleanHome }), []);
+
+  // 4. An unrelated plugin in the same path with a different name is ignored
+  const otherHome = mkdtempSync(join(tmpdir(), 'relevo-other-home-'));
+  const otherDir = pluginDirFor({ scope: 'machine', root: null, home: otherHome });
+  mkdirSync(otherDir, { recursive: true });
+  writeFileSync(join(otherDir, 'plugin.json'), JSON.stringify({ name: 'something-else', version: '1.0.0' }));
+  assert.deepEqual(rawInstallFacts({ root: null, home: otherHome }), []);
+});
+
+test('Scenario: Doctor scopes checks to the tools a repository uses (Antigravity-only, dual-tool, Claude-only)', () => {
+  assert.deepEqual(activeTools({ claudeSettings: false, agentBuild: 'antigravity', antigravityPlugins: [] }), { claude: false, antigravity: true });
+  assert.deepEqual(activeTools({ claudeSettings: true, agentBuild: 'antigravity', antigravityPlugins: [] }), { claude: true, antigravity: true });
+  assert.deepEqual(activeTools({ claudeSettings: false, agentBuild: 'claude', antigravityPlugins: [{ scope: 'project' }] }), { claude: true, antigravity: true });
+  assert.deepEqual(activeTools({ claudeSettings: false, agentBuild: 'claude', antigravityPlugins: [] }), { claude: true, antigravity: false });
+
+  const agyConfig = loadConfig('agent:\n  build: antigravity\nlimits:\n  run_max_tokens: 2000000\nteam:\n  spec_writer: persona-a\n  members: [persona-a, persona-b]\nplatform: flutter-android\n').config;
+  const agyAdapter = { scope: 'machine', dir: '/h/.gemini/config/plugins/relevo', package: '0.19.0', edited: [], missing: [] };
+
+  // Antigravity-only: no .claude/settings.json, agent.build: antigravity -> no Claude-only checks
+  const agyOnly = runChecks(healthy({
+    config: agyConfig,
+    claudeSettings: false,
+    tools: activeTools({ claudeSettings: false, agentBuild: 'antigravity', antigravityPlugins: [agyAdapter] }),
+    adapters: [agyAdapter],
+    pluginDeclared: { declared: false },
+    remoteSession: true,
+    webHook: { declared: false },
+    webPluginHook: { declared: false },
+    installedPlugins: null,
+    restricted: {
+      tracked: [],
+      present: ['.env'],
+      claude: { unreadable: [], uncovered: ['.env'] },
+      antigravity: { used: true, unreadable: false, uncovered: ['.env'] },
+    },
+  }));
+  for (const id of ['plugin.declared', 'plugin.versions', 'web.openspec-hook', 'web.plugin-hook', 'restricted.denials', 'restricted.denial..env']) {
+    assert.equal(byId(agyOnly, id), undefined, `Antigravity-only should omit ${id}`);
+  }
+  assert.equal(byId(agyOnly, 'restricted.versioned').status, 'pass');
+  assert.equal(byId(agyOnly, 'restricted.antigravity..env').status, 'warn');
+  assert.equal(byId(agyOnly, 'adapters.antigravity.machine').status, 'pass');
+
+  // Dual-tool: .claude/settings.json exists + Antigravity -> both sets checked
+  const dual = runChecks(healthy({
+    config: agyConfig,
+    claudeSettings: true,
+    tools: activeTools({ claudeSettings: true, agentBuild: 'antigravity', antigravityPlugins: [agyAdapter] }),
+    adapters: [agyAdapter],
+    pluginDeclared: { declared: true },
+    installedPlugins: [{ scope: 'project', version: '0.19.0' }],
+    restricted: {
+      tracked: [],
+      present: ['.env'],
+      claude: { unreadable: [], uncovered: ['.env'] },
+      antigravity: { used: true, unreadable: false, uncovered: ['.env'] },
+    },
+  }));
+  assert.equal(byId(dual, 'plugin.declared').status, 'pass');
+  assert.equal(byId(dual, 'plugin.versions').status, 'note');
+  assert.equal(byId(dual, 'restricted.denial..env').status, 'warn');
+  assert.equal(byId(dual, 'restricted.antigravity..env').status, 'warn');
+  assert.equal(byId(dual, 'adapters.antigravity.machine').status, 'pass');
+
+  // Claude-only: unchanged checks
+  const claudeOnly = runChecks(healthy({
+    claudeSettings: false,
+    tools: activeTools({ claudeSettings: false, agentBuild: 'claude', antigravityPlugins: [] }),
+    pluginDeclared: { declared: false },
+    installedPlugins: [{ scope: 'user', version: '0.19.0' }],
+  }));
+  assert.equal(byId(claudeOnly, 'plugin.declared').status, 'warn');
+  assert.equal(byId(claudeOnly, 'plugin.versions').status, 'note');
 });

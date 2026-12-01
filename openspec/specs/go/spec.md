@@ -2204,3 +2204,97 @@ Before the developer agent starts, `go` SHALL read the schema of the change and 
 #### Scenario: The supported schema
 - **WHEN** the apply instructions report `spec-driven` with its tasks tracked
 - **THEN** the build goes on as before
+
+### Requirement: A build has a hard stop for what is already running
+A build with a progress folder SHALL have a hard stop at `limits.run_max_minutes` plus 10 minutes, counted as the limit is. In a cloud build it SHALL be no later than 5 minutes before the `timeout-minutes` of the build job, when the installed workflow lets that be read. No setting changes the margin.
+
+#### Scenario: Default values
+- **WHEN** a cloud build runs with `limits.run_max_minutes` 50 in a job with `timeout-minutes: 60`
+- **THEN** the hard stop is 55 minutes after the start of the job
+
+#### Scenario: A build on a machine
+- **WHEN** a local build runs with `limits.run_max_minutes` 50
+- **THEN** the hard stop is 60 minutes after the run entered `planning`
+
+#### Scenario: The job timeout cannot be read
+- **WHEN** the build job has no readable `timeout-minutes`
+- **THEN** the hard stop is the limit plus the margin
+
+### Requirement: A subagent past the hard stop is made to end
+After the hard stop, a tool call of a subagent of the build SHALL be refused with a reason that says that the time limit passed and asks for the final report now. The tool calls of the orchestrator, other than the launch of an agent, SHALL NOT be refused, so that it can keep the work and report.
+
+#### Scenario: The developer is still working
+- **WHEN** the developer agent calls a tool after the hard stop
+- **THEN** the call is refused with that reason
+
+#### Scenario: Between the limit and the hard stop
+- **WHEN** a subagent calls a tool after the limit and before the hard stop
+- **THEN** the call is allowed
+
+#### Scenario: The work is kept afterwards
+- **WHEN** a subagent ends because of the hard stop
+- **THEN** `go` takes the failure path with the reason `run limit reached`, keeps the work, and does not treat the cut report as a defect of the specification
+
+#### Scenario: The comment says what was cut
+- **WHEN** the run stops after something was cut
+- **THEN** the finding gives the minutes that passed and names what was cut and what did not run
+
+### Requirement: An agent launch after the limit is refused
+In a build with a progress folder, the launch of a Relevo agent after `limits.run_max_minutes` SHALL be refused even when the orchestrator did not ask the budget guard.
+
+#### Scenario: The check was skipped
+- **WHEN** the orchestrator launches a Relevo agent after the limit without asking the guard
+- **THEN** the launch is refused with a reason that names the limit
+
+### Requirement: The time guard acts only inside a running build
+The time guard SHALL do nothing in a session that is not a build in progress, and SHALL allow the call when it cannot read its inputs. An error of the guard SHALL NOT fail or stop a run.
+
+#### Scenario: An ordinary session
+- **WHEN** a person with the plugin enabled uses tools outside a build
+- **THEN** no call is refused or changed
+
+#### Scenario: A build that already ended
+- **WHEN** the build has recorded how it ended and a tool is called in its folder
+- **THEN** no call is refused
+
+#### Scenario: Unreadable state
+- **WHEN** the state of the build is missing or cannot be read
+- **THEN** the call is allowed
+
+### Requirement: An interactive build warns once about the conversation
+`/relevo:go <n>` started by a person in an interactive session without `--local` SHALL say once, before it builds and in the language of the repository, that if this conversation already had history a new one or `--local` spends fewer tokens and that the orchestrator uses the model of the chat. It SHALL go on without waiting for an answer. It SHALL NOT say it with `--local`, in the cloud, in the process that `--local` starts or in a session on the web.
+
+#### Scenario: Interactive build
+- **WHEN** `/relevo:go <n>` starts in an interactive session without `--local`
+- **THEN** it says the warning once and goes on without waiting
+
+#### Scenario: A new conversation
+- **WHEN** the command is the first one of its conversation
+- **THEN** the warning still appears, worded as a condition
+
+#### Scenario: With --local
+- **WHEN** `/relevo:go <n> --local` is typed in a conversation
+- **THEN** no warning is shown
+
+#### Scenario: Nobody watching
+- **WHEN** the build runs in the cloud or in the process that `--local` starts
+- **THEN** no warning is printed
+
+### Requirement: Go refuses an OpenSpec below the minimum version
+The environment check of `go` SHALL fail when the installed OpenSpec is older than 1.13.2, naming the installed version, the minimum and the command that upgrades it, before anything is claimed or written. A version output with no readable version SHALL NOT fail the check for its age.
+
+#### Scenario: Too old
+- **WHEN** `openspec --version` answers `1.6.0`
+- **THEN** the `openspec` check fails and names 1.6.0, 1.13.2 and the install command
+
+#### Scenario: The minimum and newer
+- **WHEN** it answers `1.13.2`, `1.14.3` or `2.2.0`
+- **THEN** the check passes
+
+#### Scenario: A longer output or a pre-release
+- **WHEN** the output holds the version among other text, or with a pre-release suffix
+- **THEN** the version number is read from it
+
+#### Scenario: An unreadable version
+- **WHEN** the command runs and its output holds no version
+- **THEN** the check does not fail for its age

@@ -57,5 +57,25 @@ To build again from the beginning an issue whose failed build left no branch.
 _Avoid_: resume, continue, fix
 
 **Fix**:
-To correct the work that QA rejected, starting from its finding.
-_Avoid_: resume, finish the build, retry
+To correct the work on the branch of an issue that was built or that stopped, whatever the reason.
+_Avoid_: resume, retry, rebuild
+
+**Hand-off**:
+The point where Relevo stops and a specific person must act. It names who acts and what to do, and the command when there is one.
+_Avoid_: pause, handover
+
+**Wait**:
+The point where nobody has to act yet, and it says why.
+_Avoid_: idle, stopped
+
+**Next step**:
+What the single table says for a state: who acts and what to do.
+_Avoid_: follow-up, what follows
+
+**Closed**:
+An issue that was delivered, with every Relevo label removed.
+_Avoid_: done, finished
+
+**System noise**:
+An error in the app's log that Apple wrote: the audit counts it, but it is not a finding.
+_Avoid_: warning, ignored error

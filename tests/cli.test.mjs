@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execute, isInsideGitRepo, parseArgs, resolveScope, scopeChoices, steps } from '../scripts/lib/cli.mjs';
+import { execute, isInsideGitRepo, parseArgs, resolveInstallTools, resolveScope, scopeChoices, steps } from '../scripts/lib/cli.mjs';
 
 const cli = new URL('../scripts/cli.mjs', import.meta.url).pathname;
 
@@ -78,7 +78,8 @@ test('the real entry point installs through a fake claude on the path and prints
   writeFileSync(join(dir, 'claude'), '#!/bin/sh\necho "claude $@" >> "$LOG"\nexit 0\n');
   chmodSync(join(dir, 'claude'), 0o755);
   const log = join(dir, 'log');
-  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, LOG: log };
+  // Only the fake `claude`: a real `claude` or `agy` of this machine must never be reached.
+  const env = { ...process.env, PATH: `${dir}:/usr/bin:/bin`, HOME: dir, LOG: log };
   const out = execFileSync(process.execPath, [cli, 'install', '--scope', 'project'], { env, encoding: 'utf8' });
   assert.match(out, /Relevo is installed for this repository/);
   const bad = spawnSync(process.execPath, [cli, 'nope'], { env, encoding: 'utf8' });
@@ -153,7 +154,7 @@ function fakeBin(dir) {
 test('Scenario: No terminal - the real command uses the project inside a git repository and the machine outside one, without waiting', () => {
   const dir = mkdtempSync(join(tmpdir(), 'relevo-cli-scope-'));
   fakeBin(dir);
-  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, LOG: join(dir, 'log') };
+  const env = { ...process.env, PATH: `${dir}:/usr/bin:/bin`, HOME: dir, LOG: join(dir, 'log') };
   const repo = mkdtempSync(join(tmpdir(), 'relevo-cli-repo-'));
   spawnSync('git', ['init', '-q'], { cwd: repo });
   const inRepo = spawnSync(process.execPath, [cli, 'install'], { cwd: repo, env, encoding: 'utf8', input: '', timeout: 15000 });
@@ -177,4 +178,55 @@ test('Scenario: The full list - `relevo doctor --all` passes the flag to the doc
   const plain = fakeClaude();
   execute(parseArgs(['doctor']), plain.deps);
   assert.match(plain.calls.at(-1), /doctor\.mjs$/);
+});
+
+const onPath = (...commands) => (c) => commands.includes(c);
+
+test('install takes --tools, in either form, and only install', () => {
+  assert.deepEqual(parseArgs(['install', '--tools', 'antigravity,claude']).tools, ['claude', 'antigravity']);
+  assert.deepEqual(parseArgs(['install', '--tools=antigravity', '--scope', 'user']), { command: 'install', scope: 'user', tools: ['antigravity'] });
+  assert.match(parseArgs(['install', '--tools', 'emacs']).error, /unknown tool "emacs"/);
+  assert.match(parseArgs(['install', '--tools']).error, /at least one tool/);
+  assert.match(parseArgs(['update', '--tools', 'claude']).error, /unknown option/);
+});
+
+test('Scenario: Only Antigravity is installed - the tools found on the path are the ones installed', () => {
+  assert.deepEqual(resolveInstallTools({ has: onPath('agy') }), { tools: ['antigravity'] });
+  assert.deepEqual(resolveInstallTools({ has: onPath('claude'), interactive: true }), { tools: ['claude'] });
+});
+
+test('Scenario: Both tools - a terminal is asked with both preselected, and without one both are used and it says why', () => {
+  const has = onPath('claude', 'agy');
+  assert.deepEqual(resolveInstallTools({ has, interactive: true }), { ask: true, preselected: ['claude', 'antigravity'] });
+  const r = resolveInstallTools({ has });
+  assert.deepEqual(r.tools, ['claude', 'antigravity']);
+  assert.match(r.reason, /no --tools given and no terminal/);
+  assert.deepEqual(resolveInstallTools({ given: ['antigravity'], has, interactive: true }), { tools: ['antigravity'] });
+});
+
+test('Scenario: Neither tool is installed - both are named with their links', () => {
+  const text = resolveInstallTools({ has: onPath() }).error.join('\n');
+  assert.match(text, /https:\/\/code\.claude\.com\/docs/);
+  assert.match(text, /https:\/\/antigravity\.google\/docs/);
+  assert.match(text, /nothing was changed/);
+});
+
+test('Scenario: A chosen tool is missing - nothing is installed, and the missing one is named', () => {
+  const text = resolveInstallTools({ given: ['claude', 'antigravity'], has: onPath('agy') }).error.join('\n');
+  assert.match(text, /Claude Code is required and "claude" was not found/);
+  assert.doesNotMatch(text, /Antigravity CLI is required/);
+});
+
+test('the scope list has no local scope when Antigravity is chosen, and is unchanged for Claude Code', () => {
+  const at = (tools) => scopeChoices({ cwd: '/work/app', inRepo: true, tools });
+  assert.deepEqual(at(['claude', 'antigravity']).map((c) => c.value), ['project', 'user']);
+  assert.deepEqual(at(['antigravity']).map((c) => c.value), ['project', 'user']);
+  assert.deepEqual(at(['claude']), scopeChoices({ cwd: '/work/app', inRepo: true }));
+});
+
+test('the real command without either tool stops and names both', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relevo-cli-none-'));
+  const r = spawnSync(process.execPath, [cli, 'install'], { cwd: dir, env: { ...process.env, PATH: '/usr/bin:/bin', HOME: dir }, encoding: 'utf8', input: '', timeout: 15000 });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stdout, /neither "claude" nor "agy"/);
 });

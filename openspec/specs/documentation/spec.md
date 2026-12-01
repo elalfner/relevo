@@ -518,3 +518,117 @@ The section SHALL say that the interface agent runs when there are screens and t
 #### Scenario: The bugs agent
 - **WHEN** a person reads the note under the picture
 - **THEN** it says that bugs advises, or blocks if turned on
+
+### Requirement: The documentation says to run one command per conversation
+The guide and the commands page SHALL each hold the paragraph below, word for word, in English, and the commands page SHALL have it next to the comparison between `go` in a session and `--local`: "**One conversation per command.** Every turn of a conversation sends again everything said before it, so the longer a conversation is, the more tokens each step costs. Run each Relevo command in a new conversation: the issue, its branch and its comments hold what the next command needs. The one step that depends on the conversation is `think` followed by `issue`: save the agreement when `think` offers it, then run `/relevo:issue <path>`."
+
+The Spanish pages SHALL each hold this one, word for word, in the same place: "**Una conversación por comando.** Cada turno de una conversación vuelve a enviar todo lo dicho antes, así que cuanto más larga es, más tokens cuesta cada paso. Ejecuta cada comando de Relevo en una conversación nueva: el issue, su rama y sus comentarios guardan lo que necesita el siguiente. El único paso que depende de la conversación es `think` seguido de `issue`: guarda el acuerdo cuando `think` lo ofrezca y luego ejecuta `/relevo:issue <ruta>`."
+
+#### Scenario: English pages
+- **WHEN** a person reads the guide or the commands page in English
+- **THEN** each holds the English paragraph, and the commands page has it next to the comparison
+
+#### Scenario: Spanish pages
+- **WHEN** a person reads the same two pages in Spanish
+- **THEN** each holds the Spanish paragraph in the same place
+
+### Requirement: The cover says what comes next at each hand-off
+The cover, in both languages, SHALL have, right below the three hand-off cards, a collapsed section whose title says that it holds what comes next at each step. It SHALL give one line per hand-off with the state, the command that follows and who runs it, and SHALL link "The life of an issue" of the guide in its language for the rest, copying no table of the guide.
+
+#### Scenario: A visitor reads the cover in English
+- **WHEN** a person opens the section below the cards of `README.md`
+- **THEN** it has one line each for `draft`, `ready`, `built`, `in-review`, `pr-open`, `needs-spec`, `build-failed`, `changes-requested` and `needs-reviewer`, and a link to "The life of an issue" of `docs/guide.md`
+
+#### Scenario: A visitor reads the cover in Spanish
+- **WHEN** a person opens the section below the cards of `README.es.md`
+- **THEN** it has the same lines in Spanish, in the same place, with the same commands, and the link goes to "La vida de un issue" of `docs/guide.es.md`
+
+#### Scenario: A hand-off with no command
+- **WHEN** a person reads the line of `needs-reviewer`
+- **THEN** it says that there is no command, what to do and who does it
+
+#### Scenario: A wait
+- **WHEN** a person looks for `queued`, `building`, `blocked` or `ship`
+- **THEN** none of them has a line, and one sentence says that the other states are waits and sends to the guide
+
+#### Scenario: The section about the logo
+- **WHEN** the collapsed sections of the cover are read in order
+- **THEN** the one about the logo and the commands is still the last one
+
+### Requirement: The commands of the cover come from the table of next steps
+Each line of that section SHALL give the command and the role that the table of next steps gives for its state, or for its default variant when the state has more than one, and SHALL give no command when the table gives none. A test SHALL check this in both languages.
+
+#### Scenario: The table changes a command
+- **WHEN** the table gives another command for a state that has a line and a cover still says the former one
+- **THEN** the test fails and names the cover and the state
+
+#### Scenario: A state with variants
+- **WHEN** a person reads the line of `build-failed`
+- **THEN** it gives the command of the default variant, says the case it applies to, and the link to the guide covers the other cases
+
+### Requirement: The documentation installs Relevo for Antigravity
+The README and the install page, in English and Spanish, SHALL give the Antigravity installation next to the Claude Code one, with the `relevo install` / `relevo init --tools antigravity` command, and SHALL warn that installing the repository URL with `agy plugin install` does not work and say what to run instead.
+
+#### Scenario: A person without Claude Code
+- **WHEN** a person who uses only Antigravity reads `README.md` or `docs/install.md`
+- **THEN** they find one command that installs Relevo for Antigravity, the next step `/relevo:doctor`, and the warning against a raw `agy plugin install <url>`
+
+### Requirement: The documentation describes Claude Code and Antigravity together
+The configuration and execution pages, in English and Spanish, SHALL describe the Gemini 4 defaults of Antigravity, the `agents.main`, `agents.claude` and `agents.antigravity` blocks, that `limits.run_max_cost` and `limits.run_max_tokens` can coexist with the one of `agent.build` required, and `/relevo:go <n> --local --agent`. No page SHALL say that a limit is refused with the other agent.
+
+#### Scenario: A dual-tool team
+- **WHEN** a person reads `docs/configuration.md` and `docs/execution.md`
+- **THEN** they learn how to declare both tools in one `relevo.yml` and how to build locally with the other tool without editing it
+
+#### Scenario: A stale statement
+- **WHEN** a page says that `limits.run_max_tokens` is refused with `claude`, or that `limits.run_max_cost` is refused with `antigravity`
+- **THEN** the documentation check fails and names the page
+
+### Requirement: The Antigravity guarantees are recorded from live runs
+`docs/pilot-findings.md` SHALL record a full local and a full cloud Antigravity build on `agy 1.5.18` with the Gemini 4 defaults (turns, tokens, parallel QA lenses, the run-time hook and the usage comment), and the security page SHALL state for Antigravity only the controls those runs or the tests verified.
+
+#### Scenario: A claim without a run
+- **WHEN** a control of Antigravity was not exercised in a live run or a test
+- **THEN** the security page does not claim it, and the pilot findings say it was not exercised
+
+### Requirement: The starting context of the agents is recorded
+`docs/pilot-findings.md` SHALL record, dated, how many tokens each agent of Relevo starts with before it reads anything of the change, how that was measured and in which environment, the tokens of each part that could be told apart, and what, if anything, is worth changing. It SHALL give only measured figures and SHALL name no real project, client, person or identifying detail.
+
+#### Scenario: The investigation ends
+- **WHEN** a person reads the record
+- **THEN** it says how many tokens each agent starts with, how it was measured, and how many belong to the tools, the skills, the project files and the instructions of the agent, and to any other part that could be told apart
+
+#### Scenario: A part is a candidate to be reduced
+- **WHEN** the record names a part as a candidate to be reduced
+- **THEN** it says the saving measured and what could stop working without it
+
+#### Scenario: Part of the context cannot be attributed
+- **WHEN** some tokens cannot be attributed to a cause
+- **THEN** the record reports them as unexplained, with their size, and gives no guessed cause
+
+#### Scenario: Closing tools saves nothing measurable
+- **WHEN** closing the tools of an agent saves nothing measurable
+- **THEN** the record says so
+
+### Requirement: The trial of the tool lists is recorded
+`docs/pilot-findings.md` SHALL record, dated, the starting tokens of each agent in a cloud build without the lists and in one with them, run the same day on the same issue, the result of the lens evaluation and of the builds, and which tools were left in or taken out of the lists and why. It SHALL give only measured figures and SHALL name no real project, client, person or identifying detail.
+
+#### Scenario: The tests end
+- **WHEN** a person reads the record
+- **THEN** it gives the tokens of each agent, the result of the evaluation and of the builds, and the tools applied
+
+#### Scenario: A loss with an identified tool
+- **WHEN** a defect is missed, a good variant is flagged or a build does not end `built`, and the tool that causes it is identified
+- **THEN** that tool is taken out of the list, the test is repeated and the record says so
+
+#### Scenario: A loss with no identified cause
+- **WHEN** something is lost and its cause cannot be identified
+- **THEN** no list is applied and the record gives the result
+
+#### Scenario: The cloud shows no saving
+- **WHEN** the agents that ran do not start with fewer tokens than in the reference build
+- **THEN** the lists are not applied and the record says so
+
+#### Scenario: A smaller saving than the controlled one
+- **WHEN** the cloud saving is smaller than the one of the controlled run
+- **THEN** the lists are applied and the record gives the real figure

@@ -1,4 +1,4 @@
-# relevo-template: 0.19.0
+# relevo-template: 0.20.0
 # Relevo: ships an issue when a person applies the `relevo:ship` label to it.
 # Copy to .github/workflows/relevo-ship.yml. If you renamed the ship label in relevo.yml, change it below too.
 #
@@ -34,7 +34,7 @@ name: relevo-ship
 # The version of @elalfner/relevo whose scripts this workflow runs. The plugin's templates carry the version they
 # were released with, and `/relevo:init` reports this file as different when it is older; change it by hand to update.
 env:
-  RELEVO_VERSION: '0.19.0'
+  RELEVO_VERSION: '0.20.0'
   # The version of OpenSpec that the job installs for itself.
   OPENSPEC_VERSION: '1.14.3'
 
@@ -146,5 +146,9 @@ jobs:
           if [ -f "$RUNNER_TEMP/relevo/scripts/render-message.mjs" ]; then
             body=$(jq -n --arg issue "$ISSUE" --arg run "$RUN_URL" --arg actor "$ACTOR" '{issue: $issue, run: $run, actor: $actor}' | node "$RUNNER_TEMP/relevo/scripts/render-message.mjs" ship_failed --config work/relevo.yml) || body=""
           fi
-          [ -n "$body" ] || body="@$ACTOR #$ISSUE was not shipped: the run ended without an outcome. Read the log to see why: $RUN_URL"
+          if [ -z "$body" ]; then
+            lang=$(sed -n 's/^language:[[:space:]]*\([a-z][a-z]*\).*/\1/p' work/relevo.yml 2>/dev/null | head -n 1)
+            body="@$ACTOR #$ISSUE was not shipped: the run ended without an outcome. Read the log to see why: $RUN_URL . When the cause is fixed, apply relevo:ship again."
+            [ "$lang" = "es" ] && body="@$ACTOR #$ISSUE no se fusionó: la ejecución terminó sin resultado. Lee el log para ver por qué: $RUN_URL . Cuando la causa esté resuelta, vuelve a poner relevo:ship."
+          fi
           gh issue comment "$ISSUE" --body "$body"

@@ -10,6 +10,7 @@ import { stalledMarker } from './stalled-marker.mjs';
 import { pickLanguage, SUPPORTED_LANGUAGES } from './language.mjs';
 import { nextStep, nextStepPrefix } from './next-step.mjs';
 import { sharedWaitMarker } from './shared-wait.mjs';
+import { FIX_KINDS, recordMarker } from './qa-record.mjs';
 
 // Kept here as well so that existing imports keep working.
 export { pickLanguage, SUPPORTED_LANGUAGES };
@@ -39,7 +40,7 @@ const REQUIRED = {
   go_denied_maintainer: ['issue'],
   go_needs_ready: ['issue'],
   go_building: ['issue'],
-  go_already_built: ['issue'],
+  go_already_built: ['issue', 'state'],
   go_use_fix: ['issue'],
   go_resume_stalled: ['issue'],
   approval_withdrawn: ['issue', 'edited'],
@@ -47,7 +48,7 @@ const REQUIRED = {
   queued_capacity: ['issue', 'title', 'assignee', 'built', 'limit'],
   queued_agents: ['issue', 'title'],
   queued_shared_files: ['issue', 'title', 'file', 'other', 'hours'],
-  fix_done: ['issue', 'title', 'summary', 'qa', 'commit', 'iteration'],
+  fix_done: ['issue', 'title', 'summary', 'qa', 'commit', 'iteration', 'state'],
   ship_stopped: ['actor', 'issue', 'reasons'],
   ship_retry: ['actor', 'issue', 'reasons'],
   ship_not_approver: ['actor', 'issue'],
@@ -99,6 +100,7 @@ export const CATALOG = {
       '',
       '{{checklist}}',
       '{{qa_notes_marker}}',
+      '{{qa_record_marker}}',
     ],
     build_failed: [
       '@{{assignee}} #{{issue}} "{{title}}" {{headline}}',
@@ -112,6 +114,7 @@ export const CATALOG = {
       'Full QA report: {{log_url}}',
       '{{next_line}}',
       '{{stalled_marker}}',
+      '{{qa_record_marker}}',
     ],
     toolchain_missing: [
       '@{{assignee}} #{{issue}} "{{title}}" was not built: the runner has no {{tools}} ❌',
@@ -155,6 +158,7 @@ export const CATALOG = {
       '@{{reviewer}} reminder: #{{issue}} has been waiting for your review for {{hours}} hours',
       '',
       'Pull request: {{pr}}',
+      'Your next step: review the pull request on GitHub: approve it or request changes.',
     ],
     review_escalation: [
       '@{{spec_writer}} #{{issue}} has waited {{hours}} hours without a review from @{{reviewer}}',
@@ -174,26 +178,32 @@ export const CATALOG = {
     ],
     ready_denied: [
       '#{{issue}} was not built: only people with write access can approve an issue with ready, so the ready and go labels were removed',
+      'Your next step: if it should be built, someone with write access approves it with the ready label.',
       'Applied by: @{{actor}}',
     ],
     ready_denied_maintainer: [
       '#{{issue}} was not built: this repository is public, so only maintainers can approve an issue with ready, and the ready and go labels were removed',
+      'Your next step: if it should be built, a maintainer approves it with the ready label.',
       'Applied by: @{{actor}}',
     ],
     urgent_denied: [
       '#{{issue}}: the urgent label was removed because only people with write access can ask for an early start. The issue keeps its place in the queue.',
+      'Nothing to do now: only the early start was refused, and the issue goes on as before.',
       'Applied by: @{{actor}}',
     ],
     urgent_denied_maintainer: [
       '#{{issue}}: the urgent label was removed because this repository is public, so only maintainers can ask for an early start. The issue keeps its place in the queue.',
+      'Nothing to do now: only the early start was refused, and the issue goes on as before.',
       'Applied by: @{{actor}}',
     ],
     go_denied: [
       '#{{issue}} was not built: only people with write access can request a build, so the go label was removed. The issue stays ready.',
+      'Your next step: someone with write access applies the go label, or runs `/relevo:go {{issue}}` on their machine.',
       'Applied by: @{{actor}}',
     ],
     go_denied_maintainer: [
       '#{{issue}} was not built: this repository is public, so only maintainers can request a build, and the go label was removed. The issue stays ready.',
+      'Your next step: a maintainer applies the go label, or runs `/relevo:go {{issue}}` on their machine.',
       'Applied by: @{{actor}}',
     ],
     go_needs_ready: [
@@ -203,10 +213,12 @@ export const CATALOG = {
     ],
     go_building: [
       '#{{issue}} is being built already, so the go label was removed. The build in progress was not touched.',
+      '{{next_line}}',
       'Applied by: @{{actor}}',
     ],
     go_already_built: [
-      '#{{issue}} is already built, so the go label was removed. Its state says the next step.',
+      '#{{issue}} is already built, so the go label was removed.',
+      '{{next_line}}',
       'Applied by: @{{actor}}',
     ],
     go_use_fix: [
@@ -256,9 +268,12 @@ export const CATALOG = {
       '#{{issue}} "{{title}}" fixed (iteration {{iteration}})',
       '',
       'What changed: {{summary}}',
+      '{{kind_line}}',
       'QA: {{qa}}',
       'Commit: {{commit}}',
       '@{{recipient}} {{ask}}',
+      '{{next_line}}',
+      '{{qa_record_marker}}',
     ],
     ship_stopped: [
       '@{{actor}} #{{issue}} was not shipped',
@@ -293,13 +308,14 @@ export const CATALOG = {
       'Pull request {{pr}} was squash-merged into {{base}} as {{commit}}.',
       'Applied by: @{{actor}}',
       '{{checks_note}}',
-      'The issue is closed and its labels removed. Promoting {{base}} to the release branch is a separate pull request.',
+      'Nothing to do now: the issue is closed and its labels removed, so nothing is left to do for it. Promoting {{base}} to the release branch is a separate pull request.',
     ],
     run_progress: [
       'Relevo build in progress: {{phase_label}}{{attempt_suffix}}',
       'Tasks: {{tasks_done}} of {{tasks_total}}',
       'Group {{group}} of {{groups}}',
       'Running for {{minutes}} min',
+      '{{next_line}}',
       '',
       'This comment is updated while the run lasts and is closed when it ends.',
     ],
@@ -347,6 +363,7 @@ export const CATALOG = {
       '',
       '{{checklist}}',
       '{{qa_notes_marker}}',
+      '{{qa_record_marker}}',
     ],
     build_failed: [
       '@{{assignee}} #{{issue}} "{{title}}" {{headline}}',
@@ -360,6 +377,7 @@ export const CATALOG = {
       'Reporte completo de QA: {{log_url}}',
       '{{next_line}}',
       '{{stalled_marker}}',
+      '{{qa_record_marker}}',
     ],
     toolchain_missing: [
       '@{{assignee}} #{{issue}} "{{title}}" no se construyó: el runner no tiene {{tools}} ❌',
@@ -403,6 +421,7 @@ export const CATALOG = {
       '@{{reviewer}} recordatorio: #{{issue}} lleva {{hours}} horas esperando tu revisión',
       '',
       'Pull request: {{pr}}',
+      'Tu siguiente paso: revisa el pull request en GitHub: apruébalo o pide cambios.',
     ],
     review_escalation: [
       '@{{spec_writer}} #{{issue}} lleva {{hours}} horas sin revisión de @{{reviewer}}',
@@ -422,26 +441,32 @@ export const CATALOG = {
     ],
     ready_denied: [
       '#{{issue}} no se construyó: solo quienes tienen acceso de escritura pueden aprobar un issue con ready, así que se quitaron las etiquetas ready y go',
+      'Tu siguiente paso: si hay que construirlo, alguien con acceso de escritura lo aprueba con la etiqueta ready.',
       'Aplicada por: @{{actor}}',
     ],
     ready_denied_maintainer: [
       '#{{issue}} no se construyó: este repositorio es público, así que solo quienes mantienen el proyecto pueden aprobar un issue con ready, y se quitaron las etiquetas ready y go',
+      'Tu siguiente paso: si hay que construirlo, quien mantiene el proyecto lo aprueba con la etiqueta ready.',
       'Aplicada por: @{{actor}}',
     ],
     urgent_denied: [
       '#{{issue}}: se quitó la etiqueta de urgente porque solo quienes tienen acceso de escritura pueden pedir un inicio anticipado. El issue conserva su lugar en la cola.',
+      'Nada que hacer ahora: solo se rechazó el inicio anticipado, y el issue sigue como antes.',
       'Aplicada por: @{{actor}}',
     ],
     urgent_denied_maintainer: [
       '#{{issue}}: se quitó la etiqueta de urgente porque este repositorio es público, así que solo quienes mantienen el proyecto pueden pedir un inicio anticipado. El issue conserva su lugar en la cola.',
+      'Nada que hacer ahora: solo se rechazó el inicio anticipado, y el issue sigue como antes.',
       'Aplicada por: @{{actor}}',
     ],
     go_denied: [
       '#{{issue}} no se construyó: solo quienes tienen acceso de escritura pueden pedir un build, así que se quitó la etiqueta go. El issue sigue en ready.',
+      'Tu siguiente paso: alguien con acceso de escritura pone la etiqueta go, o ejecuta `/relevo:go {{issue}}` en su máquina.',
       'Aplicada por: @{{actor}}',
     ],
     go_denied_maintainer: [
       '#{{issue}} no se construyó: este repositorio es público, así que solo quienes mantienen el proyecto pueden pedir un build, y se quitó la etiqueta go. El issue sigue en ready.',
+      'Tu siguiente paso: quien mantiene el proyecto pone la etiqueta go, o ejecuta `/relevo:go {{issue}}` en su máquina.',
       'Aplicada por: @{{actor}}',
     ],
     go_needs_ready: [
@@ -451,10 +476,12 @@ export const CATALOG = {
     ],
     go_building: [
       '#{{issue}} ya se está construyendo, así que se quitó la etiqueta go. El build en curso no se tocó.',
+      '{{next_line}}',
       'Aplicada por: @{{actor}}',
     ],
     go_already_built: [
-      '#{{issue}} ya está construido, así que se quitó la etiqueta go. Su estado dice el siguiente paso.',
+      '#{{issue}} ya está construido, así que se quitó la etiqueta go.',
+      '{{next_line}}',
       'Aplicada por: @{{actor}}',
     ],
     go_use_fix: [
@@ -504,9 +531,12 @@ export const CATALOG = {
       '#{{issue}} "{{title}}" corregido (iteración {{iteration}})',
       '',
       'Qué cambió: {{summary}}',
+      '{{kind_line}}',
       'QA: {{qa}}',
       'Commit: {{commit}}',
       '@{{recipient}} {{ask}}',
+      '{{next_line}}',
+      '{{qa_record_marker}}',
     ],
     ship_stopped: [
       '@{{actor}} #{{issue}} no se fusionó',
@@ -541,13 +571,14 @@ export const CATALOG = {
       'El pull request {{pr}} se fusionó con squash en {{base}} como {{commit}}.',
       'La pidió: @{{actor}}',
       '{{checks_note}}',
-      'El issue está cerrado y sin etiquetas. Promover {{base}} a la rama de release es un pull request aparte.',
+      'Nada que hacer ahora: el issue está cerrado y sin etiquetas, así que no queda nada por hacer en él. Promover {{base}} a la rama de release es un pull request aparte.',
     ],
     run_progress: [
       'Construcción de Relevo en curso: {{phase_label}}{{attempt_suffix}}',
       'Tareas: {{tasks_done}} de {{tasks_total}}',
       'Grupo {{group}} de {{groups}}',
       'Lleva {{minutes}} min',
+      '{{next_line}}',
       '',
       'Este comentario se actualiza mientras dura la ejecución y se cierra al terminar.',
     ],
@@ -582,6 +613,8 @@ export const CATALOG = {
 // and tests/messages-language.test.mjs fails the build of Relevo when they differ.
 export const USAGE_TEXT = {
   en: {
+    unknown_no_log: 'The usage of this run is unknown: the agent left no execution log. Run: {{run}}',
+    unknown_no_result: 'The usage of this run is unknown: its execution log has no usage figures, which is what a run that was cut leaves. Run: {{run}}',
     used: 'This run used {{parts}}.',
     turn_one: '{{n}} turn',
     turn_many: '{{n}} turns',
@@ -595,6 +628,7 @@ export const USAGE_TEXT = {
     by_agent: ' By agent: {{list}}.',
     minutes: ', {{n}} min',
     agent_cost: ', about ${{cost}}',
+    agent_tokens: ', {{n}} tokens',
     by_replicas: ' Replicas: {{list}}.',
     replica_item: '{{id}}{{model}} {{attempts}}, {{turns}}{{cost}}{{why}}',
     replica_why: ', because {{why}}',
@@ -622,6 +656,8 @@ export const USAGE_TEXT = {
     quota_resets: ' (resets {{at}})',
   },
   es: {
+    unknown_no_log: 'El uso de esta ejecución se desconoce: el agente no dejó registro de ejecución. Ejecución: {{run}}',
+    unknown_no_result: 'El uso de esta ejecución se desconoce: su registro de ejecución no tiene cifras de uso, que es lo que deja una ejecución cortada. Ejecución: {{run}}',
     used: 'Esta ejecución usó {{parts}}.',
     turn_one: '{{n}} turno',
     turn_many: '{{n}} turnos',
@@ -635,6 +671,7 @@ export const USAGE_TEXT = {
     by_agent: ' Por agente: {{list}}.',
     minutes: ', {{n}} min',
     agent_cost: ', unos ${{cost}}',
+    agent_tokens: ', {{n}} tokens',
     by_replicas: ' Réplicas: {{list}}.',
     replica_item: '{{id}}{{model}} {{attempts}}, {{turns}}{{cost}}{{why}}',
     replica_why: ', porque {{why}}',
@@ -900,6 +937,30 @@ function usageLimitRetry(values, es) {
     : `${mention(values)}The run stopped because the usage limit (or the credit) of the model account was reached. Nothing is wrong with the code. The issue is back in the queue and retries by itself (retry ${values.attempt} of ${values.max}). ${why} The queue looks every 30 minutes, so it can start a little later.${keptBranch} ${values.run}`;
 }
 
+// What kind of correction `fix` made, in the words of the comment. `defect` is the only one that QA could have caught.
+const FIX_KIND_WORDS = {
+  en: { defect: 'a defect', 'spec-gap': 'a gap in the specification', change: 'a change of mind', integration: 'an integration', unfinished: 'the completion of unfinished work' },
+  es: { defect: 'un defecto', 'spec-gap': 'un vacío de la especificación', change: 'un cambio de idea', integration: 'una integración', unfinished: 'completar trabajo sin terminar' },
+};
+function kindLine(values, es) {
+  if (!present(values.kind)) return '';
+  if (!FIX_KINDS.includes(values.kind)) throw new Error(`message "fix_done" has an unknown kind "${values.kind}"`);
+  return es ? `Tipo de corrección: ${FIX_KIND_WORDS.es[values.kind]}` : `Kind of correction: ${FIX_KIND_WORDS.en[values.kind]}`;
+}
+
+// A build that failed after QA passed, because the base branch could not be integrated.
+const FAILED_AFTER_QA = new Set(['conflict with the base branch', 'automated validation failed after merging the base branch']);
+
+// The hidden record of what QA stopped, in the comment that ends a run. `qa_record` ({ rounds, withText }) is what
+// render-message.mjs read from the log of the run; without it the message is the one of a run with no record.
+function qaRecordMarker(kind, values) {
+  const command = { built: 'go', build_failed: 'go', fix_done: 'fix' }[kind];
+  const record = values.qa_record;
+  if (!command || !record?.rounds?.length) return '';
+  const passed = kind !== 'build_failed' || FAILED_AFTER_QA.has(values.reason);
+  return recordMarker({ command, passed, rounds: record.rounds, kind: values.kind, withText: record.withText === true });
+}
+
 export function renderMessage(kind, data = {}, language = 'en') {
   if (!REQUIRED[kind]) throw new Error(`unknown message kind "${kind}"`);
   const values = { ...data };
@@ -1019,6 +1080,16 @@ export function renderMessage(kind, data = {}, language = 'en') {
       values.next_line = step.command ? `${nextStepPrefix(language_)}: ${values.command ?? step.command}${kept ? ` (${step.hint})` : ''}` : `${nextStepPrefix(language_)}: ${step.hint}.`;
     }
   }
+  // A build in progress is a wait; an issue that is already built or fixed has the next step of the state it is in.
+  if (kind === 'go_building' || kind === 'run_progress') values.next_line = nextStep({ state: 'building', language: language_ }).line;
+  if (kind === 'go_already_built') values.next_line = nextStep({ state: values.state, issue: values.issue, language: language_ }).line;
+  if (kind === 'fix_done') {
+    const { line } = nextStep({ state: values.state, issue: values.issue, language: language_ });
+    // With no ask the person to tell is mentioned in front of the step; with one, the ask has its own line above.
+    values.next_line = present(values.recipient) && !present(values.ask) ? `@${values.recipient} ${line}` : line;
+  }
+  values.qa_record_marker = qaRecordMarker(kind, values);
+  values.kind_line = kind === 'fix_done' ? kindLine(values, es) : '';
   if (kind === 'build_failed') {
     values.class_line = classLine(values, es);
     values.contradiction_line = contradictionLine(values, es);
@@ -1085,7 +1156,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
     const names = [...template.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
     const optionalEmpty = names.some((n) => !present(values[n]) && !n.endsWith('_suffix'));
     if (names.length > 0 && optionalEmpty) return;
-    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
+    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' || n === 'qa_record_marker' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
   });
 
   // Collapse repeated blank lines and trim the ends.

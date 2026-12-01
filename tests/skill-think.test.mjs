@@ -64,8 +64,9 @@ test('Scenario: Invoked skill suggests another next step - it points to issue', 
 });
 
 test('Scenario: Keeping the agreement - the agreement file is written only on request', () => {
-  assert.match(body, /Only if the person asks to keep the agreement/);
-  assert.match(body, /agreement file only on request/);
+  assert.match(body, /\*\*Yes\*\* \(or the person asks to keep the agreement/);
+  assert.match(body, /agreement file only on request or after a yes to its offer/);
+  assert.match(body, /`\/relevo:issue <path>` in a new conversation/);
 });
 
 test('Scenario: Hand-off - OpenSpec artifacts the person asked for are named and reported as not committed', () => {
@@ -122,7 +123,7 @@ test('Scenario: Grilling skill is reserved for the person - think asks for the c
 
 test('Scenario: Hand-off when the person launches the skill - the same message gives the next command and says nothing was written', () => {
   assert.match(body, /Because you may not regain control when that skill ends, put the hand-off in that same message/);
-  assert.match(body, /they should run `\/relevo:issue` in this conversation/);
+  assert.match(body, /they are offered to save the agreement in a file outside the repository and continue with `\/relevo:issue <path>` in a new conversation/);
   assert.match(body, /stay in "To document", and that you wrote nothing to the repository/);
 });
 
@@ -151,10 +152,16 @@ test('Scenario: Ambiguous issue / Missing information only - think reads the iss
   assert.ok(!/gh issue (edit|comment|close|create)/.test(body), 'reading an issue never writes to it');
 });
 
-test('Scenario: Offer in a long session - it offers to save the agreement and writes nothing before a yes', () => {
-  assert.match(body, /When the session is long .* offer to save the agreement/);
-  assert.match(body, /clean conversation with `\/relevo:issue <path>`/);
-  assert.match(body, /Before writing, name the file and ask a direct yes\/no question/);
+test('Scenario: Offer in a short session - it always offers, names a file outside the repository and writes nothing before a yes', () => {
+  assert.match(body, /whether the session was long or short/);
+  assert.match(body, /Name a file outside the repository/);
+  assert.match(body, /ask a direct yes\/no question that names it/);
+  assert.match(body, /Write nothing before the answer/);
+});
+
+test('Scenario: No or no answer - nothing is written, issue runs here and nothing insists', () => {
+  assert.match(body, /\*\*No, or no answer:\*\* write nothing, and the next step is `\/relevo:issue` in this same conversation/);
+  assert.match(body, /Do not offer it again and do not recommend a new conversation/);
 });
 
 test('Scenario: Forbidden command - think lists the read-only commands and says it runs no others', () => {
