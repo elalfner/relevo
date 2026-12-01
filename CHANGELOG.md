@@ -4,9 +4,13 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-11-30
+
 ### Added
 
 - **Tool-agnostic `relevo install`, raw-install detection in `doctor`, tool-scoped `init`/`doctor`, and dual-tool `init --local`.** `relevo install` now detects `claude` and `agy` on `PATH` (and accepts `--tools`), installing for Antigravity without requiring Claude Code, prompting when both are present in a terminal, installing for both non-interactively, and refusing `--scope local` when Antigravity is included. `doctor` now fails (`adapters.antigravity.raw.<scope>`) when an Antigravity plugin folder lacks `.relevo-adapter.json` or still contains `${CLAUDE_PLUGIN_ROOT}` (as from a raw `agy plugin install <url>`) and gives the exact replacement command. `init` and `doctor` scope Claude-only items and checks to repositories that use Claude Code while checking both tools in dual-tool teams. `/relevo:init --local` lets you choose `claude`, `antigravity`, or both and writes the matching limits. README and docs (English and Spanish) document the Antigravity flow, Gemini 4 defaults, and dual-tool coexistence.
+- **Gemini 4 models, and Claude Code and Antigravity in one `relevo.yml` (#232).** `limits.run_max_cost` and `limits.run_max_tokens` may now both be set; the one of `agent.build` stays required. New optional `agents.main` and per-tool `agents.claude` and `agents.antigravity` blocks; on Antigravity the main agent defaults to `gemini-4-neon` with `high` effort and `dev` and the five lenses to `inherit`, and the warnings name only the settings that are not applied. `/relevo:go <n> --local` runs on Antigravity from a repository that builds with Claude (`--agent`, or detected), with its own temporary settings file; it needs `limits.run_max_tokens`. The usage figures list turns and tokens per subagent, a Gemini quota or capacity error requeues the issue, and the cloud step pins `agy` 1.5.19.
+- **The Antigravity plugin matches `agy` 1.5.18 (#231).** The tool lists are the ones that version offers, the QA lenses of a batch run in parallel with a watchdog and one retry, the time limit is enforced by a native hook, `go` works both with `--local` and inside the session, and `doctor` and `think` also look for skills in `~/.agents/skills` and `~/.gemini/config/skills`.
 - **The README says what comes next.** Below the three hand-off cards, in English and Spanish, a collapsed section gives one line for each state where a person acts: the state, the command and who runs it, with a link to the guide for the rest. A test fails when a line differs from the table of next steps.
 - **The commands say to start a new conversation, which spends fewer tokens.** A command whose next step you can run says so next to it, only in the conversation and never in a comment of the issue. `/relevo:think` now always offers to save the agreement, not only after a long session, so that `/relevo:issue <path>` runs in a new one. A `/relevo:go` typed in a session without `--local` warns once, before it builds, and goes on. A build with nobody watching says neither. The guide and the commands page explain why. No review step, model or default changes.
 - **What QA stopped is recorded.** `go` and `fix` keep what the gate and the reviewers blocked on each attempt, and the comment that ends the run carries it in a hidden marker, with no change to its visible text: texts are bounded and redacted, and a repository with `trust: public` keeps none. `fix` says in its comment what kind of correction it made: a defect, a gap in the specification, a change of mind, an integration or the completion of unfinished work.
@@ -29,6 +33,15 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 - **An OpenSpec that is too old is refused at the start (#246).** The preflight of `go` and `/relevo:doctor` fail with OpenSpec older than 1.13.2, naming the installed version, the minimum and the command that upgrades it. Before, it passed both checks and the build stopped halfway.
 - **A large `init` plan is no longer cut.** Read through a pipe, a plan of more than 64 KB (for example with several workflow differences) arrived incomplete, with exit code 0.
 - **An Apple library that logs with no subsystem no longer rejects an iOS review.** An `Error` with no subsystem written by a system image (under `/System/Library/` or `/usr/lib/`, also inside the simulator runtime) is now system noise, and the report lists what was ignored for that reason (image, message, times; at most five). An `Error` finding with no subsystem now names the file of the image that wrote it, so a waiver recorded before for one has to be given again.
+
+### Known limits
+
+- A foreground command that a subagent starts just before the hard stop runs on, up to the limit of the shell tool (10 minutes). A cut validation gate and a refused agent launch were not tried in a real build; only the unit tests cover them.
+- The QA record has not been seen with a real rejection or a red gate, so no finding text has gone through a real comment or through `qa-report --list`.
+- The last lines of the reports of `review`, `fix`, `init` and `ship` were not checked by hand in a real run.
+- No Antigravity build has produced code on a GitHub Actions runner: the one cloud run stopped at the quota of the API key. How well QA catches defects with Gemini models was not measured.
+- The tool lists of the agents were not tried with an MCP server in a build, with an extra skill of a role or with a stack other than `flutter`.
+- OpenSpec 1.13.2, the new minimum, was not run end to end; the workflows pin 1.14.3.
 
 ## [0.19.0] - 2026-11-26
 
