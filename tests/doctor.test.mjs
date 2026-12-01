@@ -76,6 +76,17 @@ test('Scenario: OpenSpec missing - the install command and the Node.js requireme
   assert.ok(versionAtLeast('20.19.0', '20.19') && versionAtLeast('22.1.0', '20.19') && !versionAtLeast('20.18.9', '20.19'));
 });
 
+test('Scenario: Too old - OpenSpec below the minimum fails with both versions and the install command', () => {
+  const r = byId(runChecks(healthy({ openspec: '1.13.1' })), 'tools.openspec');
+  assert.equal(r.status, 'fail');
+  assert.match(r.message, /OpenSpec 1\.13\.1 is older than 1\.13\.2/);
+  assert.match(r.fix, /npm install --global @fission-ai\/openspec@latest/);
+});
+
+test('Scenario: Supported - the minimum and newer pass', () => {
+  for (const openspec of ['1.13.2', '1.14.3', '2.2.0']) assert.equal(byId(runChecks(healthy({ openspec })), 'tools.openspec').status, 'pass', openspec);
+});
+
 test('Scenario: Skill missing - think needs openspec-explore, grill-with-docs, grilling and domain-modeling', () => {
   const skills = { ...healthy().skills, 'domain-modeling': false };
   const r = byId(runChecks(healthy({ skills })), 'skills.domain-modeling');
