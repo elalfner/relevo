@@ -79,3 +79,7 @@ _Avoid_: done, finished
 **System noise**:
 An error in the app's log that Apple wrote: the audit counts it, but it is not a finding.
 _Avoid_: warning, ignored error
+
+**Change id**:
+The name of the OpenSpec change of an issue, which also names its specification folder. It is not the name of its branch.
+_Avoid_: branch name, change name (as a synonym of the branch name)

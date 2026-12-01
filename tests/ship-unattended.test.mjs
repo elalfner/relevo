@@ -198,6 +198,18 @@ test('findChange tells an active change from an archived one', () => {
   assert.deepEqual(findChange(root, '31'), { name: '31-summary', state: 'active' });
 });
 
+test('Scenario: A new folder - findChange takes i<n>-* and never the folder of another issue', () => {
+  const root = mkdtempSync(join(tmpdir(), 'relevo-change-'));
+  mkdirSync(join(root, 'openspec/changes/i420-total'), { recursive: true });
+  mkdirSync(join(root, 'openspec/changes/142-total'), { recursive: true });
+  mkdirSync(join(root, 'openspec/changes/archive/2026-10-23-i142-total'), { recursive: true });
+  assert.equal(findChange(root, '42').state, 'missing');
+  mkdirSync(join(root, 'openspec/changes/archive/2026-10-23-i42-total'), { recursive: true });
+  assert.deepEqual(findChange(root, '42'), { name: 'i42-total', state: 'archived' });
+  mkdirSync(join(root, 'openspec/changes/i42-total'), { recursive: true });
+  assert.deepEqual(findChange(root, '42'), { name: 'i42-total', state: 'active' });
+});
+
 // ---------- the whole run
 
 test('Scenario: Approved issue shipped by label - archive, merge, close, labels cleared, queue told', async () => {

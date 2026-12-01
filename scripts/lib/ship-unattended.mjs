@@ -70,12 +70,13 @@ const firstLines = (text, n = 6) => String(text ?? '').trim().split('\n').slice(
 /** The change folder of the issue on the branch, and whether it is still to be archived. */
 export function findChange(workDir, issue) {
   const changes = join(workDir, 'openspec', 'changes');
-  const prefix = `${issue}-`;
-  const active = existsSync(changes) ? readdirSync(changes).filter((n) => n.startsWith(prefix) && n !== 'archive') : [];
+  // `i<n>-*`, or `<n>-*` as written before the change id had its prefix.
+  const own = new RegExp(`^i?${issue}-`);
+  const active = existsSync(changes) ? readdirSync(changes).filter((n) => own.test(n)) : [];
   if (active.length === 1) return { name: active[0], state: 'active' };
   if (active.length > 1) return { name: null, state: 'ambiguous', found: active };
   const archiveDir = join(changes, 'archive');
-  const dated = new RegExp(`^\\d{4}-\\d{2}-\\d{2}-(${issue}-.+)$`);
+  const dated = new RegExp(`^\\d{4}-\\d{2}-\\d{2}-(i?${issue}-.+)$`);
   const archived = existsSync(archiveDir) ? readdirSync(archiveDir).map((n) => n.match(dated)?.[1]).filter(Boolean) : [];
   if (archived.length === 1) return { name: archived[0], state: 'archived' };
   return { name: null, state: archived.length > 1 ? 'ambiguous' : 'missing', found: archived };
@@ -156,7 +157,7 @@ export async function runUnattendedShip(ctx) {
     const head = () => git(['rev-parse', 'HEAD']).stdout.trim();
 
     const change = findChange(workDir, n);
-    if (change.state === 'missing') stopReasons(`no change folder openspec/changes/${n}-* on ${branch}`);
+    if (change.state === 'missing') stopReasons(`no change folder openspec/changes/i${n}-* (or ${n}-*) on ${branch}`);
     if (change.state === 'ambiguous') stopReasons(`more than one change folder for #${n}: ${change.found.join(', ')}`);
 
     // The head the approval was given on: the current one, or the one before the archive when a previous run archived.

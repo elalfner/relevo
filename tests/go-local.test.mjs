@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { NO_STATE, planLocalRun, resolveLocalAgent, runLocal } from '../scripts/lib/go-local.mjs';
 import { runFlags } from '../scripts/lib/run-flags.mjs';
+import { planGo } from '../scripts/lib/plan.mjs';
+import { planFiles } from '../scripts/lib/plan-files.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
 const { config } = loadConfig(readFileSync(`${root}templates/relevo.yml`, 'utf8'));
@@ -351,7 +353,36 @@ test('the change id is derived from the title of the issue and handed to the sna
   runner.capture = (cmd, args, options) => (cmd === 'gh' && args[0] === 'issue' ? 'Add the export button\n' : original(cmd, args, options));
   const state = { ...NO_STATE, snapshot: (a) => { seen.push(a.changeId); return null; } };
   await run(runner, { state });
-  assert.ok(seen.length > 0 && seen.every((id) => /^42-/.test(id)), String(seen));
+  assert.ok(seen.length > 0 && seen.every((id) => id === 'i42-add-the-export-button'), String(seen));
+});
+
+test('Scenario: The planners agree - the GitHub planner, the files planner and the local build give one change id', async () => {
+  const title = '2FA: ¡add it to the export button of every screen!';
+  const body = '## Summary\n\nA.\n\n## Scenarios\n\n- **WHEN** a\n- **THEN** b\n\n## Edge cases\n\n- c\n\n## Out of scope\n\n- d\n';
+  const team = loadConfig('limits:\n  run_max_cost: 5\nteam:\n  spec_writer: a\n  members: [a, b]\n').config;
+  const cloud = planGo({ config: team, permissions: { a: 'write' }, issues: [{
+    number: 42, title, body, state: 'open', labels: ['relevo:ready', 'relevo:go'], assignees: ['b'], milestone: { number: 1, due_on: null },
+    ready_at: '2026-10-14T10:00:00Z', ready_by: 'a', go_at: '2026-10-14T11:00:00Z', go_by: 'a',
+  }] }).decisions[0];
+  const files = planFiles({
+    config: loadConfig('limits:\n  run_max_cost: 5\ntracker: files\ngit_provider: local\nplatforms:\n  app:\n    stack: flutter\n').config,
+    tracker: {
+      issueList: () => [{ number: 42, title, body, state: 'OPEN', labels: [{ name: 'relevo:ready' }] }],
+      issueGet: () => ({ title, body }),
+      approvalCheck: () => ({ ok: true }),
+      dependencyCheck: () => ({ missing: [], external: [], waiting: [], problems: [] }),
+    },
+  }).decisions[0];
+  const seen = [];
+  const runner = fakeRunner();
+  const original = runner.capture;
+  runner.capture = (cmd, args, options) => (cmd === 'gh' && args[0] === 'issue' ? `${title}\n` : original(cmd, args, options));
+  await run(runner, { state: { ...NO_STATE, snapshot: (a) => { seen.push(a.changeId); return null; }, start: (_, s) => seen.push(s.changeId) } });
+  assert.equal(cloud.action, 'start', cloud.reason);
+  assert.equal(files.action, 'start', files.reason);
+  assert.equal(cloud.change_id, 'i42-2fa-add-it-to-the-export-button-of-every');
+  assert.equal(files.change_id, cloud.change_id);
+  assert.ok(seen.length > 0 && seen.every((id) => id === cloud.change_id), String(seen));
 });
 
 // ---------- what the run used

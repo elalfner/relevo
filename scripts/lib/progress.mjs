@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderMessage } from './messages.mjs';
 import { countTasks } from './tasks-file.mjs';
+import { existingChangeId } from './branch.mjs';
 
 /** Hidden markers: the first finds the comment, the second says that it is closed and must not be written again. */
 export const PROGRESS_MARKER = '<!-- relevo:progress -->';
@@ -38,7 +39,9 @@ export function deducePhase(facts) {
 
 /** What the working tree holds for the change, read with the injected `git(args) -> stdout`. `branch` is the branch of the issue. Never throws. */
 export function readTreeFacts({ cwd, changeId, base, branch = null, git }) {
-  const dir = changeId ? join(cwd, 'openspec', 'changes', changeId) : null;
+  const changes = join(cwd, 'openspec', 'changes');
+  // A resumed build may be on a branch whose folder has the form without the prefix.
+  const dir = changeId ? join(changes, existingChangeId(changeId, (name) => existsSync(join(changes, name)))) : null;
   const hasChange = Boolean(dir) && existsSync(dir);
   let tasks = null;
   try {

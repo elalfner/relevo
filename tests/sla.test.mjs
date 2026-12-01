@@ -46,6 +46,7 @@ test('commands carry a marker so the message is sent once', () => {
 
 test('the issue number comes from the feature branch', () => {
   assert.equal(issueFromBranch('feature/12-add-total'), 12);
+  assert.equal(issueFromBranch('feature/252-zonas'), 252);
   assert.equal(issueFromBranch('main'), null);
 });
 

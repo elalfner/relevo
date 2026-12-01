@@ -45,7 +45,7 @@ Stop with a clear message, changing nothing, if any of these fails:
 - `gh auth status` fails: ship needs the GitHub command line to read and merge the pull request.
 - The working tree has uncommitted changes.
 
-Find the repository (`$GITHUB_REPOSITORY`, or `gh repo view --json nameWithOwner -q .nameWithOwner`), the person running this (`gh api user --jq .login`), the issue's branch (`git branch -r --list "origin/feature/$ARGUMENTS-*"`) and its change folder (`openspec/changes/$ARGUMENTS-*`).
+Find the repository (`$GITHUB_REPOSITORY`, or `gh repo view --json nameWithOwner -q .nameWithOwner`), the person running this (`gh api user --jq .login`), the issue's branch (`git branch -r --list "origin/feature/$ARGUMENTS-*"`) and its change folder (`openspec/changes/i$ARGUMENTS-*`, or `openspec/changes/$ARGUMENTS-*` when that is the one that exists).
 
 ### 1. Check that it qualifies
 

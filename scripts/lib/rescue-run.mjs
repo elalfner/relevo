@@ -10,8 +10,12 @@ import { platformFolders } from './protected-paths.mjs';
 import { restrictedListFromText } from './restricted-paths.mjs';
 import { rescueWork } from './rescue-work.mjs';
 import { localRefs } from './base-ref.mjs';
+import { existingChangeId } from './branch.mjs';
 import { readFileSync } from './guarded-fs.mjs';
 import { loadBaseline } from './tree-baseline.mjs';
+
+/** The decision with the change folder that the working tree holds: a resumed build may be on one without the prefix. */
+export const withExistingChange = (decision) => ({ ...decision, change: existingChangeId(decision.change, (name) => existsSync(`openspec/changes/${name}`)) });
 
 /** Runs `rescueWork` in the current repository. `decision` comes from `readDecision`; `subject` is the commit subject or null. */
 export function runRescue({ decision, configPath = 'relevo.yml', subject = null, tasks = null }) {
@@ -38,5 +42,5 @@ export function runRescue({ decision, configPath = 'relevo.yml', subject = null,
     }
   }
   // The list is read from the text, so a relevo.yml that does not validate still restricts what it lists.
-  return rescueWork({ git, decision, rulesFile, platformPaths, restricted: restrictedListFromText(text), subject, tasks, baseline: loadBaseline(progressDir()), local });
+  return rescueWork({ git, decision: withExistingChange(decision), rulesFile, platformPaths, restricted: restrictedListFromText(text), subject, tasks, baseline: loadBaseline(progressDir()), local });
 }

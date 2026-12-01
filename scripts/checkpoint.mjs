@@ -21,7 +21,7 @@ import { checkpointSubject, cleanTaskIds } from './lib/wip-commit.mjs';
 import { uncheckedTasks } from './lib/tasks-file.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
 import { readDecision } from './lib/rescue-work.mjs';
-import { runRescue } from './lib/rescue-run.mjs';
+import { runRescue, withExistingChange } from './lib/rescue-run.mjs';
 import { recordCheckpointed } from './lib/group-progress.mjs';
 import { progressDir } from './lib/worktree-path.mjs';
 
@@ -49,7 +49,7 @@ try {
 if (result.state !== 'unsafe') recordCheckpointed(progressDir(), k, n);
 // The boxes are read after the commit, from the working tree: a task the developer did not mark is found at its group.
 try {
-  const file = join('openspec', 'changes', decision.change ?? '', 'tasks.md');
+  const file = join('openspec', 'changes', withExistingChange(decision).change ?? '', 'tasks.md');
   if (tasks.length > 0 && decision.change && existsSync(file)) {
     const open = uncheckedTasks(readFileSync(file, 'utf8'));
     result = { ...result, unmarked: tasks.filter((id) => open.includes(id)) };

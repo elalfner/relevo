@@ -244,3 +244,7 @@ test('a merge ends with the step of a closed issue, and a files project keeps it
   assert.match(section, /Nothing else of the report of a merge below applies/);
   assert.match(section, /--state in-review --reason local --issue \$ARGUMENTS/);
 });
+
+test('Scenario: A new folder and an old one - ship looks for the change folder in both forms', () => {
+  assert.match(body, /`openspec\/changes\/i\$ARGUMENTS-\*`, or `openspec\/changes\/\$ARGUMENTS-\*` when that is the one that exists/);
+});

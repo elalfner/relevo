@@ -441,3 +441,11 @@ test('Scenario: No remote - the checkpoint commit is made and kept, the state is
   // A second checkpoint with nothing new changes nothing and still does not fail.
   assert.equal(rescue(f).state === 'not_pushed' || rescue(f).state === 'nothing', true);
 });
+
+test('Scenario: Resuming a build started before this change - a cut run names the tasks of the old folder', () => {
+  const f = fixture();
+  put(f.work, 'openspec/changes/7-x/tasks.md', '- [x] 1.1 a\n');
+  const r = spawnSync(process.execPath, [CLI, '--decision', b64({ ...DECISION, change_id: 'i7-x' })], { cwd: f.work, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(git(f.origin, 'log', '-1', '--format=%B', 'feature/7-x'), /1\.1/);
+});

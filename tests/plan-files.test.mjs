@@ -37,7 +37,7 @@ test('Scenario: Build without an assignee - a ready issue with no assignee or mi
   assert.equal(d.action, 'start');
   assert.deepEqual(d.labels, { add: ['relevo:building', 'relevo:local'], remove: ['relevo:ready', 'relevo:queued', 'relevo:build-failed'] });
   assert.equal(d.branch, 'feature/1-counter');
-  assert.equal(d.change_id, '1-counter');
+  assert.equal(d.change_id, 'i1-counter');
   assert.equal(d.base, 'dev');
   assert.equal(d.platform, 'app');
   assert.equal(d.stack, 'flutter');

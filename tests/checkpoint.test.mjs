@@ -170,3 +170,12 @@ test('no list when no task numbers are given, or when what is given is not a tas
   put(g.work, 'src/a.js', 'one\n');
   assert.ok(!('unmarked' in checkpointTasks(g, '1.1').out));
 });
+
+test('Scenario: Resuming a build started before this change - the checkpoint reads the task list of the old folder', () => {
+  const f = fixture();
+  put(f.work, 'openspec/changes/7-x/tasks.md', '- [x] 1.1 a\n- [ ] 1.2 b\n');
+  const r = spawnSync(process.execPath, [CLI, '--decision', b64({ ...DECISION, change_id: 'i7-x' }), '--k', '1', '--of', '2', '--tasks', '1.1,1.2'], { cwd: f.work, encoding: 'utf8' });
+  const out = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.equal(out.state, 'kept', r.stderr);
+  assert.deepEqual(out.unmarked, ['1.2']);
+});

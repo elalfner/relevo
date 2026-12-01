@@ -64,7 +64,7 @@ test('an empty or missing body reports everything missing', () => {
 
 test('branch and change names come from the issue number and title', () => {
   assert.equal(slugify('Pantalla de Resumen: ¡nueva!'), 'pantalla-de-resumen-nueva');
-  assert.equal(changeId(31, 'Summary screen'), '31-summary-screen');
+  assert.equal(changeId(31, 'Summary screen'), 'i31-summary-screen');
   assert.equal(branchName(31, 'Summary screen'), 'feature/31-summary-screen');
   assert.equal(slugify('???'), 'task');
   const long = slugify('a very long title that keeps going well past the forty character limit');
@@ -238,4 +238,15 @@ test('Scenario: A pattern that cannot be used - another repository, several numb
   const fenced = parseIssueBody('```\nPattern: #9\n```\n');
   assert.equal(fenced.pattern, null);
   assert.deepEqual(fenced.patternProblems, []);
+});
+
+test('Scenario: A new change - the change id passes the naming rule of OpenSpec and starts with a letter', () => {
+  // OpenSpec takes lowercase letters, digits and single hyphens; up to 1.6.0 it also refuses a leading digit.
+  const rule = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+  for (const title of ['2FA for admins', '¡¿ … ?!', 'a very long title that keeps going well past the forty character limit']) {
+    assert.match(changeId(7, title), rule, title);
+  }
+  assert.equal(changeId(7, '2FA for admins'), 'i7-2fa-for-admins');
+  assert.equal(changeId(7, '???'), 'i7-task');
+  assert.equal(branchName(7, '???'), 'feature/7-task');
 });

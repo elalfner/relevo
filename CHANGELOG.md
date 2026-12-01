@@ -26,6 +26,7 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
+- **A build no longer fails on an OpenSpec that wants a letter first.** OpenSpec 1.6.0 and older refuse a change name that starts with a digit (`Change name must start with a letter`), and Relevo named every change `<issue>-<slug>`. The change of an issue is now `i<issue>-<slug>`; the branch stays `feature/<issue>-<slug>`. `ship`, `review`, `fix`, a resumed build and the checks of an existing branch still accept a folder named the old way.
 - **A large `init` plan is no longer cut.** Read through a pipe, a plan of more than 64 KB (for example with several workflow differences) arrived incomplete, with exit code 0.
 - **An Apple library that logs with no subsystem no longer rejects an iOS review.** An `Error` with no subsystem written by a system image (under `/System/Library/` or `/usr/lib/`, also inside the simulator runtime) is now system noise, and the report lists what was ignored for that reason (image, message, times; at most five). An `Error` finding with no subsystem now names the file of the image that wrote it, so a waiver recorded before for one has to be given again.
 

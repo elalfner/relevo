@@ -370,3 +370,12 @@ test('a label read that fails is taken as still building', async () => {
   assert.equal(res, 'stop');
   assert.match(h.logs[0], /progress round failed: HTTP 500/);
 });
+
+test('Scenario: Resuming a build started before this change - the progress reads the folder without the prefix', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'progress-old-'));
+  mkdirSync(join(cwd, 'openspec', 'changes', '7-x'), { recursive: true });
+  writeFileSync(join(cwd, 'openspec', 'changes', '7-x', 'tasks.md'), '- [x] 1.1 a\n- [ ] 1.2 b\n');
+  const facts = readTreeFacts({ cwd, changeId: 'i7-x', base: 'dev', git: () => '' });
+  assert.equal(facts.hasChange, true);
+  assert.deepEqual(facts.tasks, { done: 1, total: 2 });
+});

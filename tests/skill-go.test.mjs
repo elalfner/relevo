@@ -847,3 +847,8 @@ test('Scenario: Resume - the skill plans --resume like a retry, keeps the branch
   assert.match(body, /`stalled`.*`limit_turns`.*`limit_minutes`.*`limit_cost`/);
   assert.ok(existsSync(root('scripts/resume-progress.mjs')));
 });
+
+test('Scenario: Resuming a build started before this change - go works in the old folder and the branch is not named after the change id', () => {
+  assert.match(body, /`<change_id>` without its leading `i`\), use that name as `<change_id>` for the rest of the run, and create no second folder/);
+  assert.doesNotMatch(body, /feature\/<change_id>/);
+});

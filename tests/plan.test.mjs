@@ -34,7 +34,7 @@ test('Scenario: Authorised label - the issue passes the gates and starts', () =>
   const d = one([i]);
   assert.equal(d.action, 'start');
   assert.equal(d.branch, 'feature/31-summary-screen');
-  assert.equal(d.change_id, '31-summary-screen');
+  assert.equal(d.change_id, 'i31-summary-screen');
   assert.equal(d.base, 'dev');
   assert.equal(d.assignee, 'persona-b');
   assert.equal(d.qa_retries, 1);

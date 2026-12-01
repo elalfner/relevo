@@ -85,6 +85,15 @@ test('Scenario: Branch already exists - the content of the branch decides the re
   assert.equal(recoveryForBranch('empty'), 'delete-branch');
 });
 
+test('Scenario: Only the specification, in either form - the old and the new folder are the change of the branch', () => {
+  for (const id of ['31-summary', 'i31-summary']) {
+    assert.equal(classifyBranchChanges(['openspec/changes/31-summary/tasks.md'], id), 'spec-only', id);
+    assert.equal(classifyBranchChanges(['openspec/changes/i31-summary/tasks.md'], id), 'spec-only', id);
+    assert.equal(classifyBranchChanges(['openspec/changes/i32-summary/tasks.md'], id), 'implementation', id);
+    assert.equal(classifyBranchChanges(['openspec/changes/ii31-summary/tasks.md'], id), 'implementation', id);
+  }
+});
+
 // ---- merge probe (build-preflight-gates, group 7)
 import { probeMerge } from '../scripts/lib/merge-probe.mjs';
 

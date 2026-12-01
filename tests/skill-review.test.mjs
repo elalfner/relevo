@@ -168,7 +168,7 @@ test('Scenario: Pull request already open / Push rejected - the lookup comes bef
 });
 
 test('the change folder comes from openspec list, which is on the closed list of review', () => {
-  assert.match(body, /`openspec list --json` names that starts with `\$ARGUMENTS-`/);
+  assert.match(body, /`openspec list --json` names that starts with `i\$ARGUMENTS-`, or with `\$ARGUMENTS-` when that is the one that exists/);
 });
 
 // ---------- review-autopilot

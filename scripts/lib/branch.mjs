@@ -19,8 +19,21 @@ export function slugify(title, max = MAX_SLUG) {
   return slug || 'task';
 }
 
-export const changeId = (number, title) => `${number}-${slugify(title)}`;
-export const branchName = (number, title) => `feature/${changeId(number, title)}`;
+/** The name of the OpenSpec change of an issue. It starts with a letter because OpenSpec up to 1.6.0 refuses a digit. */
+export const changeId = (number, title) => `i${number}-${slugify(title)}`;
+export const branchName = (number, title) => `feature/${number}-${slugify(title)}`;
+
+/**
+ * The names the change folder of `id` may have: `i<n>-<slug>`, and `<n>-<slug>` as written before the prefix. `id` may be
+ * given in either form (a branch without `feature/` is the old one). A name of any other shape is only itself.
+ */
+export function changeForms(id) {
+  const bare = String(id).replace(/^i(?=\d+-)/, '');
+  return /^\d+-/.test(bare) ? [`i${bare}`, bare] : [String(id)];
+}
+
+/** The form of `id` that `exists` accepts, `id` itself first; `id` when none does or there is no id. */
+export const existingChangeId = (id, exists) => (id ? [id, ...changeForms(id)].find((name) => exists(name)) ?? id : id);
 
 /** The issue number a feature branch was made for (`feature/12-add-total` -> 12), or null. */
 export function issueFromBranch(branch) {
@@ -30,13 +43,14 @@ export function issueFromBranch(branch) {
 
 /**
  * What an existing feature branch holds, from the paths it changes against the base branch:
- * `empty` (nothing), `spec-only` (only the change specification, under openspec/changes/<change_id>/) or `implementation`.
+ * `empty` (nothing), `spec-only` (only the change specification, under openspec/changes/<change_id>/,
+ * in either form of `changeForms`) or `implementation`.
  */
 export function classifyBranchChanges(paths, id) {
   const changed = (paths ?? []).map((p) => String(p).trim()).filter(Boolean);
   if (changed.length === 0) return 'empty';
-  const prefix = `openspec/changes/${id}/`;
-  return changed.every((p) => p.startsWith(prefix)) ? 'spec-only' : 'implementation';
+  const prefixes = changeForms(id).map((name) => `openspec/changes/${name}/`);
+  return changed.every((p) => prefixes.some((prefix) => p.startsWith(prefix))) ? 'spec-only' : 'implementation';
 }
 
 /** What to tell the person about a failed run on a branch that already exists: fix it, or start again. */
