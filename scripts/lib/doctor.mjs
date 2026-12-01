@@ -23,6 +23,7 @@ import { restrictedFacts } from './restricted-settings.mjs';
 import { SKILL_DIRS, SIZE_BUDGET_BYTES, folderHash, lockDifferences, resolveRoleSkills, skillBudget, skillDirsFor } from './role-skills.mjs';
 import { adapterFor, targetOf } from './review-adapters.mjs';
 import { onPath } from './on-path.mjs';
+import { OPENSPEC_MINIMUM, OPENSPEC_UPGRADE, openspecTooOld } from './openspec-version.mjs';
 import { SUPPORTED_SCHEMA, schemaFromConfigText } from './schema-guard.mjs';
 import { testDatabase } from './api-preflight.mjs';
 import { LENSES, ROLES, lensText, profileLocations, profileLookups, repositoryProfilePath, resolveProfile } from './stack-profile.mjs';
@@ -1156,7 +1157,9 @@ export function runChecks(f) {
 
   // tools
   r.push(versionAtLeast(f.node, '20.19') ? pass('tools.node', `Node.js ${f.node}`) : fail('tools.node', `Node.js ${f.node} is older than 20.19`, 'install Node.js 20.19 or newer'));
-  r.push(f.openspec ? pass('tools.openspec', `OpenSpec ${f.openspec}`) : fail('tools.openspec', 'the OpenSpec command-line tool is not installed', `install it: ${OPENSPEC_INSTALL}`));
+  const oldOpenspec = openspecTooOld(f.openspec);
+  if (oldOpenspec !== null) r.push(fail('tools.openspec', `OpenSpec ${oldOpenspec} is older than ${OPENSPEC_MINIMUM}, the oldest version that Relevo works with`, `upgrade it: ${OPENSPEC_UPGRADE} (needs Node.js 20.19 or newer)`));
+  else r.push(f.openspec ? pass('tools.openspec', `OpenSpec ${f.openspec}`) : fail('tools.openspec', 'the OpenSpec command-line tool is not installed', `install it: ${OPENSPEC_INSTALL}`));
   r.push(f.git ? pass('tools.git', 'git is installed') : fail('tools.git', 'git is not installed', 'install git'));
   r.push(f.gh ? pass('tools.gh', 'the GitHub CLI is installed') : fail('tools.gh', 'the GitHub CLI (gh) is not installed', 'install it from https://cli.github.com'));
   if (f.gh && f.ghAccess) r.push(f.ghAuth ? pass('tools.gh-auth', `GitHub can be reached from this web session (${f.ghAccess.repo} read over the REST API)`) : fail('tools.gh-auth', `this web session cannot reach GitHub: ${f.ghAccess.message}`, 'check that the session has access to the repository; the sign-in status of the GitHub CLI is not used in a web session'));
