@@ -37,7 +37,8 @@ export function readLens(lens, root = process.cwd()) {
   const text = readFileSync(join(root, 'agents', `qa-${lens}.md`), 'utf8');
   const m = text.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
   const fm = Object.fromEntries((m ? m[1] : '').split('\n').map((l) => l.split(/:\s*/, 2)).filter((p) => p[0]));
-  return { body: m ? m[2] : text, model: fm.model, effort: fm.effort };
+  const disallowedTools = (fm.disallowedTools ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  return { body: m ? m[2] : text, model: fm.model, effort: fm.effort, disallowedTools };
 }
 
 export function lensPrompt(body, opts, root = process.cwd()) {
@@ -161,7 +162,7 @@ export async function evaluate(cases, opts, runner, root = process.cwd(), now = 
     const row = { id: c.id, lens };
     for (const variant of ['bad', 'good']) {
       const started = now();
-      const r = await runner({ lens, model: opts.model ?? lensInfo[lens].model, effort: lensInfo[lens].effort, caseId: c.id, variant, prompt: casePrompt(lensInfo[lens].text, c[variant]), lensText: lensInfo[lens].text, stack: c.meta.stack, files: c[variant] });
+      const r = await runner({ lens, model: opts.model ?? lensInfo[lens].model, effort: lensInfo[lens].effort, disallowedTools: lensInfo[lens].disallowedTools, caseId: c.id, variant, prompt: casePrompt(lensInfo[lens].text, c[variant]), lensText: lensInfo[lens].text, stack: c.meta.stack, files: c[variant] });
       const seconds = Math.max(0, (now() - started) / 1000);
       const judged = judge(r.report, c.meta.expected);
       row[variant] = { ...judged, confirmed: confirmedOf(r.report, judged), cost: r.cost ?? 0, seconds, report: r.report };
@@ -195,9 +196,11 @@ export function stubRunner({ miss = [], falsePositive = [], cases }) {
 }
 
 export function claudeRunner(spawn, { maxTurns = 12, maxBudgetUsd = 1, make = materialize, rulesFor = interfaceRules } = {}) {
-  return async ({ lens, stack, lensText, files, model }) => {
+  return async ({ lens, stack, lensText, files, model, disallowedTools = [] }) => {
     const args = ['-p', '--output-format', 'json', '--max-turns', String(maxTurns), '--max-budget-usd', String(maxBudgetUsd), '--allowedTools', 'Read,Grep,Glob,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(git show:*)'];
     if (model) args.push('--model', model);
+    // --allowedTools only grants permissions: this is what takes the tools of the agent file away, as a real launch does.
+    if (disallowedTools.length) args.push('--disallowedTools', disallowedTools.join(','));
     const cwd = make(files);
     const prompt = `${lensText}\n\n${orchestratorNote(files, lens === 'interface' ? rulesFor(stack, files) : '')}`;
     const r = spawn('claude', args, { input: prompt, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, cwd });

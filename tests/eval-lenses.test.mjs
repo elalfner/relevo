@@ -138,7 +138,19 @@ test('the real runner works in the folder of the case and gives the lens its inp
   assert.match(seen[0].o.cwd, /relevo-lens-case-/);
   assert.match(seen[0].o.input, /^LENS[\s\S]*Inputs from the orchestrator/);
   assert.ok(seen[0].args.includes('0.2') && seen[0].args.includes('sonnet'));
-  assert.ok(!seen[0].args.join(' ').includes('Write') && !seen[0].args.join(' ').includes('Edit'), 'no tool that changes files');
+  const allowed = seen[0].args[seen[0].args.indexOf('--allowedTools') + 1];
+  assert.ok(!allowed.includes('Write') && !allowed.includes('Edit'), 'no tool that changes files is allowed');
+});
+
+test('Scenario: a lens with a disallow list is not offered those tools in the evaluation', async () => {
+  const cases = selectCases(loadCases(), parseArgs(['--lens', 'code']));
+  const seen = [];
+  const spawn = (cmd, args) => { seen.push(args); return { status: 0, stdout: JSON.stringify({ result: 'QA PASSED' }) }; };
+  await evaluate(cases, parseArgs([]), claudeRunner(spawn));
+  const { disallowedTools } = readLens('code');
+  assert.ok(disallowedTools.includes('Write') && disallowedTools.includes('Edit'));
+  assert.ok(seen.length > 0);
+  for (const args of seen) assert.equal(args[args.indexOf('--disallowedTools') + 1], disallowedTools.join(','));
 });
 
 import { orchestratorNote } from '../scripts/lib/lens-eval.mjs';

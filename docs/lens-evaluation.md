@@ -10,6 +10,8 @@ Each case in `tests/fixtures/lens-defects/<lens>/<stack>/<case>/` has a **bad** 
 
 Each variant is laid out in a throwaway git repository with the base branch `main` empty, and each lens runs there with the model of its agent file. The receipt of the validation gate is **simulated**: it is written green with a valid hash, and it says that the analysis and the tests were not run. The interface lens receives the rules that `interface-rules.mjs` selects for the stack. The cost is the notional figure of a subscription run, not an invoice.
 
+Each lens runs without the tools that its agent file disallows (`disallowedTools`). The runs of this page dated before 2026-11-30 did not do that. The lens is the main session of its own `claude -p` call, not a subagent, so it is offered what a main session has minus that list.
+
 ## Result
 
 Latest valid run of each lens:
