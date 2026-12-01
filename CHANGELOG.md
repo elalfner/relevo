@@ -19,6 +19,8 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- **Each agent starts with less context.** `dev` and the five lenses no longer receive the tools that none of them uses, `Skill` among them: about 8,000 tokens less per agent at the start, measured in one cloud build of a small issue against one without the change. The tools of the MCP servers of a project stay. **An agent is no longer offered a skill installed in the project or on the machine**; the extra skills of a role still reach it as paths. The lens evaluation now runs each lens without the tools its agent disallows.
+
 - **A lost runner and a ship with no outcome say how to go on.** The two lines that the workflows write without the message catalog now carry the next step, in English and Spanish. A project gets them when `/relevo:init` updates its workflows.
 - **A cloud run with no usage figures says so.** The usage comment was left out without a word when the execution log was missing or had no result; it now says that the usage is unknown, why, and links the run. A project gets this, and the job cap of the hard stop, when `/relevo:init` updates its go workflow.
 

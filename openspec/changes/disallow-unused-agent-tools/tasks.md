@@ -14,14 +14,16 @@
 ## 3. The proofs
 
 - [x] 3.1 Ask the person, then run the lens evaluation on every case with the lists. Verify that every defect is found and no good variant flagged, or follow design decision 2 until each failure is explained, and keep the report.
-- [ ] 3.2 Ask the person before pushing the branch or creating anything in the sandbox, then run the two builds of design decision 5. Verify that the one with the lists ends `built` and that every agent that ran starts with fewer tokens than in the reference one; note the run links and figures.
-- [ ] 3.3 If 3.1 or 3.2 shows a loss or no saving, apply the edge cases of the `documentation` delta to `agents/` and the tests. Verify by repeating the failed proof, or that no list remains.
+- [x] 3.2 Ask the person before pushing the branch or creating anything in the sandbox, then run the two builds of design decision 5. Verify that the one with the lists ends `built` and that every agent that ran starts with fewer tokens than in the reference one; note the run links and figures.
+- [x] 3.3 If 3.1 or 3.2 shows a loss or no saving, apply the edge cases of the `documentation` delta to `agents/` and the tests. Verify by repeating the failed proof, or that no list remains.
+
+Builds of 2026-12-01 in the sandbox: runs 46560650027 (without the lists, issue 216) and 46562520010 (with them, issue 217), both `built`. 3.3 had nothing to apply.
 
 ## 4. The record
 
-- [ ] 4.1 Add a dated section to `docs/pilot-findings.md` with the figures of both builds, the saving, the evaluation, the tools applied and left out, and what was not tried. Verify against the scenarios of the `documentation` delta, extend `tests/starting-context.test.mjs`, and check that it names nothing identifying.
-- [ ] 4.2 Add the entry to `CHANGELOG.md`, including that an agent is no longer offered installed skills. Verify with `node --test tests/changelog.test.mjs`.
-- [ ] 4.3 Run `openspec validate disallow-unused-agent-tools --strict` and `npm test`. Verify that both pass.
+- [x] 4.1 Add a dated section to `docs/pilot-findings.md` with the figures of both builds, the saving, the evaluation, the tools applied and left out, and what was not tried. Verify against the scenarios of the `documentation` delta, extend `tests/starting-context.test.mjs`, and check that it names nothing identifying.
+- [x] 4.2 Add the entry to `CHANGELOG.md`, including that an agent is no longer offered installed skills. Verify with `node --test tests/changelog.test.mjs`.
+- [x] 4.3 Run `openspec validate disallow-unused-agent-tools --strict` and `npm test`. Verify that both pass.
 
 ## Workflow follow-up
 
