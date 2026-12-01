@@ -38,3 +38,16 @@ test('Scenario: what is unexplained has its size, and the record names nothing i
   assert.match(record(), /\*\*Unexplained\*\* is what was left after every removal/);
   assert.doesNotMatch(record(), /\/Users\/|\/home\/|github\.com|[\w.-]+\/[\w.-]+#\d|@[a-z]/i);
 });
+
+test('Scenario: the tests end - the trial of the tool lists gives both builds, the evaluation and the tools applied', () => {
+  const trial = read('docs/pilot-findings.md').split(/^# The tool lists of the agents.*$/m)[1].split(/^# /m)[0];
+  const table = trial.split('\n').filter((l) => /^\| (Agent|Without|With the|Saved)/.test(l)).map(cells);
+  const [head, without, withLists, saved] = table;
+  assert.deepEqual(head.slice(1).sort(), [...agents].sort());
+  head.slice(1).forEach((agent, i) => assert.equal(number(without[i + 1]) - number(withLists[i + 1]), number(saved[i + 1]), agent));
+  const applied = read('agents/dev.md').match(/^disallowedTools: (.*)$/m)[1].split(', ');
+  for (const tool of applied) assert.ok(trial.includes(`\`${tool}\``), tool);
+  assert.match(trial, /^## The lens evaluation$/m);
+  assert.match(trial, /ended `built`/);
+  assert.doesNotMatch(trial, /\/Users\/|\/home\/|github\.com|[\w.-]+\/[\w.-]+#\d|@[a-z]/i);
+});

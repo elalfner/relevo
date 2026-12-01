@@ -10,6 +10,8 @@ Cada caso de `tests/fixtures/lens-defects/<lente>/<stack>/<caso>/` tiene una var
 
 Cada variante se coloca en un repositorio git temporal con la rama base `main` vacía, y cada lente corre allí con el modelo de su archivo de agente. El recibo de la puerta de validación es **simulado**: se escribe en verde con un hash válido y dice que no se ejecutaron el análisis ni los tests. La lente de interfaz recibe las reglas que `interface-rules.mjs` selecciona para el stack. El costo es la cifra nocional de una ejecución con suscripción, no una factura.
 
+Cada lente corre sin las herramientas que su archivo de agente prohíbe (`disallowedTools`). Las ejecuciones de esta página con fecha anterior al 2026-11-30 no hacían eso. La lente es la sesión principal de su propia llamada a `claude -p`, no un subagente, así que recibe lo que tiene una sesión principal menos esa lista.
+
 ## Resultado
 
 Última ejecución válida de cada lente:

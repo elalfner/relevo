@@ -916,3 +916,48 @@ The instructions of the agent and the project files are not candidates here: the
 ## Not tried
 
 The parts and the savings in the cloud; a build or a review with any list applied; Antigravity; the main agent; how the context grows during a run; a second cloud build; a project with a large rules file or with memory.
+
+# The tool lists of the agents (tried and applied 2026-12-01)
+
+Issue #239, after "The starting context of each agent": the six agents now disallow the tools that none of them uses. **All the tools of the list were left in and applied**, none had to be taken out: `Skill`, `Agent`, `ListAgents`, `ReportFindings`, `NotebookEdit`, `SendMessage`, `Monitor`, `TaskStop`, `WebSearch`, `WebFetch`, `PushNotification`, `RemoteTrigger`, `DesignSync`, `CronCreate`, `CronDelete`, `CronList`, `EnterWorktree` and `ExitWorktree`. The lenses keep disallowing `Write` and `Edit`; `dev` keeps both.
+
+## What an agent starts with in the cloud
+
+Two builds in the sandbox on the same day, of two issues with the same text (a very small change in a Flutter app): one with the plugin of `dev` and one with the same plugin plus the lists. Claude Code 2.1.333 on a GitHub-hosted runner, from two throwaway branches that differ only in the plugin commit, with a step that printed only the input figures of the first message of each agent. Both ended `built` with all six agents launched.
+
+| Agent | `dev` | `qa-spec` | `qa-security` | `qa-code` | `qa-interface` | `qa-bugs` |
+|---|---|---|---|---|---|---|
+| Without the lists | 19,561 | 16,416 | 15,737 | 16,083 | 15,841 | 16,559 |
+| With the lists | 11,610 | 8,343 | 7,654 | 7,993 | 7,712 | 8,451 |
+| Saved | 7,951 | 8,073 | 8,083 | 8,090 | 8,129 | 8,108 |
+
+Each agent starts with 41 % (`dev`) to 51 % less. The saving is larger than the 7,300 of the controlled run; why was not looked into. The main agent is not changed by the lists: 51,808 and 52,427.
+
+## What is offered
+
+A local run of `dev` and `qa-code` with an invented MCP server: neither was offered a tool of its list, and both were offered the tool of the server. `dev` was offered `Bash`, `Edit`, `Read`, `ToolSearch` and `Write`; `qa-code`, `Bash`, `Read` and `ToolSearch`. `Glob` and `Grep` were not offered in that run.
+
+The render for Antigravity finishes and gives each agent the same tools as before (checked by the tests, not by a real build).
+
+## The lens evaluation
+
+Every case, once, with each lens running without the tools its agent disallows (`docs/lens-evaluation.md`).
+
+| Lens | Defects found | Good variants flagged |
+|---|---|---|
+| `spec` | 4/4 | 0/4 |
+| `security` | 3/3 | 0/3 |
+| `code` | 1/1 | 0/1 |
+| `interface` | 3/3 | 0/3 |
+| `bugs` | 4/4 | 1/4 |
+
+- **The flagged good variant is not counted as a loss.** The case of the sensitive action without an audit row was run again with the list the lens had before, and its good variant was flagged too. The lens points at another function of the fixture, in both variants, that records a change even when no row was changed.
+- **The times of this pass say nothing.** Several shell commands of the `spec` lens waited about two minutes for an approval that nobody gave and were refused: the permission settings of the machine that ran it.
+
+## What an agent loses
+
+An agent is no longer offered a skill installed in the project or on the machine. The extra skills of a role still reach the agents as paths that they read. An agent also cannot start another agent, watch or stop a background command, edit a notebook or search the web.
+
+## Not tried
+
+A build with an MCP server connected, an extra skill of a role or a stack other than `flutter`; more than one build of each kind or more than one pass of the evaluation; a real build on Antigravity; the lenses as real subagents in the evaluation, where each one is the main session of its own call.

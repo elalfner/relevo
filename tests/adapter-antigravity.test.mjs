@@ -111,6 +111,12 @@ test('Scenario: QA is read-only - it can run commands and has no write or edit t
   for (const l of LENS_AGENTS) assert.match(file(`agents/relevo-${l}.md`).content, /tools: \[[a-z_, ]+\]\n/, 'the list is a YAML list: a string makes the agent fail to load');
 });
 
+test('Scenario: The agents with their disallow lists - each one keeps the Antigravity tools it had', () => {
+  const lens = ['view_file', 'list_dir', 'run_command', 'grep_search', 'find_by_name'];
+  assert.deepEqual(head('agents/relevo-dev.md').tools, ['view_file', 'list_dir', 'write_to_file', 'replace_file_content', 'multi_replace_file_content', 'run_command', 'grep_search', 'find_by_name']);
+  for (const l of LENS_AGENTS) assert.deepEqual(head(`agents/relevo-${l}.md`).tools, lens, l);
+});
+
 test('Scenario: Unknown tool - the render stops and names it', () => {
   assert.throws(() => antigravityToolsOf({ tools: 'Read, TodoWrite' }), (e) => e instanceof UnmappedToolError && /TodoWrite/.test(e.message));
   assert.throws(() => antigravityToolsOf({ disallowedTools: 'Write, Teleport' }), UnmappedToolError);

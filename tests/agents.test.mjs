@@ -26,6 +26,15 @@ function load(name) {
   return { meta: parse(m[1]), body: m[2] };
 }
 
+// Tools that no agent of Relevo uses (#239).
+const UNUSED = ['Skill', 'Agent', 'ListAgents', 'ReportFindings', 'NotebookEdit', 'SendMessage', 'Monitor', 'TaskStop', 'WebSearch', 'WebFetch', 'PushNotification', 'RemoteTrigger', 'DesignSync', 'CronCreate', 'CronDelete', 'CronList', 'EnterWorktree', 'ExitWorktree'];
+
+test('Scenario: an agent starts - dev is not offered the unused tools and still writes and edits', () => {
+  const { meta } = load('dev');
+  assert.deepEqual(String(meta.disallowedTools).split(',').map((s) => s.trim()).sort(), [...UNUSED].sort());
+  assert.ok(!('tools' in meta), 'a closed list would take away the MCP tools of a project');
+});
+
 for (const name of ['dev']) {
   test(`${name}: frontmatter uses only documented fields and sane values`, () => {
     const { meta } = load(name);
@@ -291,7 +300,8 @@ for (const lens of LENSES) {
     assert.equal(meta.name, `qa-${lens}`);
     assert.ok(String(meta.description).length >= 80);
     assert.ok(EFFORT.includes(meta.effort));
-    assert.deepEqual(String(meta.disallowedTools).split(',').map((s) => s.trim()).sort(), ['Edit', 'NotebookEdit', 'Write']);
+    assert.deepEqual(String(meta.disallowedTools).split(',').map((s) => s.trim()).sort(), [...UNUSED, 'Edit', 'Write'].sort());
+    assert.ok(!('tools' in meta), 'a closed list would take away the MCP tools of a project');
     assert.deepEqual([meta.model, meta.effort], { spec: ['opus', 'high'], security: ['opus', 'high'], code: ['sonnet', 'high'], interface: ['sonnet', 'medium'], bugs: ['sonnet', 'high'] }[lens]);
     assert.match(body, /Read-only: no file edits/);
     assert.match(body, new RegExp(`You are the ${lens} lens of QA`));
