@@ -57,8 +57,8 @@ To build again from the beginning an issue whose failed build left no branch.
 _Avoid_: resume, continue, fix
 
 **Fix**:
-To correct the work that QA rejected, starting from its finding.
-_Avoid_: resume, finish the build, retry
+To correct the work on the branch of an issue that was built or that stopped, whatever the reason.
+_Avoid_: resume, retry, rebuild
 
 **Hand-off**:
 The point where Relevo stops and a specific person must act. It names who acts and what to do, and the command when there is one.
