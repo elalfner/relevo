@@ -79,3 +79,7 @@ _Avoid_: done, finished
 **System noise**:
 An error in the app's log that Apple wrote: the audit counts it, but it is not a finding.
 _Avoid_: warning, ignored error
+
+**First-pass build**:
+An issue that reaches `ship` after one build, with no QA retry, no failed build and no fix. A fix for a change the person decided on seeing the result, or for integrating the base branch, does not count against it.
+_Avoid_: clean build, green build
