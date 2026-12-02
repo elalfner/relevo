@@ -3,3 +3,4 @@
 .agents/skills/openspec-*/
 .agents/skills/.openspec-target
 .agents/workflows/
+.worktrees/
