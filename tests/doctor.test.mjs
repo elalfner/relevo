@@ -2475,6 +2475,13 @@ test('Scenario: A versioned restricted file - doctor reports a failure that name
   assert.equal(exitCode(results), 1);
 });
 
+test('Scenario: A versioned service account - doctor reports a failure under restricted.versioned', () => {
+  const { results } = restrictedResults({ tracked: ['README.md', 'config/my-app-firebase-adminsdk-abc12-0123456789.json'] });
+  const f = byId(results, 'restricted.versioned');
+  assert.equal(f.status, 'fail');
+  assert.match(f.message, /git versions config\/my-app-firebase-adminsdk-abc12-0123456789\.json/);
+});
+
 test('Scenario: Doctor stays read-only - no restricted file is opened, only the settings files, and nothing is written', () => {
   const { opened } = restrictedResults({ present: ['.env', 'secrets/a.txt'], tracked: ['config/private.pem'], files: { '.env': 'A=canary', 'secrets/a.txt': 'canary' } });
   const allowed = new Set(['relevo.yml', '.claude/settings.json', '.claude/settings.local.json', '~/.claude/settings.json', '~/.gemini/antigravity-cli/settings.json']);

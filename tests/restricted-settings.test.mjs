@@ -25,6 +25,7 @@ test('the command writes the denials into .claude/settings.json, keeps what the 
   assert.equal(after.model, 'x');
   assert.equal(after.permissions.deny[0], 'Bash(curl:*)');
   assert.ok(after.permissions.deny.includes('Read(**/.env)'));
+  assert.ok(after.permissions.deny.includes('Read(**/*-adminsdk-*.json)'), 'Scenario: Denials for the service account');
   assert.match(first.stdout, /left for you to commit/);
   assert.match(run(dir).stdout, /nothing changed/);
 });

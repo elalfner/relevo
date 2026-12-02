@@ -554,6 +554,7 @@ jobs:
                   "Read(**/google-services.json)",
                   "Read(**/GoogleService-Info.plist)",
                   "Read(**/key.properties)",
+                  "Read(**/*-adminsdk-*.json)",
                   "Read(/${{ github.workspace }}/secrets/**)"
                 ]
               },
@@ -594,6 +595,7 @@ jobs:
                     "**/google-services.json",
                     "**/GoogleService-Info.plist",
                     "**/key.properties",
+                    "**/*-adminsdk-*.json",
                     "/${{ github.workspace }}/secrets"
                   ]
                 }

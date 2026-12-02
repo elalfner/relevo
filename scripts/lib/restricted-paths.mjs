@@ -24,6 +24,8 @@ export const BASE_PATTERNS = [
   '.npmrc', '.netrc', '.pypirc', '.git-credentials', '.pgpass', '.htpasswd',
   // service configuration of mobile apps
   'google-services.json', 'GoogleService-Info.plist', 'key.properties',
+  // a Firebase service account holds a private key; the check is by name, so a renamed one is not detected
+  '*-adminsdk-*.json',
   // a folder for secrets
   'secrets/',
 ];
