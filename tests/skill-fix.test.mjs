@@ -214,3 +214,10 @@ test('Scenario: A defect, and the person disagrees - the skill names the five ki
   assert.match(decide, /use theirs/);
   assert.match(body.slice(body.indexOf('### 7. The issue')), /`kind` \(the kind of step 1/);
 });
+
+test('Scenario: QA passes in fix - the last commit that passed QA is recorded, only when the lenses read the whole diff', () => {
+  assert.match(body, /`qa_commit` \(the full hash of the commit of step 5/);
+  assert.match(body, /the lenses read the whole diff of the branch against the base/);
+  assert.match(body, /leave `qa_commit` out so that no commit is recorded that leaves earlier ones unread/);
+  assert.match(body, /ship-local\.mjs record-qa --issue <issue>/);
+});

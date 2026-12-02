@@ -855,3 +855,8 @@ test('Scenario: The installation fails - exit 5 of go-worktree.mjs stops the int
   assert.match(exit5, /Show its message[^\n]*stop/);
   assert.match(exit5, /record no failure on the issue/);
 });
+
+test('Scenario: QA passes in go - the last commit that passed QA is recorded for review', () => {
+  assert.match(text, /`qa_commit` \(the full hash of the final commit that passed QA/);
+  assert.match(text, /ship-local\.mjs record-qa --issue <issue>/);
+});

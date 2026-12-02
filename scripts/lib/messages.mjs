@@ -7,6 +7,7 @@
 
 import { shortHash } from './issue-hash.mjs';
 import { stalledMarker } from './stalled-marker.mjs';
+import { commitMarker } from './qa-commit.mjs';
 import { pickLanguage, SUPPORTED_LANGUAGES } from './language.mjs';
 import { nextStep, nextStepPrefix } from './next-step.mjs';
 import { sharedWaitMarker } from './shared-wait.mjs';
@@ -66,6 +67,7 @@ const REQUIRED = {
   run_failed_early: ['issue', 'job_status', 'run'],
   run_no_outcome: ['situation', 'issue', 'run'],
   usage_limit_retry: ['issue', 'at', 'attempt', 'max', 'reason', 'run'],
+  qa_passed: ['issue', 'commit'],
 };
 
 // The lifecycle state whose next step each message shows (see next-step.mjs, the only place that knows the commands).
@@ -101,6 +103,7 @@ export const CATALOG = {
       '{{checklist}}',
       '{{qa_notes_marker}}',
       '{{qa_record_marker}}',
+      '{{qa_commit_marker}}',
     ],
     build_failed: [
       '@{{assignee}} #{{issue}} "{{title}}" {{headline}}',
@@ -274,6 +277,7 @@ export const CATALOG = {
       '@{{recipient}} {{ask}}',
       '{{next_line}}',
       '{{qa_record_marker}}',
+      '{{qa_commit_marker}}',
     ],
     ship_stopped: [
       '@{{actor}} #{{issue}} was not shipped',
@@ -342,6 +346,7 @@ export const CATALOG = {
     run_failed_early: ['{{body}}'],
     run_no_outcome: ['{{body}}'],
     usage_limit_retry: ['{{body}}', '', '{{marker}}'],
+    qa_passed: ['#{{issue}} passed QA on commit {{commit_short}}', '{{qa_commit_marker}}'],
   },
   es: {
     built: [
@@ -364,6 +369,7 @@ export const CATALOG = {
       '{{checklist}}',
       '{{qa_notes_marker}}',
       '{{qa_record_marker}}',
+      '{{qa_commit_marker}}',
     ],
     build_failed: [
       '@{{assignee}} #{{issue}} "{{title}}" {{headline}}',
@@ -537,6 +543,7 @@ export const CATALOG = {
       '@{{recipient}} {{ask}}',
       '{{next_line}}',
       '{{qa_record_marker}}',
+      '{{qa_commit_marker}}',
     ],
     ship_stopped: [
       '@{{actor}} #{{issue}} no se fusionó',
@@ -605,6 +612,7 @@ export const CATALOG = {
     run_failed_early: ['{{body}}'],
     run_no_outcome: ['{{body}}'],
     usage_limit_retry: ['{{body}}', '', '{{marker}}'],
+    qa_passed: ['#{{issue}} pasó QA en el commit {{commit_short}}', '{{qa_commit_marker}}'],
   },
 };
 
@@ -1089,6 +1097,9 @@ export function renderMessage(kind, data = {}, language = 'en') {
     values.next_line = present(values.recipient) && !present(values.ask) ? `@${values.recipient} ${line}` : line;
   }
   values.qa_record_marker = qaRecordMarker(kind, values);
+  // The last commit that passed QA: only the checked identifier is written, and only where QA passed.
+  values.qa_commit_marker = ['built', 'fix_done', 'qa_passed'].includes(kind) ? commitMarker(kind === 'qa_passed' ? values.commit : values.qa_commit) : '';
+  if (kind === 'qa_passed') values.commit_short = String(values.commit).slice(0, 7);
   values.kind_line = kind === 'fix_done' ? kindLine(values, es) : '';
   if (kind === 'build_failed') {
     values.class_line = classLine(values, es);
@@ -1156,7 +1167,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
     const names = [...template.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
     const optionalEmpty = names.some((n) => !present(values[n]) && !n.endsWith('_suffix'));
     if (names.length > 0 && optionalEmpty) return;
-    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' || n === 'qa_record_marker' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
+    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' || n === 'qa_record_marker' || n === 'qa_commit_marker' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
   });
 
   // Collapse repeated blank lines and trim the ends.
