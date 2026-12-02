@@ -27,7 +27,7 @@ name: relevo-go
 env:
   RELEVO_VERSION: '0.20.0'
   # The version of OpenSpec that the job installs for itself.
-  OPENSPEC_VERSION: '1.14.3'
+  OPENSPEC_VERSION: '2.2.0'
   # The version of Bun that the build job installs, caches and hands to the agent action. It is the one claude-code-action
   # installs on its own (and downloads again on every run); change it by hand if you pin another version of that action.
   BUN_VERSION: '1.4.4'

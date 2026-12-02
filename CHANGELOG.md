@@ -4,6 +4,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **The workflows install OpenSpec 2.2.0 (#241).** `OPENSPEC_VERSION` of `relevo-go.yml` and `relevo-ship.yml` goes from 1.14.3 to 2.2.0, after the audit of #241 found every command and JSON output that Relevo uses compatible (`new change`, `status`, `instructions`, `validate`, `list`, `archive`); the minimum that `go` accepts stays 1.13.2. Workflows already copied into a repository keep their pin until `/relevo:init` updates them. Not run end to end in the cloud.
+
 ### Added
 
 - **The developer checks its own work once before it reports (#249).** In `build`, `fix` and `replica` mode, at the end of a launch, it rereads only the files it wrote and checks that each test can fail, that no scenario is tested twice, that nothing dead is left, that each task it marked is done and that the rules of the project are met; it corrects what it can inside its tasks and reports the rest as an open question. The report gets one `Self-check:` line. No new agent; it is an experiment judged after about 20 builds. `GLOSSARY.md` defines **First-pass build**.

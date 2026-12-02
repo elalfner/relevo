@@ -36,7 +36,7 @@ name: relevo-ship
 env:
   RELEVO_VERSION: '0.20.0'
   # The version of OpenSpec that the job installs for itself.
-  OPENSPEC_VERSION: '1.14.3'
+  OPENSPEC_VERSION: '2.2.0'
 
 on:
   issues:
