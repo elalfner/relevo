@@ -32,10 +32,10 @@ In an `api` review (a backend with no screen) there is no `adb`, no device and n
 When `tracker` in `relevo.yml` is `files` there is one person, no remote, no pull request and no reviewer, and the review holds with these changes. Read and write the issue only through `node ${CLAUDE_PLUGIN_ROOT}/scripts/tracker.mjs` (`issue-get`, `comments-list`, `state-set`), never through `gh`.
 
 - Step 0: there is no repository name, assignee or `review-who.mjs`. The branch of the issue is local: `git branch --list "feature/$ARGUMENTS-*"`.
-- Step 1: synchronise with the local base branch. Run no `git fetch` and no `git pull`: merge `<base>` itself, with the same rules for a conflict.
-- After step 1, the gate must be green on the commit `ship` will merge. When the merge of `<base>` brought changes, QA runs as step 2 says; when it brought none (an empty merge, or only `relevo.yml`), run only the validation gate (step 1 of `${CLAUDE_PLUGIN_ROOT}/skills/go/references/qa-run.md`, without the lenses: the code is the code QA already passed). If the dependencies are not installed, ask the person before installing them. In both cases, when the gate is green, record it from this worktree before going on: `node ${CLAUDE_PLUGIN_ROOT}/scripts/ship-local.mjs record-gate --issue $ARGUMENTS`. A commit made after the last recorded gate (the merge itself, a change of `relevo.yml`) makes `ship` refuse the branch, and the person would have to switch branch to run the gate again.
+- Step 1: synchronise with the local base branch. Run no `git fetch` and no `git pull`: `integrate-base.mjs` merges `<base>` itself, with the same rules for a conflict.
+- After step 1, the gate must be green on the commit `ship` will merge. The same rule as step 1 applies to the merge of the local `<base>`: the lenses run only when the developer agent wrote a file; otherwise (a clean merge, an empty merge, only `relevo.yml`) run only the validation gate (step 1 of `${CLAUDE_PLUGIN_ROOT}/skills/go/references/qa-run.md`, without the lenses: the code is the code QA already passed). If the dependencies are not installed, ask the person before installing them. In every case, when the gate is green, record it from this worktree before going on: `node ${CLAUDE_PLUGIN_ROOT}/scripts/ship-local.mjs record-gate --issue $ARGUMENTS`. A commit made after the last recorded gate (the merge itself, a change of `relevo.yml`) makes `ship` refuse the branch, and the person would have to switch branch to run the gate again.
 - Step 3: the `built` comment is the last one of `node ${CLAUDE_PLUGIN_ROOT}/scripts/tracker.mjs comments-list $ARGUMENTS`.
-- Local refs: this project has no remote, so wherever this skill, a reference it points to or a script's usage says `origin/<base>` or `origin/<branch>`, use the local `<base>` and `<branch>`, and skip every `git fetch`, `git pull` and `git push`. Step 1 merges the local `<base>` (`git merge --no-edit <base>`), and the diffs and scans use `<base>...HEAD`.
+- Local refs: this project has no remote, so wherever this skill, a reference it points to or a script's usage says `origin/<base>` or `origin/<branch>`, use the local `<base>` and `<branch>`, and skip every `git fetch`, `git pull` and `git push`. Step 1 merges the local `<base>` (`integrate-base.mjs` merges the local base itself in a files project, and on `conflict` run `git merge --no-edit <base>`), and the diffs and scans use `<base>...HEAD`.
 - Steps 6 and 7: in place of opening a pull request, record the review once `decide` exited 0 and the person said yes: `node ${CLAUDE_PLUGIN_ROOT}/scripts/ship-local.mjs record-review --issue $ARGUMENTS --result passed`. Scan what the branch adds first (`git diff <base>...HEAD | node ${CLAUDE_PLUGIN_ROOT}/scripts/scan-diff.mjs`) and stop if it reports anything. Push nothing, pick no reviewer, move no label to `pr-open`, and end the report with `node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --state in-review --reason local --issue $ARGUMENTS --conversation`. When a step fails and the person ends the review, record `--result failed` and point to `/relevo:fix $ARGUMENTS`.
 - Step 8: no pull request receives the evidence, so keep the `evidence/` folder as it is and tell the person where it is.
 
@@ -85,12 +85,19 @@ If it exits 1 it prints JSON with `holder` (the path of that worktree; a run of 
 git fetch origin <base> <branch>
 git switch <branch>
 git pull --ff-only origin <branch>
-git merge --no-edit origin/<base>
 ```
+
+Then merge the base with the same script `go` uses, from the folder of the platform (`platform-of.mjs --issue $ARGUMENTS` and its profile give the path):
+
+```bash
+node ${CLAUDE_PLUGIN_ROOT}/scripts/integrate-base.mjs --base <base> --within "<path of the platform>"
+```
+
+It prints `{ "outcome", "files", "message" }`: `unchanged` (the base has nothing new), `merged` or `regenerated` (the base is in the branch; a conflict only in generated files, `integration.generated`, was resolved by running `integration.regenerate`), `conflict` (exit 1: a file that is not generated conflicts and the tree is as it was) or `failed` (exit 2: leave the issue as `built`, show its `message` and stop). On `conflict`, run `git merge --no-edit origin/<base>` to bring the conflict into the tree and go on with the conflict handling below.
 
 The pull brings in what `go` or `fix` pushed from another machine, so the person tests the current code. If it cannot fast-forward, the local and the remote branch have diverged: leave the issue as `built`, say so, and stop (never rebase, reset or force anything).
 
-If the merge conflicts, do not stop yet: the developer agent may be able to resolve it. First ask whether it may. Find the platform of the issue (`platform-of.mjs --issue $ARGUMENTS`), the change id of the branch, and the entries of the `Allow-paths:` line of the issue (`gh issue view $ARGUMENTS --json body --jq .body`; none when it has no such line), and run:
+If `integrate-base.mjs` reported `conflict`, do not stop yet: the developer agent may be able to resolve it. First ask whether it may. Find the platform of the issue (`platform-of.mjs --issue $ARGUMENTS`), the change id of the branch, and the entries of the `Allow-paths:` line of the issue (`gh issue view $ARGUMENTS --json body --jq .body`; none when it has no such line), and run:
 
 ```bash
 node ${CLAUDE_PLUGIN_ROOT}/scripts/conflict-scope.mjs --handoff --within "<path of the platform>" --change "<change_id>" --allow "<the entries of Allow-paths>"
@@ -99,7 +106,7 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/conflict-scope.mjs --handoff --within "<path 
 If it exits 1, a conflicted file is outside the folder of the platform and the change, or is a protected path, a restricted file or a dependency file that the issue does not allow: run `git merge --abort`, leave the issue as `built`, tell the person which files conflict and why the script refused each, and stop. If it exits 0, hand the conflict to the developer agent:
 
 1. Resolve the profile, the folder of the platform and the skill paths as `go` does, then launch `relevo:dev` in **integrate** mode with the list of conflicted files (`git diff --name-only --diff-filter=U`), the change folder and the scenarios of the issue. Give it the `model` and `effort` of `dev` in the model plan (made as `go` does in its step 4; the configuration when it prints `failed`, with the default model of the role for a role on `auto`) as parameters of the Agent tool.
-2. When it reports, check that no marker is left in the files it resolved (`git diff --check`, and a search for `<<<<<<<` in them) and that its report has no conflict left (`Conflicts left (integrate mode)` is `none`). A lock file or a generated file that the agent said must be regenerated is regenerated now with the tool of the project (for the install of dependencies, ask the person first), never by hand. If a marker remains, or a conflict was left, run `git merge --abort`, leave the issue as `built`, say which files, and stop.
+2. When it reports, check that no marker is left in the files it resolved (`git diff --check`, and a search for `<<<<<<<` in them) and that its report has no conflict left (`Conflicts left (integrate mode)` is `none`). A lock file that the agent said must be regenerated is regenerated now with the tool of the project (for the install of dependencies, ask the person first), never by hand. If a marker remains, or a conflict was left, run `git merge --abort`, leave the issue as `built`, say which files, and stop.
 3. Stage what it changed, its new tests included, so that an abort removes them: `git add <the conflicted files and the files it created>`. Then run the QA step below on this uncommitted merge (the working tree against the base branch), with the retries of `qa.retries`: when QA rejects, run `qa-findings.mjs`; if every finding is non-fixable, do not retry; otherwise launch `relevo:dev` in **fix** mode with the report, stage again and run QA again.
 4. If QA passes, commit the merge: `git commit --no-edit`, and go on. If QA still rejects after the retries, or no finding could be fixed by the agent, run `git merge --abort` (it also removes the files that were staged), leave the issue as `built`, show the person what QA found and the files that conflict, and stop. Nothing is pushed in this step.
 
@@ -111,7 +118,9 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/delta-check.mjs --change <change folder name>
 
 If it exits 1, leave the issue as `built`, show the person what it printed (the capability, the requirement and what the delta must become: an ADDED requirement that already exists is a MODIFIED one with its full text) and stop before QA and before the person tests; the way out is `/relevo:fix $ARGUMENTS`, which updates the specification first. Nothing is pushed. If it exits 0, say nothing about the specification and go on. If it exits 2, show what it printed and stop.
 
-If the merge brought in changes, find the platform of the issue again and resolve its profile and QA skills:
+Decide whether the lenses run. They run only when the developer agent wrote at least one file in this synchronisation (a conflict it resolved, or a retry fix after a red gate). A merge with no conflict (even in files the branch also touches), a conflict only in generated files that `integrate-base.mjs` rebuilt (`regenerated`), and a pull that brought only commits of the issue branch run only the validation gate: step 1 of `${CLAUDE_PLUGIN_ROOT}/skills/go/references/qa-run.md`, with no lens and no QA agent. When the base moved and the gate is green, say in one line that the base was merged, that the gate is green and that the lenses were not run again. When neither the pull nor the merge brought anything, behave as before. If some conflicted files are generated and the developer agent resolved others, the lenses run.
+
+Find the platform of the issue again and resolve its profile and QA skills:
 
 ```bash
 node ${CLAUDE_PLUGIN_ROOT}/scripts/platform-of.mjs --issue $ARGUMENTS
@@ -119,7 +128,7 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/stack-profile.mjs --platform <platform>
 node ${CLAUDE_PLUGIN_ROOT}/scripts/role-skills.mjs --role qa --platform <platform>
 ```
 
-If `platform-of.mjs` exits 1, stop and tell the person what it printed (they correct the `Platform:` line); the issue stays `built`. Otherwise follow `${CLAUDE_PLUGIN_ROOT}/skills/go/references/qa-run.md` on the result after the synchronisation (same change folder, rules files `qa.rules_from`, base branch, and now the profile, the folder of the platform and the skill paths): the gate and the active lenses. If the gate is red or any blocking lens rejects, stop and tell the person to run `/relevo:fix $ARGUMENTS`; the issue stays `built`.
+If `platform-of.mjs` exits 1, stop and tell the person what it printed (they correct the `Platform:` line); the issue stays `built`. Otherwise follow `${CLAUDE_PLUGIN_ROOT}/skills/go/references/qa-run.md` on the result after the synchronisation (same change folder, rules files `qa.rules_from`, base branch, and now the profile, the folder of the platform and the skill paths): the gate alone when the developer agent wrote no file, the gate and the active lenses when it did. If the gate is red and no lens ran, run no lens: tell the person to run `/relevo:fix $ARGUMENTS`; the issue stays `built`. If the gate was red after a conflict only in generated files and the developer agent then writes files in a retry, run the gate and the active lenses on the result, with the retries of `qa.retries`. If any blocking lens rejects, stop and tell the person to run `/relevo:fix $ARGUMENTS`; the issue stays `built`.
 
 When the synchronisation succeeded, claim the issue: `node ${CLAUDE_PLUGIN_ROOT}/scripts/label-change.mjs --to in-review --current "<current labels>"`, applied with `node ${CLAUDE_PLUGIN_ROOT}/scripts/tracker.mjs state-set <issue> --add <names> --remove <names>` (the `add` and `remove` lists of the script, comma-separated).
 
