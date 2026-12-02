@@ -59,6 +59,13 @@ test('Scenario: Offer to install and Declined - one confirmed command at a time,
   assert.match(body, /`go` and `ship` will not run until the OpenSpec tool is installed/);
 });
 
+test('Scenario: Offer to install the OpenSpec skill - init says where openspec init writes it', () => {
+  const { body } = load('init');
+  assert.match(body, /OpenSpec 1\.x writes it into the project's `\.claude\/skills`/);
+  assert.match(body, /OpenSpec 2\.x into `~\/\.agents\/skills` for every project on this machine/);
+  assert.match(body, /`--scope project` keeps it in the repository/);
+});
+
 test('Scenario: Not an admin - the settings GitHub refused are shown to be changed by hand', () => {
   assert.match(load('init').body, /prints the exact settings to change by hand/);
 });

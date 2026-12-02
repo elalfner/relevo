@@ -30,6 +30,14 @@ test('the config of a local project is valid and says files, local and prototype
   assert.deepEqual([config.tracker, config.git_provider, config.depth, config.review.mode, config.branches.base], ['files', 'local', 'prototype', 'none', 'main']);
 });
 
+test('Scenario: Offer to install the OpenSpec skill - the local plan says where the skill will be written', () => {
+  const plan = planLocalInit({ facts: { ...FACTS, skills: { ...FACTS.skills, 'openspec-explore': false } }, answers: ANSWERS });
+  const item = plan.items.find((i) => i.id === 'install.skill.openspec-explore');
+  assert.ok(item, 'the install of openspec-explore is planned');
+  assert.match(item.detail, /OpenSpec 2\.x writes it into `~\/\.agents\/skills`, for every project on this machine/);
+  assert.match(item.detail, /--scope project/);
+});
+
 test('a platform with a web target gets review.autopilot precheck, and one without does not', () => {
   const web = loadConfig(renderLocalConfig({ base: 'main', cost: 5, language: 'en', platforms: ANSWERS.platforms }));
   assert.equal(web.config.review.autopilot, 'precheck');

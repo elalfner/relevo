@@ -173,6 +173,14 @@ test('Scenario: Offer to install - a missing dependency is planned as an install
   assert.deepEqual(calls, []);
 });
 
+test('Scenario: Offer to install the OpenSpec skill - the offer says where the skill will be written', () => {
+  const item = get(plan(bare({ skills: { ...bare().skills, 'openspec-explore': false } })), 'install.skill.openspec-explore');
+  assert.equal(item.command, 'openspec init');
+  assert.match(item.detail, /OpenSpec 1\.x writes the skill into the project's `\.claude\/skills`/);
+  assert.match(item.detail, /OpenSpec 2\.x writes it into `~\/\.agents\/skills`, for every project on this machine/);
+  assert.match(item.detail, /--scope project/);
+});
+
 test('without an OpenSpec root init asks for openspec init and creates no openspec files by hand', () => {
   const it = get(plan(bare({ openspecRoot: false })), 'openspec-root');
   assert.equal(it.status, 'manual');

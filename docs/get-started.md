@@ -165,7 +165,7 @@ The state is not shared: another clone of the repository starts with none, and a
 |---|---|---|
 | `/relevo:` shows no commands | the plugin is not installed, or Claude Code was not restarted | repeat step 1 and restart Claude Code in the project |
 | `/relevo:init` cannot find the repository | you are not in a clone with a GitHub remote, or `gh` is not signed in | run `gh auth login` and start Claude Code inside the clone |
-| `/relevo:init` says there is no OpenSpec root | the project has no `openspec/` folder, where the specifications live | run `openspec init` in the project and run `/relevo:init` again (it never creates those files itself) |
+| `/relevo:init` says there is no OpenSpec root | the project has no `openspec/` folder, where the specifications live | run `openspec init` in the project (on OpenSpec 2.x it also writes the `openspec-explore` skill into `~/.agents/skills`, for every project on your machine; `--scope project` keeps it in the repository) and run `/relevo:init` again (it never creates those files itself) |
 | `/relevo:init` says GitHub refuses branch protection | a free private repository does not offer it | go on: the written confirmation of `ship` is your guard |
 | Labelling `ready` starts nothing | that is expected: `ready` is the approval | apply `relevo:go` too, or run `/relevo:go <n>` |
 | Applying `go` starts nothing | the workflows are not on the default branch, or `RELEVO_CLOUD_GO` is `off` (the label then waits for the cloud to resume) | merge the files of step 3 and check the repository variable |

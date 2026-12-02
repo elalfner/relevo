@@ -6,6 +6,7 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- **`doctor` and `init` say where `openspec init` installs the `openspec-explore` skill (#252).** The fix of `doctor`, the offer of `init` and of `init --local`, `think`, `init` and the pages `commands` and `get-started` (English and Spanish) now say that OpenSpec 1.x writes the skill into the project's `.claude/skills` and OpenSpec 2.x into `~/.agents/skills`, for every project on the machine, and that `--scope project` keeps it in the repository. Texts only: the folders that `doctor` searches and the command that `init` offers do not change.
 - **The workflows install OpenSpec 2.2.0 (#241).** `OPENSPEC_VERSION` of `relevo-go.yml` and `relevo-ship.yml` goes from 1.14.3 to 2.2.0, after the audit of #241 found every command and JSON output that Relevo uses compatible (`new change`, `status`, `instructions`, `validate`, `list`, `archive`); the minimum that `go` accepts stays 1.13.2. Workflows already copied into a repository keep their pin until `/relevo:init` updates them. Not run end to end in the cloud.
 
 ### Added

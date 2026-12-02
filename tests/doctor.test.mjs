@@ -95,6 +95,15 @@ test('Scenario: Skill missing - think needs openspec-explore, grill-with-docs, g
   assert.match(byId(runChecks(healthy({ skills: { ...skills, 'openspec-explore': false } })), 'skills.openspec-explore').fix, /openspec init/);
 });
 
+test('Scenario: The OpenSpec skill is missing - the fix says where each OpenSpec version writes it', () => {
+  const r = byId(runChecks(healthy({ skills: { ...healthy().skills, 'openspec-explore': false } })), 'skills.openspec-explore');
+  assert.equal(r.status, 'fail');
+  assert.match(r.fix, /openspec init/);
+  assert.match(r.fix, /OpenSpec 1\.x writes the skill into the project's `\.claude\/skills`/);
+  assert.match(r.fix, /OpenSpec 2\.x writes it into `~\/\.agents\/skills`, for every project on this machine/);
+  assert.match(r.fix, /--scope project/);
+});
+
 test('the device bridge is only a warning, because only review needs it', () => {
   const bridge = (available) => byId(runChecks(healthy({ platformFacts: [flutterPlatform({ available })] })), 'tools.target.app.android');
   assert.equal(bridge({ adb: false }).status, 'warn');

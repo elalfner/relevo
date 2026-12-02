@@ -39,7 +39,7 @@ export const defaultSkillDirs = (home) => [
   `${home}/.gemini/config/skills`,
 ];
 export const SKILL_INSTALL = {
-  'openspec-explore': 'run `openspec init` (or `openspec update`) in the project',
+  'openspec-explore': 'run `openspec init` (or `openspec update`) in the project: OpenSpec 1.x writes the skill into the project\'s `.claude/skills`; OpenSpec 2.x writes it into `~/.agents/skills`, for every project on this machine, unless you add `--scope project`',
   'grill-with-docs': 'run `npx skills add mattpocock/skills` and choose it',
   grilling: 'run `npx skills add mattpocock/skills` and choose it',
   'domain-modeling': 'run `npx skills add mattpocock/skills` and choose it',
