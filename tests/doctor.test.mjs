@@ -3365,3 +3365,46 @@ test('Scenario: Doctor scopes checks to the tools a repository uses (Antigravity
   assert.equal(byId(claudeOnly, 'plugin.declared').status, 'warn');
   assert.equal(byId(claudeOnly, 'plugin.versions').status, 'note');
 });
+
+// ---- restricted_paths_allow (#254)
+const ALLOW_TEXT = `${CONFIG_TEXT}restricted_paths_allow: [google-services.json]\n`;
+const allowResults = (text, tracked) => {
+  const { probes } = restrictedProbes({ files: { 'relevo.yml': text }, tracked });
+  const f = gatherFacts(probes);
+  return runChecks({ ...healthy({ config: loadConfig(text).config }), restricted: f.restricted });
+};
+
+test('Scenario: An exempted file is versioned - no FAIL, and a note names it', () => {
+  const r = allowResults(ALLOW_TEXT, ['android/app/google-services.json']);
+  assert.equal(byId(r, 'restricted.versioned').status, 'pass');
+  const n = byId(r, 'restricted.allow');
+  assert.equal(n.status, 'note');
+  assert.match(n.message, /google-services\.json/);
+});
+
+test('Scenario: A service account next to an exempted file - doctor still fails', () => {
+  const r = allowResults(ALLOW_TEXT, ['android/app/google-services.json', 'my-app-firebase-adminsdk-abc12-0123456789.json']);
+  assert.equal(byId(r, 'restricted.versioned').status, 'fail');
+  assert.doesNotMatch(byId(r, 'restricted.versioned').message, /android\/app\/google-services/);
+});
+
+test('Scenario: No exemption - GoogleService-Info.plist fails and there is no note', () => {
+  const r = allowResults(CONFIG_TEXT, ['ios/Runner/GoogleService-Info.plist']);
+  assert.equal(byId(r, 'restricted.versioned').status, 'fail');
+  assert.equal(byId(r, 'restricted.allow'), undefined);
+});
+
+test('Scenario: A stale block - a workflow written before the exemption is warned', () => {
+  const { f, results } = restrictedWorkflowResult(GO_TPL_R, ALLOW_TEXT);
+  assert.equal(f.restrictedWorkflow, 'stale');
+  assert.equal(byId(results, 'restricted.workflow').status, 'warn');
+});
+
+test('Scenario: A stale block - init regenerates it without the exempted names', async () => {
+  const { withRestricted } = await import('../scripts/lib/agent-workflow.mjs');
+  const { restrictedList } = await import('../scripts/lib/restricted-paths.mjs');
+  const fresh = withRestricted(GO_TPL_R, restrictedList(loadConfig(ALLOW_TEXT).config));
+  assert.doesNotMatch(fresh, /google-services\.json/);
+  assert.match(fresh, /GoogleService-Info\.plist/);
+  assert.equal(restrictedBlockState(fresh, restrictedList(loadConfig(ALLOW_TEXT).config)), 'current');
+});

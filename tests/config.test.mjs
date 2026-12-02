@@ -795,3 +795,19 @@ test('Scenario: No new keys - a github file keeps the previous result', () => {
   assert.equal(config.git_provider, 'github');
   assert.equal(config.review.mode, 'peer');
 });
+
+test('Scenario: restricted_paths_allow accepts the two Firebase names and defaults to empty', () => {
+  assert.deepEqual(loadConfig(MINIMAL).config.restricted_paths_allow, []);
+  const { ok, config } = loadConfig(`${MINIMAL}restricted_paths_allow:\n  - google-services.json\n  - GoogleService-Info.plist\n`);
+  assert.equal(ok, true);
+  assert.deepEqual(config.restricted_paths_allow, ['google-services.json', 'GoogleService-Info.plist']);
+});
+
+test('Scenario: A value outside the closed set - validation names restricted_paths_allow and the entry', () => {
+  ['.env', 'key.properties', 'my-app-firebase-adminsdk-abc12-0123456789.json', 'id_rsa', 'other.json'].forEach((entry) => {
+    const { ok, errors } = loadConfig(`${MINIMAL}restricted_paths_allow:\n  - ${entry}\n`);
+    assert.equal(ok, false, entry);
+    assert.ok(errors.some((e) => e.path === 'restricted_paths_allow' && e.message.includes(`"${entry}"`)), entry);
+  });
+  assert.equal(loadConfig(`${MINIMAL}restricted_paths_allow: .env\n`).ok, false);
+});

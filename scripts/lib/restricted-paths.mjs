@@ -9,6 +9,7 @@ import { readdirSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { matchesGlob, platformFolders } from './protected-paths.mjs';
 import { parse } from './yaml-lite.mjs';
+import { loadConfig } from './config.mjs';
 
 /** The reason a run ends with when a restricted file reaches its output. */
 export const RESTRICTED_REASON = 'restricted file in the diff';
@@ -35,6 +36,10 @@ export const BASE_PATTERNS = [
 // extra-server.mjs already treats all four as examples). The exception is by name, never by pattern, and it applies to the base list only.
 export const EXEMPT_NAMES = ['.env.example', '.env.sample', '.env.template', '.env.dist'];
 
+// The only names a project can take out of the base list with `restricted_paths_allow` of its own relevo.yml: client
+// configuration of Firebase, which holds identifiers and not secrets. By name, a closed set: nothing else can be exempted.
+export const ALLOWABLE_NAMES = ['google-services.json', 'GoogleService-Info.plist'];
+
 // Where an agent tool takes a glob but cannot be told "except the example file", `.env.*` is written out as the
 // variants that projects use, so that the example stays readable.
 const ENV_VARIANTS = ['local', 'development', 'production', 'staging', 'test', 'testing', 'dev', 'prod', 'qa', 'ci', 'preview'];
@@ -52,12 +57,15 @@ const baseName = (path) => clean(path).split('/').pop();
 
 /**
  * The list in force: the base, the `secrets/` folder of every platform below the root, and the project's own entries
- * (`restricted_paths`). `config` is a validated configuration; nothing can take an entry away.
+ * (`restricted_paths`). `config` is a validated configuration; the only entries that can be taken away are the names of
+ * `restricted_paths_allow` (see ALLOWABLE_NAMES).
  */
 export function restrictedList(config = {}) {
+  const allowed = new Set((config?.restricted_paths_allow ?? []).filter((n) => ALLOWABLE_NAMES.includes(n)));
+  const base = BASE_PATTERNS.filter((pattern) => !allowed.has(pattern));
   const platformSecrets = platformFolders(config?.platforms).map((folder) => `${folder}/secrets/`);
   const own = (config?.restricted_paths ?? []).map(clean).filter(Boolean);
-  return [...new Set([...BASE_PATTERNS, ...platformSecrets, ...own])];
+  return [...new Set([...base, ...platformSecrets, ...own])];
 }
 
 const validEntries = (entries) => {
@@ -102,7 +110,10 @@ export function restrictedListFromText(text) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return restrictedList();
   const given = [].concat(raw.restricted_paths ?? []).filter((e) => typeof e === 'string' && e.trim() !== '');
   const platforms = raw.platforms !== null && typeof raw.platforms === 'object' && !Array.isArray(raw.platforms) ? raw.platforms : {};
-  return restrictedList({ restricted_paths: validEntries(given), platforms });
+  // An exemption goes the other way from a restriction, so it applies only when the whole file validates (fail closed).
+  const loaded = loadConfig(String(text ?? ''));
+  const allow = loaded.ok ? loaded.config.restricted_paths_allow ?? [] : [];
+  return restrictedList({ restricted_paths: validEntries(given), platforms, restricted_paths_allow: allow });
 }
 
 /** The pattern of the list that covers `path`, or null. The example file is not covered by a base pattern. */
@@ -198,6 +209,16 @@ export function invalidRestrictedEntries(entries) {
     if (e.startsWith('!')) out.push({ entry, reason: 'the base list cannot be reduced: an entry that starts with "!" would lift a restricted file' });
     else if (e.startsWith('/') || /^[A-Za-z]:\//.test(e) || e.startsWith('~')) out.push({ entry, reason: 'it must be relative to the repository, not an absolute path' });
     else if (e.split('/').includes('..')) out.push({ entry, reason: 'it leaves the repository' });
+  });
+  return out;
+}
+
+/** Entries of `restricted_paths_allow` outside the closed set: [{ entry, reason }]. */
+export function invalidAllowEntries(entries) {
+  const out = [];
+  (Array.isArray(entries) ? entries : []).forEach((entry) => {
+    if (typeof entry !== 'string' || entry.trim() === '') return;
+    if (!ALLOWABLE_NAMES.includes(entry.trim())) out.push({ entry, reason: `only ${ALLOWABLE_NAMES.join(' and ')} can be exempted` });
   });
   return out;
 }
