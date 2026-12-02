@@ -157,6 +157,8 @@ When the screen has to look like something, point to it. One bullet per referenc
 
 Limits of example code, which has its own: it is not counted for the 8,000-character warning of the text. One block over 16 KB gets a warning and over 32 KB fails, all the blocks together over 32 KB get a warning, and a body over 65,536 characters (what GitHub accepts) fails. For a larger file, commit it and point to it with a bullet, or commit a picture of the sketch and point to that.
 
+**Size, outside files and a new screen.** The check warns, and never fails, when a draft has more than 10 `WHEN` / `THEN` scenarios (edge cases do not count; exactly 10 is fine) and `issue` proposes how to split it, and when a line asks to change a file outside the folder of the platform that no `Allow-paths:` line covers, and `issue` proposes that line and writes it only if you accept (`GLOSSARY.md`, `docs/adr/` and `openspec/` are never reported, nor anything when the platform is the root). `issue` also asks for a reference or an approved sketch when the draft is for a screen that does not exist yet and has no `Design reference` section. You may refuse each one and the issue is created.
+
 **Vague appearance words.** The check warns, and never fails, when a scenario, decision, constraint or reference bullet says how something should look without saying what to build (for example "discreet", "modern", "clean"). `issue` shows each warning and asks which value, token or reference is meant. A sentence that gives a number with a unit, a token in backticks or a reference is not flagged. If you mean the word, say so and it stays. The lists exist for English and Spanish; any other language uses the English list.
 ### 9. External inputs (optional)
 

@@ -398,3 +398,12 @@ test('Scenario: No milestone - "none" is offered, asked once, and the issue is c
   assert.match(body, /The milestone is optional: if the person answers `none`, show the draft with no milestone and do not ask again/);
   assert.match(body, /add `--milestone "<milestone>"` only when the draft has one/);
 });
+
+test('Scenario: size, outside files and a new screen are warned about and never block', () => {
+  assert.match(text, /more than 10 scenarios/);
+  assert.match(text, /do not propose the split again/);
+  assert.match(text, /--platform-paths/);
+  assert.match(text, /write it only if the person accepts/);
+  assert.match(text, /a new screen[\s\S]*ask once for a reference or an approved sketch/);
+  assert.match(text, /None of these warnings blocks the creation/);
+});
