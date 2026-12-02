@@ -4,6 +4,8 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-02
+
 ### Changed
 
 - **A project can exempt Firebase client configuration from the restricted files (#254).** `relevo.yml` accepts `restricted_paths_allow`, a list of names that is empty by default and accepts only `google-services.json` and `GoogleService-Info.plist`; any other value fails validation naming the setting and the entry. An exempted name leaves the whole list, at any depth: `/relevo:doctor` does not fail for it, `go` does not stop on it, and the Read denials of the agent settings and of the `relevo:restricted` block of `relevo-go.yml` drop it. `*-adminsdk-*.json`, `.env`, keys and `key.properties` can never be exempted; `secrets/google-services.json` stays restricted; a profile cannot exempt; an invalid `relevo.yml` exempts nothing. `doctor` prints a `[note]` naming the exempted files, and warns `restricted.workflow` until `/relevo:init` regenerates the block. Nothing changes without the key. `GLOSSARY.md` defines **Restricted file** and **Exempted name**, and an ADR records the decision.
@@ -16,6 +18,13 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 - **The developer checks its own work once before it reports (#249).** In `build`, `fix` and `replica` mode, at the end of a launch, it rereads only the files it wrote and checks that each test can fail, that no scenario is tested twice, that nothing dead is left, that each task it marked is done and that the rules of the project are met; it corrects what it can inside its tasks and reports the rest as an open question. The report gets one `Self-check:` line. No new agent; it is an experiment judged after about 20 builds. `GLOSSARY.md` defines **First-pass build**.
 - **`/relevo:issue` warns about size, outside files and a new screen with no reference (#248).** Before the draft is approved, the check warns (never fails) when a draft has more than 10 scenarios, and `issue` proposes how to split it; when a line asks to change a file outside the folder of the platform that no `Allow-paths:` line covers, and `issue` proposes the line and writes it only if you accept; and `issue` asks for a reference or an approved sketch for a new screen with no `Design reference`. `check-issue.mjs` takes `--platform-paths`. No limit or guard changes.
 - **A local build installs the dependencies of its new worktree before the developer runs (#247).** `/relevo:go` in a session and `go --local` install, when a path that the profile of the stack lists as `installed` is missing, from the lock file with the frozen command of the tool (npm, pnpm, Yarn, Composer, Flutter) and with install scripts disabled, only for the platform of the issue. A `node_modules` that links to the main checkout is replaced by an installation of its own. If the installation fails, its tool is missing or the folder has no lock file, the build stops before the developer (exit 5 of `go-worktree.mjs`), shows the error and removes the worktree. Cloud builds, `fix` and `review` are unchanged.
+
+### Known limits
+
+- The workflows pin OpenSpec 2.2.0 after an audit of the commands and outputs Relevo uses; no build was run end to end in the cloud with that version.
+- The self-check of the developer is an experiment: it is judged after about 20 builds, and until then nobody knows how many defects it catches.
+- A Firebase service account renamed to a name that does not match `*-adminsdk-*.json` is not detected, because the check is by name; add it to `restricted_paths`.
+- Workflows already copied into a repository keep their old pin and their old `relevo:restricted` block until `/relevo:init` updates them.
 
 ## [0.20.0] - 2026-11-30
 
