@@ -847,3 +847,11 @@ test('Scenario: Resume - the skill plans --resume like a retry, keeps the branch
   assert.match(body, /`stalled`.*`limit_turns`.*`limit_minutes`.*`limit_cost`/);
   assert.ok(existsSync(root('scripts/resume-progress.mjs')));
 });
+
+test('Scenario: The installation fails - exit 5 of go-worktree.mjs stops the interactive run with its message and no failure on the issue', () => {
+  const exit5 = whereItRuns.slice(whereItRuns.indexOf('- Exit 5:'), whereItRuns.indexOf('- Any other exit'));
+  assert.match(exit5, /dependencies of the platform of the issue could not be installed/);
+  assert.match(exit5, /nothing was built or claimed/);
+  assert.match(exit5, /Show its message[^\n]*stop/);
+  assert.match(exit5, /record no failure on the issue/);
+});

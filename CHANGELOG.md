@@ -4,6 +4,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **A local build installs the dependencies of its new worktree before the developer runs (#247).** `/relevo:go` in a session and `go --local` install, when a path that the profile of the stack lists as `installed` is missing, from the lock file with the frozen command of the tool (npm, pnpm, Yarn, Composer, Flutter) and with install scripts disabled, only for the platform of the issue. A `node_modules` that links to the main checkout is replaced by an installation of its own. If the installation fails, its tool is missing or the folder has no lock file, the build stops before the developer (exit 5 of `go-worktree.mjs`), shows the error and removes the worktree. Cloud builds, `fix` and `review` are unchanged.
+
 ## [0.20.0] - 2026-11-30
 
 ### Added

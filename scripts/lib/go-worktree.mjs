@@ -8,8 +8,8 @@
 import { baseRef, localRefs } from './base-ref.mjs';
 import { stateDir, worktreePath } from './worktree-path.mjs';
 
-/** Exit codes of `go-worktree.mjs`. `exists` and `linked` are answers, not failures: the skill reads them. */
-export const EXIT = { ok: 0, failed: 1, usage: 2, exists: 3, linked: 4 };
+/** Exit codes of `go-worktree.mjs`. `exists` and `linked` are answers, not failures: the skill reads them. `install` is a stop before the developer: its messages say why. */
+export const EXIT = { ok: 0, failed: 1, usage: 2, exists: 3, linked: 4, install: 5 };
 
 const fail = (status, message) => ({ status, worktree: null, messages: [message] });
 // git prints progress ("Preparing worktree ...") before the reason, so the reason is the `fatal:` or `error:` line, or the last one.
@@ -36,8 +36,10 @@ function context(issue, runner) {
  * Make the worktree of an issue from `origin/<base>` (the local `<base>` in a files project). `linked` when the session is already in a linked worktree (the
  * build runs where it is), `exists` when the worktree of the issue is already there (the same issue twice).
  * `prepareState(dir) -> boolean` empties and creates the state folder of the build; `state` is its path, or null when it could not be made.
+ * `dependencies({ issue, worktree }) -> { status: 'none' | 'installed' | 'stop', messages }` installs what the platform of the issue needs
+ * (install-deps.mjs); on `stop` the worktree is removed, because nothing was built in it, and the exit is `install`.
  */
-export function createWorktree({ issue, config, runner, exists = () => false, prepareState = () => true }) {
+export function createWorktree({ issue, config, runner, exists = () => false, prepareState = () => true, dependencies = () => ({ status: 'none', messages: [] }) }) {
   const ctx = context(issue, runner);
   if (ctx.early) return ctx.early;
   if (ctx.linked) {
@@ -61,8 +63,17 @@ export function createWorktree({ issue, config, runner, exists = () => false, pr
   } catch (err) {
     return fail(EXIT.failed, `could not prepare the worktree: ${firstLine(err)}`);
   }
+  const deps = dependencies({ issue, worktree });
+  if (deps.status === 'stop') {
+    try {
+      runner.capture('git', ['worktree', 'remove', '--force', worktree], { cwd: ctx.repoRoot });
+    } catch (err) {
+      return { status: EXIT.install, worktree, messages: [...deps.messages, `could not remove ${worktree}: ${firstLine(err)}; run git worktree remove --force "${worktree}"`] };
+    }
+    return { status: EXIT.install, worktree: null, messages: deps.messages };
+  }
   const state = stateDir(ctx.repoRoot, issue);
-  return { status: EXIT.ok, worktree, base, state: prepareState(state) ? state : null, messages: [] };
+  return { status: EXIT.ok, worktree, base, state: prepareState(state) ? state : null, messages: deps.messages };
 }
 
 /** Remove the worktree of an issue, after a clean end. Run it from the main working tree, not from inside. The state folder stays. */

@@ -140,10 +140,13 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
  * Run it. Resolves { status, worktree, removed, messages } and never rejects for an expected problem; `messages` is
  * what was printed (`print` prints each as it comes). While the agent runs, a line is printed when the phase, the group, the
  * tasks or the newest lens or agent record changes, from the state folder and not from the agent. `dryRun` returns the plan.
+ * `dependencies({ issue, worktree }) -> { status: 'none' | 'installed' | 'stop', messages }` installs the dependencies of the platform of the issue
+ * (install-deps.mjs) once the worktree exists; on `stop` no agent starts, the worktree is removed and nothing was spent.
  */
 export async function runLocal({
   issue, config, runner, dryRun = false, retry = false, resume = false, agent = null, env: runtimeEnv = {}, exists = () => false,
   prepareSettings = null, removeSettings = null,
+  dependencies = () => ({ status: 'none', messages: [] }),
   state = NO_STATE, now = Date.now, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), intervalMs = PRINT_INTERVAL_MS, print = noop,
 }) {
   const messages = [];
@@ -196,6 +199,20 @@ export async function runLocal({
     return { status: 1, worktree: null, removed: false, messages: [...messages, `could not prepare the worktree: ${String(err.stderr ?? err.message).trim().split('\n')[0]}`] };
   }
   say(`building #${issue} in ${plan.worktree}`);
+
+  // Before the agent: a worktree with no dependencies cannot run the checks, and a build that stops there has already spent the model.
+  const deps = dependencies({ issue: String(issue), worktree: plan.worktree });
+  deps.messages.forEach(say);
+  if (deps.status === 'stop') {
+    let removed = true;
+    try {
+      runner.capture('git', ['worktree', 'remove', '--force', plan.worktree], { cwd: repoRoot });
+    } catch {
+      removed = false;
+      say(`could not remove the worktree: git worktree remove --force "${plan.worktree}"`);
+    }
+    return { status: 1, worktree: plan.worktree, removed, messages };
+  }
 
   // The id of the change comes from the title of the issue, as the planner derives it, so that the tasks can be counted.
   let id = null;
