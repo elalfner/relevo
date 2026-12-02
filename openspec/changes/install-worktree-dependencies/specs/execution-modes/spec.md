@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: A new worktree of a local build gets the dependencies of its platform
-Before the developer runs in the new worktree of a local build (an interactive `go`, or `go --local`), Relevo SHALL install the dependencies of the platform of the issue when a path that the profile of its stack lists as `installed` is missing. It SHALL say that it installs, use the frozen install of the lock file with install scripts disabled, and leave the main working tree unchanged.
+Before the developer runs in the new worktree of a local build (an interactive `go`, or `go --local`), Relevo SHALL install the dependencies of the platform of the issue when a path that the profile of its stack lists as `installed` is missing. It SHALL say that it installs, install from the lock file with its frozen command and install scripts disabled where the tool has them, and leave the main working tree unchanged.
 
 #### Scenario: A path of the platform is missing
 - **WHEN** Relevo creates the worktree of a build, the profile of the stack lists `node_modules` and the folder has none
@@ -20,6 +20,10 @@ Before the developer runs in the new worktree of a local build (an interactive `
 #### Scenario: Several platforms
 - **WHEN** the repository has several platforms
 - **THEN** only the dependencies of the platform of the issue are installed, in the folder of that platform
+
+#### Scenario: A Flutter lock made with another SDK
+- **WHEN** the platform is Flutter and its `pubspec.lock` was made with another SDK than the one of the machine
+- **THEN** the install keeps the versions of the lock that the SDK allows and does not stop for the packages that the SDK pins, and the message does not claim that scripts are disabled
 
 #### Scenario: A link to the main checkout
 - **WHEN** an installed path of the worktree is a link to the main checkout

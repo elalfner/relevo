@@ -12,13 +12,17 @@ import { join } from 'node:path';
 import { resolvePlatform } from './platform-of.mjs';
 import { resolveProfile } from './stack-profile.mjs';
 
-/** The frozen install of each lock file, first match wins. Every command skips the scripts of packages and of the project. */
+/**
+ * The install of each lock file, first match wins. The commands of npm, pnpm, Yarn and Composer are frozen and skip the scripts of packages and
+ * of the project. `pub get` has no scripts to skip and no frozen mode that survives a change of SDK: `--enforce-lockfile` refuses a lock made
+ * with another Flutter SDK, because the packages that the SDK pins change with it, so Flutter keeps the versions of the lock with a plain `pub get`.
+ */
 const LOCKS = [
   { file: 'package-lock.json', cmd: 'npm', args: ['ci', '--ignore-scripts'] },
   { file: 'pnpm-lock.yaml', cmd: 'pnpm', args: ['install', '--frozen-lockfile', '--ignore-scripts'] },
   { file: 'yarn.lock', cmd: 'yarn', args: ['install', '--immutable', '--mode=skip-build'], classic: ['install', '--frozen-lockfile', '--ignore-scripts'] },
   { file: 'composer.lock', cmd: 'composer', args: ['install', '--no-scripts', '--no-interaction'] },
-  { file: 'pubspec.lock', cmd: 'flutter', args: ['pub', 'get', '--enforce-lockfile'] },
+  { file: 'pubspec.lock', cmd: 'flutter', args: ['pub', 'get'], scripts: false },
 ];
 
 /** The lock files that Relevo installs from, for the message of a folder that has none. */
@@ -41,7 +45,7 @@ export function planInstall({ installed = [], folder, kind, readFile }) {
   }
   const berry = lock.classic && String(readFile(join(folder, lock.file))).includes('__metadata:');
   const args = lock.classic && !berry ? lock.classic : lock.args;
-  return { action: 'install', cmd: lock.cmd, args, links: state.filter((s) => s.kind === 'link').map((s) => join(folder, s.path)), missing };
+  return { action: 'install', cmd: lock.cmd, args, scriptsOff: lock.scripts !== false, links: state.filter((s) => s.kind === 'link').map((s) => join(folder, s.path)), missing };
 }
 
 // The tool prints its reason last; a long log is cut to its end.
@@ -53,7 +57,7 @@ function tail(err) {
 /** Run a plan of `planInstall`. Returns { ok, messages }; `messages` says what is installed and, on a failure, why it failed. Never throws. */
 export function installDependencies({ plan, folder, capture, unlink }) {
   const command = show(plan.cmd, plan.args);
-  const messages = [`installing the dependencies in ${folder} from its lock file, with install scripts disabled: ${command}`];
+  const messages = [`installing the dependencies in ${folder} from its lock file${plan.scriptsOff === false ? '' : ', with install scripts disabled'}: ${command}`];
   try {
     // Only the link goes: its target is the main checkout, which is not changed.
     plan.links.forEach((link) => unlink(link));

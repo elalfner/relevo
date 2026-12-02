@@ -15,7 +15,7 @@ test('Scenario: A path of the platform is missing - the frozen install of each l
     'package-lock.json': ['npm', ['ci', '--ignore-scripts']],
     'pnpm-lock.yaml': ['pnpm', ['install', '--frozen-lockfile', '--ignore-scripts']],
     'composer.lock': ['composer', ['install', '--no-scripts', '--no-interaction']],
-    'pubspec.lock': ['flutter', ['pub', 'get', '--enforce-lockfile']],
+    'pubspec.lock': ['flutter', ['pub', 'get']],
   };
   for (const [file, [cmd, args]] of Object.entries(expected)) {
     const p = plan(['node_modules'], { files: { [`${FOLDER}/${file}`]: '' } });
@@ -23,6 +23,15 @@ test('Scenario: A path of the platform is missing - the frozen install of each l
     assert.equal(p.cmd, cmd);
     assert.deepEqual(p.args, args);
   }
+});
+
+test('flutter keeps the versions of the lock with a plain pub get, and says nothing about scripts', () => {
+  const p = plan(['.dart_tool/package_config.json'], { files: { [`${FOLDER}/pubspec.lock`]: '' } });
+  assert.deepEqual(p.args, ['pub', 'get']);
+  assert.ok(!p.args.includes('--enforce-lockfile'));
+  const r = installDependencies({ plan: p, folder: FOLDER, capture: () => '', unlink: () => {} });
+  assert.match(r.messages[0], /from its lock file: flutter pub get$/);
+  assert.ok(!/scripts/.test(r.messages[0]));
 });
 
 test('yarn: Berry is told from the lock file, and each one skips scripts', () => {
