@@ -287,3 +287,19 @@ test('no install step runs when the session is already in a linked worktree or t
   assert.equal(createWorktree({ issue: '42', config, runner: fakeRunner(), exists: () => true, dependencies }).status, EXIT.exists);
   assert.equal(ran, false);
 });
+
+test('Scenario: --resume reuses the kept worktree with stranded work - nothing is made, installed or emptied', () => {
+  const runner = fakeRunner();
+  const prepared = [];
+  const r = createWorktree({ issue: '42', config, runner, exists: (p) => p === WORKTREE, reuse: ({ worktree }) => worktree === WORKTREE, prepareState: (d) => prepared.push(d),
+    dependencies: () => { throw new Error('no install in a kept worktree'); } });
+  assert.equal(r.status, EXIT.ok);
+  assert.equal(r.worktree, WORKTREE);
+  assert.equal(r.reused, true);
+  assert.deepEqual(prepared, [], 'the state folder keeps the baseline of the install');
+  assert.ok(!gitCalls(runner).some((a) => a.startsWith('fetch') || a.startsWith('worktree add') || a.startsWith('worktree prune')));
+});
+
+test('a kept worktree that holds no stranded work still answers "exists"', () => {
+  assert.equal(createWorktree({ issue: '42', config, runner: fakeRunner(), exists: (p) => p === WORKTREE, reuse: () => false }).status, EXIT.exists);
+});

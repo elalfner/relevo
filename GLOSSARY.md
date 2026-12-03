@@ -91,3 +91,7 @@ _Avoid_: secret, protected file ("protected path" means something else: what a d
 **Exempted name**:
 A name of the base list that a project takes out of the restriction with `restricted_paths_allow`. Only `google-services.json` and `GoogleService-Info.plist` can be one.
 _Avoid_: exception, whitelist
+
+**Stranded work**:
+Work that the developer finished in the kept worktree of an issue and that no commit holds, because a commit was refused.
+_Avoid_: lost work, dirty worktree, rescue

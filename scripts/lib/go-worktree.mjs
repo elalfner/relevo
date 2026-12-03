@@ -38,8 +38,10 @@ function context(issue, runner) {
  * `prepareState(dir) -> boolean` empties and creates the state folder of the build; `state` is its path, or null when it could not be made.
  * `dependencies({ issue, worktree }) -> { status: 'none' | 'installed' | 'stop', messages }` installs what the platform of the issue needs
  * (install-deps.mjs); on `stop` the worktree is removed, because nothing was built in it, and the exit is `install`.
+ * `reuse({ worktree }) -> boolean` says that the worktree that exists holds stranded work that `--resume` adopts: it is then entered as it is (nothing is made,
+ * installed or emptied, and its state folder is kept, since the baseline of the install is there) and the answer carries `reused: true`.
  */
-export function createWorktree({ issue, config, runner, exists = () => false, prepareState = () => true, dependencies = () => ({ status: 'none', messages: [] }) }) {
+export function createWorktree({ issue, config, runner, exists = () => false, reuse = () => false, prepareState = () => true, dependencies = () => ({ status: 'none', messages: [] }) }) {
   const ctx = context(issue, runner);
   if (ctx.early) return ctx.early;
   if (ctx.linked) {
@@ -48,6 +50,9 @@ export function createWorktree({ issue, config, runner, exists = () => false, pr
   const base = config.branches.base;
   const worktree = worktreePath(ctx.repoRoot, issue);
   if (exists(worktree)) {
+    if (reuse({ worktree })) {
+      return { status: EXIT.ok, worktree, base, state: stateDir(ctx.repoRoot, issue), reused: true, messages: [`using the kept worktree ${worktree}: the work in it is stranded work, and --resume adopts it`] };
+    }
     return {
       status: EXIT.exists,
       worktree,
