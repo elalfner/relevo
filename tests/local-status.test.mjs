@@ -57,6 +57,40 @@ test('Scenario: Build ended - how it ended, with the totals of the run', () => {
   assert.match(text, /18 turns/);
 });
 
+test('Scenario: Build ended with a breakdown - agents, models, quota and who ran it print after the line of totals', () => {
+  const m = machine();
+  writeBuildStart(m.dir, { issue: 42, changeId: '42-x', login: 'ana', now: T0 });
+  writeTotals(m.dir, {
+    turns: 18, cost: 1.5, tokens: 1500, agents: [{ name: 'main', turns: 18, cost: 1.5 }], models: [{ model: 'claude-opus-5-5', cost: 1.5 }],
+    quota: [{ window: 'five_hour', before: 10, after: 40 }],
+  });
+  writeBuildEnd(m.dir, { status: 0, now: T0 + 60000 });
+  const lines = m.status().lines;
+  const text = lines.join('\n');
+  assert.match(text, /By agent: main/);
+  assert.match(text, /Cost by model: claude-opus-5-5 \$1\.50/);
+  assert.match(text, /Quota: the 5-hour window went from 10 % to 40 %/);
+  assert.equal(lines.at(-1), 'Run by ana.');
+});
+
+test('Scenario: Build ended with totals only - no breakdown, no quota and no login, no error', () => {
+  const m = machine();
+  writeBuildStart(m.dir, { issue: 42, changeId: '42-x', now: T0 });
+  writeTotals(m.dir, { turns: 3, cost: 0.5, tokens: 100 });
+  writeBuildEnd(m.dir, { status: 0, now: T0 + 60000 });
+  const text = m.status().lines.join('\n');
+  assert.match(text, /3 turns/);
+  assert.doesNotMatch(text, /By agent|Quota|Run by/);
+});
+
+test('the status says who ran the build in the language of the project', () => {
+  const m = machine();
+  writeBuildStart(m.dir, { issue: 42, changeId: '42-x', login: 'ana', now: T0 });
+  writeBuildEnd(m.dir, { status: 0, now: T0 + 60000 });
+  const es = localStatus({ issue: 42, config: { ...config, language: 'es' }, capture: (c) => (c === 'git' ? `${m.repo}\n` : ''), state: realState, exists: (p) => spawnSync('test', ['-e', p]).status === 0, now: () => T0 + 8 * 60000 });
+  assert.equal(es.lines.at(-1), 'Ejecutado por ana.');
+});
+
 test('a build that ended without a class says its exit status', () => {
   const m = machine();
   writeBuildStart(m.dir, { issue: 42, changeId: null, now: T0 });

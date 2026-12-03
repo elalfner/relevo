@@ -228,7 +228,16 @@ export async function runLocal({
   // The progress folder of the build: emptied here so that it replaces the last one, outside every working tree, kept when the worktree goes.
   // A kept worktree keeps its state folder: the baseline of the install, which tells the work from the leftovers, is there.
   const stateOk = reused && exists(plan.state) ? true : state.prepare(plan.state);
-  if (stateOk) state.start(plan.state, { issue: Number(issue), changeId: id, now: now() });
+  // Who runs the build, from the same `gh` sign-in: left out when it cannot be read (a files project has no GitHub).
+  let login = null;
+  if (!localRefs(config)) {
+    try {
+      login = String(runner.capture('gh', ['api', 'user', '--jq', '.login'], { cwd: repoRoot })).trim() || null;
+    } catch {
+      login = null;
+    }
+  }
+  if (stateOk) state.start(plan.state, { issue: Number(issue), changeId: id, login, now: now() });
   else say(renderMessage('local_progress_off', {}, language));
   const env = stateOk ? { ...plan.env, RELEVO_PROGRESS_DIR: plan.state } : plan.env;
 
@@ -288,7 +297,14 @@ export async function runLocal({
     const totals = { turns: answer.usage.turns, cost: answer.usage.cost, tokens: answer.usage.tokens };
     const sentence = usageLine({ ...totals, cached: answer.usage.cached ?? null }, { language });
     if (sentence) say(sentence);
-    if (stateOk) state.totals(plan.state, totals);
+    // The state keeps everything the runner reported (agents, models, replicas, quota), not only the totals.
+    if (stateOk) {
+      try {
+        state.totals(plan.state, { ...answer.usage });
+      } catch {
+        // the state is a report: failing to write it never fails the build
+      }
+    }
   }
   if (stateOk) {
     try {

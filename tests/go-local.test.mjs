@@ -13,7 +13,7 @@ const { config } = loadConfig(readFileSync(`${root}templates/relevo.yml`, 'utf8'
 const REPO = '/home/me/code/shop';
 
 /** A fake runner: records every call; `fail` maps "cmd arg0 arg1" prefixes to errors, `streamStatus` is the run's exit status. */
-function fakeRunner({ fail = {}, streamStatus = 0, variable = null, stdout = '', whenRun = null, porcelain = '' } = {}) {
+function fakeRunner({ login = 'ana', fail = {}, streamStatus = 0, variable = null, stdout = '', whenRun = null, porcelain = '' } = {}) {
   const calls = [];
   return {
     calls,
@@ -23,6 +23,7 @@ function fakeRunner({ fail = {}, streamStatus = 0, variable = null, stdout = '',
       if (key in fail) throw Object.assign(new Error(fail[key].message ?? 'failed'), fail[key]);
       if (cmd === 'git' && args[0] === 'rev-parse') return `${REPO}\n`;
       if (cmd === 'git' && args[0] === 'status') return porcelain;
+      if (cmd === 'gh' && args[0] === 'api' && args[1] === 'user') return `${login}\n`;
       if (cmd === 'gh' && args[0] === 'variable') {
         if (variable === null) throw new Error('HTTP 404');
         return `${variable}\n`;
@@ -255,10 +256,11 @@ function scripted(snapshots, runnerOptions = {}) {
   let clock = 0;
   const saved = [];
   const totals = [];
+  const started = [];
   const state = {
     ...NO_STATE,
     snapshot: () => shown,
-    start: () => { shown = snapshots[next++] ?? null; },
+    start: (dir, info) => { started.push(info); shown = snapshots[next++] ?? null; },
     end: () => {},
     totals: (dir, t) => totals.push(t),
     save: (dir, s) => saved.push(s),
@@ -272,7 +274,7 @@ function scripted(snapshots, runnerOptions = {}) {
   };
   const runner = fakeRunner({ ...runnerOptions, whenRun: () => done });
   const lines = [];
-  return { runner, state, sleep, now: () => clock, lines, print: (m) => lines.push(m), saved, totals };
+  return { runner, state, sleep, now: () => clock, lines, print: (m) => lines.push(m), saved, totals, started };
 }
 const withTicks = (t, extra = {}) => run(t.runner, { state: t.state, sleep: t.sleep, now: t.now, print: t.print, ...extra });
 
@@ -366,8 +368,62 @@ test('Scenario: Totals reported - the answer and one sentence with turns, cost a
   assert.match(sentence, /18 turns/);
   assert.match(sentence, /about \$1\.23/);
   assert.match(sentence, /1,500 tokens/);
-  assert.deepEqual(t.totals, [{ turns: 18, cost: 1.23, tokens: 1500 }]);
-  assert.ok(!t.runner.calls.some((c) => c.cmd === 'gh' && /comment|api/.test(c.args.join(' '))), 'nothing is posted on the issue');
+  assert.deepEqual(t.totals, [{ turns: 18, cost: 1.23, tokens: 1500, cached: null }]);
+  assert.ok(!t.runner.calls.some((c) => c.cmd === 'gh' && /comment|api (?!user)/.test(c.args.join(' '))), 'nothing is posted on the issue');
+  assert.equal(r.status, 0);
+});
+
+const FULL = JSON.stringify({
+  type: 'result', result: 'done', num_turns: 5, total_cost_usd: 2, usage: { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 400 },
+  modelUsage: { 'claude-opus-5-5': { costUSD: 2 } },
+});
+
+test('Scenario: Breakdown reported - the state keeps the models, the cached tokens and the rest, not only three totals', async () => {
+  const t = scripted([snap()], { stdout: FULL });
+  await withTicks(t);
+  assert.equal(t.totals.length, 1);
+  assert.equal(t.totals[0].cached, 400);
+  assert.deepEqual(t.totals[0].models, [{ model: 'claude-opus-5-5', cost: 2 }]);
+});
+
+test('Scenario: Quota reported - the quota windows of the account are kept with the usage', async () => {
+  const summary = [
+    { type: 'rate_limit_event', rate_limit_info: { rateLimitType: 'five_hour', utilization: 0.1, resetsAt: 1790000000 } },
+    { type: 'result', num_turns: 7, usage: { input_tokens: 100, output_tokens: 50 } },
+    { type: 'rate_limit_event', rate_limit_info: { rateLimitType: 'five_hour', utilization: 0.4, resetsAt: 1790000000 } },
+  ].map((e) => JSON.stringify(e)).join('\n');
+  const agy = { ...config, agent: { build: 'antigravity' }, limits: { ...config.limits, run_max_tokens: 2000000 } };
+  const t = scripted([snap()], { summary, stdout: 'done' });
+  await runLocal({ issue: '42', config: agy, runner: t.runner, state: t.state, sleep: t.sleep, now: t.now, print: t.print });
+  assert.equal(t.totals[0].quota[0].window, 'five_hour');
+  assert.equal(t.totals[0].quota[0].before, 10);
+  assert.equal(t.totals[0].quota[0].after, 40);
+});
+
+test('Scenario: No quota or no breakdown - what was not reported is left out, with no error', async () => {
+  const t = scripted([snap()], { stdout: ANSWER });
+  const r = await withTicks(t);
+  assert.ok(!('quota' in t.totals[0]) && !('agents' in t.totals[0]) && !('models' in t.totals[0]));
+  assert.equal(r.status, 0);
+});
+
+test('Scenario: Who ran the build - the login of the gh sign-in is recorded at the start', async () => {
+  const t = scripted([snap()], { login: 'ana' });
+  await withTicks(t);
+  assert.equal(t.started[0].login, 'ana');
+});
+
+test('Scenario: The login cannot be read - it is left out and the build goes on', async () => {
+  const t = scripted([snap()], { fail: { 'gh api user': { message: 'HTTP 401' } } });
+  const r = await withTicks(t);
+  assert.equal(t.started[0].login, null);
+  assert.equal(r.status, 0);
+});
+
+test('Scenario: The state cannot be written - a throwing totals writer never fails the build', async () => {
+  const t = scripted([snap()], { stdout: ANSWER });
+  t.state.totals = () => { throw new Error('disk full'); };
+  const r = await withTicks(t);
   assert.equal(r.status, 0);
 });
 
@@ -386,7 +442,7 @@ test('the Antigravity path reads the summary of the guard', async () => {
   const t = scripted([snap()], { summary, stdout: 'done' });
   await runLocal({ issue: '42', config: agy, runner: t.runner, state: t.state, sleep: t.sleep, now: t.now, print: t.print });
   assert.match(t.lines.find((l) => /This run used/.test(l)), /7 turns.*150 tokens/);
-  assert.deepEqual(t.totals, [{ turns: 7, cost: null, tokens: 150 }]);
+  assert.deepEqual(t.totals, [{ turns: 7, cost: null, tokens: 150, cached: 0 }]);
 });
 
 test('the last snapshot is written at the end, before the worktree goes, so that its tasks stay readable', async () => {
