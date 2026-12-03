@@ -114,3 +114,18 @@ export const realState = {
     }
   },
 };
+
+/** How long a local build may be quiet before `--resume` takes it as abandoned: more than this, never exactly this. */
+export const QUIET_MINUTES = 15;
+
+/**
+ * Whether a local build that is still `building` can be resumed: its `ended.json` exists, or it does not and the last change of the
+ * build is more than 15 minutes old. With no state at all (`lastChange` null) it cannot be told: not abandoned, `known: false`.
+ * Returns { abandoned, minutes, known }; `minutes` is how long ago the build last changed (null when unknown).
+ */
+export function abandonedBuild({ ended, lastChange, now = Date.now() }) {
+  const minutes = Number.isFinite(lastChange) ? Math.max(0, Math.floor((now - lastChange) / 60000)) : null;
+  if (ended) return { abandoned: true, minutes, known: true };
+  if (minutes === null) return { abandoned: false, minutes: null, known: false };
+  return { abandoned: now - lastChange > QUIET_MINUTES * 60000, minutes, known: true };
+}

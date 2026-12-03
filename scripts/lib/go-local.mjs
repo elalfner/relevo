@@ -19,6 +19,9 @@ import { subagentTurns } from './run-budget.mjs';
 import { readUsage, usageLine } from './run-usage.mjs';
 import { runFlags } from './run-flags.mjs';
 import { WORKTREES_FOLDER, stateDir, worktreePath } from './worktree-path.mjs';
+import { abandonedBuild } from './build-state.mjs';
+import { resolveLabelNames } from './labels.mjs';
+import { isSaved } from './local-rescue.mjs';
 
 export { WORKTREES_FOLDER };
 // The guard is part of the plugin, not of the project that is built, so it is found next to this file.
@@ -144,10 +147,13 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
  * tasks or the newest lens or agent record changes, from the state folder and not from the agent. `dryRun` returns the plan.
  * `dependencies({ issue, worktree }) -> { status: 'none' | 'installed' | 'stop', messages }` installs the dependencies of the platform of the issue
  * (install-deps.mjs) once the worktree exists; on `stop` no agent starts, the worktree is removed and nothing was spent.
+ * `rescue({ issue, worktree }) -> { state, commit, detail }` keeps the uncommitted work of a worktree (rescue-local.mjs); `stateTracker` moves the labels of the
+ * issue. With a rescue, a run that ends with an error keeps its work and the issue becomes `build-failed`, and `--resume` saves the work of an old worktree
+ * and takes a `building` and `local` issue that was abandoned.
  */
 export async function runLocal({
   issue, config, runner, dryRun = false, retry = false, resume = false, agent = null, env: runtimeEnv = {}, exists = () => false, reuse = () => false,
-  prepareSettings = null, removeSettings = null,
+  prepareSettings = null, removeSettings = null, rescue = null, stateTracker = null,
   dependencies = () => ({ status: 'none', messages: [] }), tracker = null,
   state = NO_STATE, now = Date.now, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), intervalMs = PRINT_INTERVAL_MS, print = noop,
 }) {
@@ -180,9 +186,87 @@ export async function runLocal({
     say(`command: ${plan.claude[0]} ${plan.claude[1].map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')}`);
     return { status: 0, worktree: plan.worktree, removed: false, messages };
   }
-  // `--resume` enters the kept worktree that holds stranded work instead of making a second one: nothing is made, installed or emptied.
-  const reused = resume && exists(plan.worktree) && reuse({ worktree: plan.worktree });
-  if (exists(plan.worktree) && !reused) {
+  const names = resolveLabelNames(config.labels);
+  const filesProject = localRefs(config);
+  const labelsOf = () => {
+    try {
+      return (stateTracker.issueGet(String(issue), 'labels').labels ?? []).map((l) => l.name ?? l);
+    } catch {
+      return null;
+    }
+  };
+  const isLocalBuilding = (labels) => Boolean(labels) && labels.includes(names.building) && labels.includes(names.local);
+  const moveToFailed = () => stateTracker.stateSet(String(issue), { add: [names['build-failed']], remove: [names.building, names.local] });
+  const rescueOf = () => {
+    try {
+      return rescue({ issue: String(issue), worktree: plan.worktree });
+    } catch (err) {
+      return { state: 'not_pushed', detail: `the rescue failed: ${String(err?.message ?? err).split('\n')[0].slice(0, 200)}` };
+    }
+  };
+  const dirty = () => {
+    try {
+      return String(runner.capture('git', ['status', '--porcelain'], { cwd: plan.worktree })).trim() !== '';
+    } catch {
+      return true;
+    }
+  };
+
+  // `--resume` of an issue that is still `building` and `local`: a build that ended, or has been quiet for more than 15 minutes, is abandoned
+  // and is resumed as a `build-failed` one; one that seems to be running is refused and nothing changes. There is no way to force it.
+  let abandoned = false;
+  // Nothing of an old worktree is touched before the issue is known to be resumable: an issue whose labels cannot be read, or that is
+  // neither `build-failed` nor a `building` and `local` build, is left alone (the planner would refuse it after the work was moved).
+  const labels = resume && stateTracker ? labelsOf() : null;
+  if (resume && stateTracker && (!labels || !(labels.includes(names['build-failed']) || isLocalBuilding(labels)))) {
+    return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_unknown', { issue }, language)] };
+  }
+  if (resume && stateTracker && isLocalBuilding(labels)) {
+    let snapshot = null;
+    try {
+      snapshot = state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: null, now: now() });
+    } catch {
+      snapshot = null;
+    }
+    const verdict = abandonedBuild({ ended: snapshot?.ended ?? null, lastChange: snapshot?.lastChange ?? null, now: now() });
+    if (!verdict.known) return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_no_state', { issue }, language)] };
+    if (!verdict.abandoned) return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_running', { issue, minutes: verdict.minutes }, language)] };
+    abandoned = true;
+  }
+
+  // `--resume` saves the work of an old worktree before it continues: committed as `wip: stopped by limit`, pushed without force, and only then
+  // is the worktree removed. A clean one is removed without a rescue. When the work cannot be saved nothing is deleted and the run stops.
+  let replaced = false;
+  if (resume && rescue && exists(plan.worktree)) {
+    if (dirty()) {
+      const saved = rescueOf();
+      if (!isSaved(saved, { files: filesProject })) {
+        say(renderMessage('local_rescue_failed', { issue, detail: saved?.detail || saved?.state || 'unknown' }, language));
+        return { status: 2, worktree: plan.worktree, removed: false, messages };
+      }
+      if (saved.detail) say(saved.detail);
+    }
+    try {
+      runner.capture('git', ['worktree', 'remove', '--force', plan.worktree], { cwd: repoRoot });
+    } catch {
+      say(`could not remove the old worktree: ${plan.worktree}`);
+      return { status: 2, worktree: plan.worktree, removed: false, messages };
+    }
+    replaced = true;
+  }
+  if (abandoned) {
+    try {
+      moveToFailed();
+    } catch (err) {
+      say(`could not move #${issue} to build-failed: ${String(err?.message ?? err).split('\n')[0].slice(0, 160)}`);
+      return { status: 2, worktree: null, removed: false, messages };
+    }
+  }
+
+  // Without a rescue, `--resume` enters the kept worktree that holds stranded work instead of making a second one: nothing is made, installed or emptied.
+  const reused = !rescue && resume && exists(plan.worktree) && reuse({ worktree: plan.worktree });
+  if (exists(plan.worktree) && !reused && !replaced) {
+    if (rescue && dirty()) return { status: 2, worktree: plan.worktree, removed: false, messages: [renderMessage('local_worktree_has_work', { worktree: plan.worktree, issue }, language)] };
     return { status: 2, worktree: plan.worktree, removed: false, messages: [`${plan.worktree} already exists: finish or remove that run first (git worktree remove --force "${plan.worktree}")`] };
   }
 
@@ -346,6 +430,24 @@ export async function runLocal({
       reporter.close({ status, usage: answer.usage });
     } catch {
       // publishing never stops the build
+    }
+  }
+
+  // A run that ended with an error keeps its work: committed as `wip: stopped by limit` and pushed without force, and a `building` and `local`
+  // issue becomes `build-failed` with no comment. When the work cannot be saved nothing changes: the worktree and the labels stay.
+  if (status !== 0 && rescue) {
+    const saved = rescueOf();
+    if (isSaved(saved, { files: filesProject })) {
+      if (stateTracker && isLocalBuilding(labelsOf())) {
+        try {
+          moveToFailed();
+          say(renderMessage('local_rescued', { issue, detail: saved.detail || 'nothing was left to save' }, language));
+        } catch (err) {
+          say(`the work was saved but #${issue} could not be moved to build-failed: ${String(err?.message ?? err).split('\n')[0].slice(0, 160)}`);
+        }
+      }
+    } else {
+      say(renderMessage('local_rescue_failed', { issue, detail: saved?.detail || saved?.state || 'unknown' }, language));
     }
   }
 
