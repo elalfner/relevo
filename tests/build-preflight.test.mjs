@@ -106,6 +106,37 @@ test('a workflow, the configuration and a skills folder are protected whatever t
   });
 });
 
+test('Scenario: A hard-protected path with a verb outside the list - the task is refused with the task and the path', () => {
+  const task = '1.3 Declarar archivo_invalido en review.expected_errors de .relevo/stacks/nhost.md';
+  const r = specStage(task);
+  assert.deepEqual([r.decision, r.reason], ['needs-spec', 'policy']);
+  assert.deepEqual(r.findings.map((f) => [f.path, f.tier]), [['.relevo/stacks/nhost.md', 'hard']]);
+  assert.match(missingText(r), /task "1\.3 Declarar .*" changes \.relevo\/stacks\/nhost\.md, a protected path/);
+  assert.equal(specStage('Update `.relevo/stacks/nhost.md` with the new error').decision, 'needs-spec', 'a verb of the list still blocks');
+  assert.equal(specStage('Declarar el error en `.relevo/stacks/nhost.md`').decision, 'needs-spec', 'a code span counts');
+});
+
+test('Scenario: A hard-protected path as a source - a source phrase, the design or a task with no path do not block', () => {
+  assert.equal(specStage('Declarar el error en src/errors.js según .relevo/stacks/nhost.md').decision, 'ok');
+  assert.equal(specStage('Declare the error in src/errors.js, as in .relevo/stacks/nhost.md').decision, 'ok');
+  assert.equal(specStage('Declarar el error en src/errors.js', { designText: 'Copia el formato de .relevo/stacks/nhost.md' }).decision, 'ok');
+  assert.equal(specStage('Declarar el error en la capa de datos').decision, 'ok');
+});
+
+test('Scenario: A hard-protected path in Allow-paths - it still blocks and says a person makes the edit', () => {
+  const r = specStage('Declarar el error en .relevo/stacks/nhost.md', { allow: ['.relevo/stacks/nhost.md'] });
+  assert.equal(r.decision, 'needs-spec');
+  assert.match(missingText(r), /a person makes that edit and the task leaves it out/);
+  assert.doesNotMatch(missingText(specStage('Declarar el error en .relevo/stacks/nhost.md')), /a person makes that edit/);
+});
+
+test('Scenario: Another path with a verb outside the list, and a line with several paths', () => {
+  assert.equal(specStage('Declarar el error en src/errors.js').decision, 'ok');
+  assert.equal(specStage('Declarar el error en src/errors.js').findings.length, 0);
+  const r = specStage('Declarar el error en src/errors.js y en .relevo/stacks/nhost.md');
+  assert.deepEqual(r.findings.map((f) => f.path), ['.relevo/stacks/nhost.md']);
+});
+
 test('Scenario: A dependency the issue allowed - a manifest in Allow-paths passes, and without it the task is refused', () => {
   const line = 'Add the chart library to package.json';
   assert.equal(specStage(line, { allow: ['package.json', 'package-lock.json'] }).decision, 'ok');
@@ -122,14 +153,15 @@ test('a task that adds a dependency without naming its file is refused unless th
   assert.equal(specStage('Añadir la dependencia de gráficos').findings[0].kind, 'dependency');
 });
 
-test('Scenario: A path only mentioned - a task that reads the file, or a file in prose or in the design, does not block', () => {
-  const r = checkSpecStage({ tasksText: `# Tasks\n\nThe design says CLAUDE.md must not change; see .github/workflows/ci.yml.\n\n- [ ] 1.1 Read CLAUDE.md and follow its rules\n- [ ] 1.2 Add the total to the screen, as the rules in CLAUDE.md say\n`, rulesFile: 'CLAUDE.md' });
+test('Scenario: A path only mentioned - a source phrase, a file in prose or in the design does not block', () => {
+  const r = checkSpecStage({ tasksText: `# Tasks\n\nThe design says CLAUDE.md must not change; see .github/workflows/ci.yml.\n\n- [ ] 1.1 Add the total to the screen, following CLAUDE.md\n- [ ] 1.2 Add the total to the screen, as the rules in CLAUDE.md say\n`, rulesFile: 'CLAUDE.md' });
   assert.deepEqual([r.decision, r.findings], ['ok', []]);
 });
 
 test('the verbs of the repository language count: Spanish verbs are read too', () => {
   assert.equal(specStage('Actualizar CLAUDE.md con la regla nueva', { rulesFile: 'CLAUDE.md' }).decision, 'needs-spec');
-  assert.equal(specStage('Leer CLAUDE.md antes de empezar', { rulesFile: 'CLAUDE.md' }).decision, 'ok');
+  assert.equal(specStage('Leer CLAUDE.md antes de empezar', { rulesFile: 'CLAUDE.md' }).decision, 'needs-spec', 'a hard path named with no source phrase blocks: an accepted false positive');
+  assert.equal(specStage('Leer las reglas, según CLAUDE.md', { rulesFile: 'CLAUDE.md' }).decision, 'ok');
 });
 
 test('a restricted file in a task is refused', () => {

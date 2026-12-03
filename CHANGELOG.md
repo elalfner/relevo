@@ -4,6 +4,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **The spec check blocks a task that names a hard-protected path whatever its verb (#256).** In `build-preflight.mjs --stage spec`, a task line that names a hard-protected path (for example under `.relevo/`) now ends in `needs-spec` with the reason `policy` before the developer runs, even when its verb is not in the verb list (such as "Declarar"). A path inside a phrase that only points to a source (`as`, `según`, `como`…) and a path only in the design do not block; a path listed in `Allow-paths:` still blocks and the comment says that a person makes that edit. Other paths and the soft tier keep the verb list. The guards of the commit are unchanged.
+
 ## [0.21.0] - 2026-12-02
 
 ### Changed

@@ -11,7 +11,7 @@
 // let a protected change through.
 
 import { parseExternalInputs, parseIssueBody } from './issue-parse.mjs';
-import { checkProtected, isSoftProtected, matchesGlob } from './protected-paths.mjs';
+import { checkProtected, hardPathsInAllow, hardRule, isSoftProtected, matchesGlob } from './protected-paths.mjs';
 import { checkRestricted, restrictedList } from './restricted-paths.mjs';
 import { conflictText, findConflicts } from './rule-conflicts.mjs';
 import { patternFinding } from './pattern.mjs';
@@ -107,6 +107,17 @@ export function changedPaths(line) {
   return [...after.matchAll(TOKEN)].map((m) => cleanToken(m[1] ?? m[2] ?? m[3])).filter(looksLikePath);
 }
 
+/**
+ * The hard-protected paths that a task line names, whatever its verb: the verb list always misses some verb, and a miss
+ * costs a whole group of work. A path inside a phrase that only points to a source does not count.
+ */
+export function hardNamedPaths(line, { rulesFile = null, platformPaths = [] } = {}) {
+  let text = String(line);
+  const cut = REFERENCE_PHRASE.exec(text);
+  if (cut) text = text.slice(0, cut.index);
+  return pathTokens(text).filter((path) => hardRule(path, { rulesFile, platformPaths }));
+}
+
 /** Every path-like token of a line, changed or not: for a reader that wants the paths a line names. */
 export const pathTokens = (line) => [...String(line).matchAll(TOKEN)].map((m) => cleanToken(m[1] ?? m[2] ?? m[3])).filter(looksLikePath);
 
@@ -132,8 +143,14 @@ export function checkSpecStage({ tasksText, allow = [], rulesFile = null, platfo
     if (!line) return;
     const task = line.text;
     const paths = changedPaths(task);
-    const protectedViolations = checkProtected(paths, { allow, rulesFile, platformPaths }).violations;
-    protectedViolations.forEach((v) => findings.push({ kind: 'path', task, path: v.path, tier: v.tier, rule: v.rule }));
+    const hardNamed = hardNamedPaths(task, { rulesFile, platformPaths });
+    const protectedViolations = checkProtected([...new Set([...paths, ...hardNamed])], { allow, rulesFile, platformPaths }).violations;
+    const allowedHard = hardPathsInAllow(allow, { rulesFile, platformPaths });
+    protectedViolations.forEach((v) => {
+      const finding = { kind: 'path', task, path: v.path, tier: v.tier, rule: v.rule };
+      if (v.tier === 'hard' && allowedHard.length > 0 && allow.some((entry) => matchesGlob(v.path, entry))) finding.allowed = true;
+      findings.push(finding);
+    });
     checkRestricted(paths, restricted).violations.forEach((v) => findings.push({ kind: 'path', task, path: v.path, tier: 'restricted', rule: v.rule }));
     const namesManifest = paths.some(isSoftProtected);
     if (!namesManifest && DEPENDENCY.test(task) && !allow.some((entry) => ['package.json', 'composer.json', 'pubspec.yaml', 'Gemfile'].some((f) => matchesGlob(f, entry)))) {
@@ -159,7 +176,8 @@ export function missingText(result) {
     if (f.kind === 'input') return `External input ${f.input_kind} \`${f.name}\`: ${f.detail}`;
     if (f.kind === 'dependency') return `task "${f.task}" adds a dependency, but the issue has no Allow-paths: line for its manifest`;
     const why = f.tier === 'soft' ? 'a dependency file that the issue does not allow in Allow-paths:' : f.tier === 'restricted' ? 'a restricted file that no run reads or changes' : `a protected path (${f.rule}) that an unattended run never changes`;
-    return `task "${f.task}" changes ${f.path}, ${why}`;
+    const note = f.allowed ? '; Allow-paths: never allows it, so a person makes that edit and the task leaves it out' : '';
+    return `task "${f.task}" changes ${f.path}, ${why}${note}`;
   });
   return lines.join('; ');
 }
