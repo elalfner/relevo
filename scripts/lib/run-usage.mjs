@@ -510,6 +510,23 @@ export function parseUsageMarker(comment) {
 }
 
 /**
+ * The figures of one Build report of a local build (#260), or null. The comment is by a person, so the check of the bot is
+ * replaced by two others: it carries the `relevo:build-report` marker and its one usage marker says `local: true`. A report
+ * that is still running or ended with unknown usage has no usage marker and gives null.
+ */
+export function parseLocalUsage(comment) {
+  if (!/<!-- relevo:build-report \{/.test(String(comment?.body ?? ''))) return null;
+  const found = [...String(comment.body).matchAll(MARKER_RE)];
+  if (found.length !== 1) return null;
+  try {
+    if (JSON.parse(found[0][1])?.local !== true) return null;
+  } catch {
+    return null;
+  }
+  return parseUsageMarker({ ...comment, user: { ...comment.user, type: 'Bot' } });
+}
+
+/**
  * How the runs of a window ended and where their time went: { byClass, phaseSeconds, withRecord, withoutRecord }.
  * A run without a class and without phases (a comment from before they existed) counts under `withoutRecord`.
  */

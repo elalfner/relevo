@@ -255,6 +255,7 @@ export async function runLocal({
       reporter.publish({
         key: snapshot ? snapshotKey(snapshot) : 'start',
         line: snapshot ? progressLine(snapshot, null, language) : '',
+        progress: snapshot ? { phase: snapshot.phase, group: snapshot.group, tasks: snapshot.tasks, minutes: snapshot.minutes } : null,
         live: agents.length ? { turns: subagentTurns(agents), tokens: tokens.length ? tokens.reduce((sum, a) => sum + a.tokens, 0) : null } : null,
       });
     } catch {

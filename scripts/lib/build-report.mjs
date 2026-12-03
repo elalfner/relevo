@@ -19,6 +19,16 @@ const total = (attempts, key) => {
   return have.length ? have.reduce((sum, v) => sum + v, 0) : null;
 };
 
+// The progress a running build writes in the marker: { phase, group, tasks, minutes }, each part optional. Dropped when it is not well formed.
+function readProgress(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+  const phase = p.phase && typeof p.phase === 'object' && typeof p.phase.phase === 'string' ? { phase: p.phase.phase, attempt: finite(p.phase.attempt), of: finite(p.phase.of) } : null;
+  const pair = (v, a, b) => (v && finite(v[a]) !== null && finite(v[b]) !== null ? { [a]: v[a], [b]: v[b] } : null);
+  const minutes = finite(p.minutes);
+  if (!phase || minutes === null) return null;
+  return { phase, group: pair(p.group, 'group', 'of'), tasks: pair(p.tasks, 'done', 'total'), minutes };
+}
+
 /** The attempts a Build report body carries in its hidden marker, or null when it carries none. Read as data: what is not well formed is dropped. */
 export function parseReport(body) {
   const found = MARKER_RE.exec(String(body ?? ''));
@@ -29,7 +39,7 @@ export function parseReport(body) {
     const attempts = data.attempts
       .filter((a) => a && typeof a === 'object' && ['running', 'ok', 'failed', 'interrupted'].includes(a.result))
       .map((a) => ({ result: a.result, status: finite(a.status), turns: finite(a.turns), cost: finite(a.cost), tokens: finite(a.tokens) }));
-    return { attempts };
+    return { attempts, progress: readProgress(data.progress) };
   } catch {
     return null;
   }
@@ -40,7 +50,7 @@ export function parseReport(body) {
  * build; `now` is the time of the edit; `final` is true for the closing edit, which holds `usage` (null when the runner
  * reported none). While the build runs `live` ({ turns, tokens }) shows what is known so far and never the cost.
  */
-export function renderReport({ attempts, line = '', login = null, language = 'en', now, final = false, usage = null, live = null }) {
+export function renderReport({ attempts, progress = null, line = '', login = null, language = 'en', now, final = false, usage = null, live = null }) {
   const t = (key, vars) => usagePhrase(language, key, vars);
   const lines = [`**${t('report_title')}**`];
   if (login) lines.push(t('run_by', { login: `@${login}` }));
@@ -70,7 +80,7 @@ export function renderReport({ attempts, line = '', login = null, language = 'en
     lines.push(login ? t('report_local_note', { login: `@${login}` }) : t('report_local_note_anonymous'));
   }
   lines.push(t('report_edited', { at: formatUtc(now) }));
-  const hidden = `<!-- relevo:build-report ${JSON.stringify({ attempts })} -->`;
+  const hidden = `<!-- relevo:build-report ${JSON.stringify(!final && progress ? { attempts, progress } : { attempts })} -->`;
   return [lines.join('\n\n'), marker, hidden].filter(Boolean).join('\n');
 }
 
@@ -147,13 +157,13 @@ export function createReporter({ tracker, issue, login = null, language = 'en', 
 
   return {
     /** `key` tells whether something changed, `line` is the progress line, `live` the turns and tokens known so far. Returns true when it wrote. */
-    publish({ key, line, live = null }) {
+    publish({ key, line, live = null, progress = null }) {
       begin();
       const at = now();
       if (id !== null && key === lastKey) return false;
       if (id !== null && lastEditAt !== null && at - lastEditAt < intervalMs) return false;
       try {
-        write(renderReport({ attempts, line, login, language, now: at, live }));
+        write(renderReport({ attempts, progress, line, login, language, now: at, live }));
         lastKey = key;
         lastEditAt = at;
         return true;

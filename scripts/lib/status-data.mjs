@@ -6,7 +6,8 @@ import { LABELS, resolveLabelNames } from './labels.mjs';
 import { parseIssueBody } from './issue-parse.mjs';
 import { cloudBuilds, CLOUD_VARIABLE, credentialMode } from './execution-mode.mjs';
 import { labelEvent } from './github.mjs';
-import { parseUsageMarker, USAGE_DAYS } from './run-usage.mjs';
+import { parseLocalUsage, parseUsageMarker, USAGE_DAYS } from './run-usage.mjs';
+import { parseReport } from './build-report.mjs';
 import { parseRecord } from './qa-record.mjs';
 import { STAGE_DAYS, stagesOfIssue } from './stages.mjs';
 import { BEHIND_ALERT } from './status.mjs';
@@ -29,10 +30,10 @@ export function gatherRuns({ gh, repo, now = new Date() }) {
   try {
     const comments = paged(gh, `repos/${repo}/issues/comments?since=${encodeURIComponent(new Date(from).toISOString())}&per_page=100`)
       .filter((c) => Date.parse(c.created_at) >= from);
-    return { usage: comments.map(parseUsageMarker).filter(Boolean), qaRecords: comments.map(parseRecord).filter(Boolean) };
+    return { usage: comments.map(parseUsageMarker).filter(Boolean), qaRecords: comments.map(parseRecord).filter(Boolean), localUsage: comments.map(parseLocalUsage).filter(Boolean) };
   } catch (err) {
     process.stderr.write(`could not read the usage of the runs: ${reasonOf(err)}\n`);
-    return { usage: [], qaRecords: [] };
+    return { usage: [], qaRecords: [], localUsage: [] };
   }
 }
 
@@ -104,6 +105,20 @@ export function gatherStatus({ gh, ghLinks = gh, repo, config, withUsage = false
       i.local_by = labelEvent(paged(gh, `repos/${repo}/issues/${i.number}/timeline?per_page=100`), names.local).by;
     } catch {
       i.local_by = null;
+    }
+  });
+  // The Build report of a local build: the newest comment with its marker, by whoever runs the build. Not being able to read it leaves
+  // the issue as a build on another machine without progress; it is not a read that fails (the report may not exist yet).
+  issues.filter((i) => i.labels.includes(names.building) && i.labels.includes(names.local)).forEach((i) => {
+    try {
+      const found = paged(gh, `repos/${repo}/issues/${i.number}/comments?per_page=100`)
+        .filter((c) => parseReport(c.body)).sort((a, b) => Date.parse(a.created_at ?? 0) - Date.parse(b.created_at ?? 0)).pop();
+      if (found) {
+        const parsed = parseReport(found.body);
+        i.build_report = { by: found.user?.login ?? null, updatedAt: found.updated_at ?? found.created_at ?? null, attempts: parsed.attempts, progress: parsed.progress };
+      }
+    } catch {
+      i.build_report = null;
     }
   });
   // A claimed build past the alert time either waits for a runner or stopped reporting: only then is its progress comment read.
