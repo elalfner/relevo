@@ -95,3 +95,7 @@ _Avoid_: exception, whitelist
 **Stranded work**:
 Work that the developer finished in the kept worktree of an issue and that no commit holds, because a commit was refused.
 _Avoid_: lost work, dirty worktree, rescue
+
+**Build report**:
+The one comment of an issue that says how a local build is going and, when it ends, what it consumed. It is edited in place.
+_Avoid_: progress comment, status comment, usage comment

@@ -4,6 +4,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **A local build publishes a Build report on the issue (#259).** With `tracker: github`, `go-local.mjs` creates one comment on the issue when the build starts, with the GitHub login of the person who runs it, the phase and the minutes so far, and edits that same comment when the phase, the group, the tasks done or an agent change, at most once every 60 seconds and always once more when the build ends. The closing edit holds the usage sentence and the `relevo:usage` marker of the cloud comment (now with `local` and `by`), the quota windows when the runner reported them, and a note that it was a local build; with no usage it says so and carries no marker. `--resume` and `--retry` edit the same comment, add the totals and list every attempt with its result. A failure to publish is said once and never stops the build; a deleted comment is created again; a `files` project publishes nothing. The tracker gets the verbs `commentCreate` and `commentEdit` (`comment-create` and `comment-edit` in `tracker.mjs`), and `gh api` now works through the script client in a web session. The digest does not count this comment yet. `GLOSSARY.md` defines **Build report**.
+
 ### Changed
 
 - **A local build keeps its full consumption and who ran it (#258).** `go-local.mjs` used to keep only turns, cost and tokens of the final answer. The state of the build (`totals.json`) now keeps everything `readUsage` returns (cached tokens, agents, models, replicas and the quota windows of the account when the runner reports them), and `build.json` records the GitHub login of the person who ran it, read with `gh api user` (left out when `gh` cannot say; a files project has none). `go-local.mjs status <issue>` prints, after the line it prints today, the breakdown by agent and by model, the quota windows and `Run by <login>.` in the language of the project. Nothing is posted to the issue, and failing to read or write any of it never fails the build. The terminal sentence at the end of a build is unchanged.

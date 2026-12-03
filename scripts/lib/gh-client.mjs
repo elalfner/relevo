@@ -12,6 +12,8 @@ const realGh = (args, input, run) => run('gh', args, { encoding: 'utf8', input, 
 export function ghClient({ env = process.env, run = execFileSync } = {}) {
   if (!isRemote(env)) return (args, input) => realGh(args, input, run);
   return (args, input) => {
+    // The REST API is what a web session allows: `gh api` runs as it is, the way gh-web.mjs hands it on.
+    if (args[0] === 'api') return realGh(args, input, run);
     const out = [];
     const err = [];
     const code = main(args, {

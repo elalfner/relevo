@@ -109,6 +109,8 @@ const result = await runLocal({
   removeSettings: (p) => rmSync(p, { force: true }),
   exists: existsSync,
   reuse: ({ worktree }) => findStranded({ issue: Number(issue), configPath })?.worktree === worktree,
+  // The Build report goes through the tracker of the project; a files project has none to publish on.
+  tracker: loaded.config.tracker === 'github' ? (() => { try { return loadTracker({ configPath }).tracker; } catch { return null; } })() : null,
   state: realState,
   print: (m) => { printed += 1; console.log(m); },
 });

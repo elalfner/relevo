@@ -105,6 +105,8 @@ test('Scenario: Log with usage - the marker carries the figures of the sentence,
   const usage = readUsage(ARRAY);
   assert.deepEqual(figuresOf(usageMarker(usage)), { turns: 37, cost: 1.8234, tokens: 123000, notional: false });
   assert.equal(figuresOf(usageMarker(usage, { subscription: true })).notional, true);
+  assert.deepEqual(figuresOf(usageMarker(usage, { local: { by: 'ana' } })), { turns: 37, cost: 1.8234, tokens: 123000, notional: false, local: true, by: 'ana' });
+  assert.equal(figuresOf(usageMarker(usage, { local: {} })).by, undefined, 'without a login the marker says only that it was local');
   const cached = readUsage(JSON.stringify({ type: 'result', num_turns: 2, usage: { output_tokens: 5, cache_read_input_tokens: 90 } }));
   assert.equal(figuresOf(usageMarker(cached)).cached, 90);
 });

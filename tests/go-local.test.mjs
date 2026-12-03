@@ -596,3 +596,81 @@ test('a worktree that exists without stranded work, or without --resume, still s
   assert.equal((await run(fakeRunner(), { resume: true, exists: () => true, reuse: () => false })).status, 2);
   assert.equal((await run(fakeRunner(), { exists: () => true, reuse: () => true })).status, 2);
 });
+
+// ---------- the Build report on the issue (#259): a tracker that records what it is asked, injected into the run
+
+function reportTracker({ failCreate = false, comments = [] } = {}) {
+  const calls = [];
+  return {
+    calls,
+    commentCreate: (issue, body) => {
+      if (failCreate) throw new Error('HTTP 403: no permission');
+      calls.push({ verb: 'create', issue, body });
+      return { id: 900, url: `https://github.com/o/r/issues/${issue}#issuecomment-900` };
+    },
+    commentEdit: (issue, id, body) => { calls.push({ verb: 'edit', issue, id: String(id), body }); },
+    commentsList: () => comments,
+  };
+}
+const filesConfig = { ...config, tracker: 'files', git_provider: 'local' };
+
+test('Scenario: The build starts and ends - one Build report is created with the login and closed with the consumption', async () => {
+  const tracker = reportTracker();
+  const t = scripted([snap(), snap({ group: { group: 1, of: 2 } })], { stdout: ANSWER });
+  const r = await withTicks(t, { tracker });
+  assert.equal(r.status, 0);
+  assert.equal(tracker.calls[0].verb, 'create');
+  assert.equal(tracker.calls[0].issue, 42);
+  assert.match(tracker.calls[0].body, /Run by @ana\./);
+  assert.match(tracker.calls[0].body, /\[0 min\] development/);
+  assert.deepEqual([...new Set(tracker.calls.slice(1).map((c) => c.verb))], ['edit'], 'no other comment is added');
+  const last = tracker.calls.at(-1);
+  assert.match(last.body, /This run used 18 turns, about \$1\.23, 1,500 tokens\./);
+  assert.match(last.body, /local build run by @ana/);
+  assert.match(last.body, /<!-- relevo:usage /);
+});
+
+test('Scenario: the closing edit is made when the build fails, with no usage it says so and carries no marker', async () => {
+  const tracker = reportTracker();
+  const t = scripted([snap()], { streamStatus: 1 });
+  const r = await withTicks(t, { tracker });
+  assert.equal(r.status, 1);
+  const last = tracker.calls.at(-1);
+  assert.match(last.body, /The usage of this run is unknown/);
+  assert.doesNotMatch(last.body, /relevo:usage/);
+});
+
+test('Scenario: A files project - nothing is published', async () => {
+  const tracker = reportTracker();
+  const t = scripted([snap()], { stdout: ANSWER });
+  await run(t.runner, { config: filesConfig, tracker, state: t.state, sleep: t.sleep, now: t.now, print: t.print });
+  assert.deepEqual(tracker.calls, []);
+});
+
+test('Scenario: GitHub refuses - the terminal says so once and the build ends as it would without the report', async () => {
+  const tracker = reportTracker({ failCreate: true });
+  const t = scripted([snap(), snap({ group: { group: 1, of: 2 } }), snap({ group: { group: 2, of: 2 } })], { stdout: ANSWER });
+  const r = await withTicks(t, { tracker });
+  assert.equal(r.status, 0);
+  assert.equal(t.lines.filter((l) => /Build report could not be published/.test(l)).length, 1);
+});
+
+test('a tracker that throws everywhere never changes the status of the build', async () => {
+  const tracker = { commentCreate: () => { throw new Error('boom'); }, commentEdit: () => { throw new Error('boom'); }, commentsList: () => { throw new Error('boom'); } };
+  const t = scripted([snap()], { stdout: ANSWER, streamStatus: 1 });
+  const r = await withTicks(t, { tracker, retry: true });
+  assert.equal(r.status, 1);
+});
+
+test('Scenario: A retry - the same Build report is edited and lists both attempts', async () => {
+  const first = reportTracker();
+  const t1 = scripted([snap()], { stdout: ANSWER, streamStatus: 1 });
+  await withTicks(t1, { tracker: first });
+  const body = first.calls.at(-1).body;
+  const tracker = reportTracker({ comments: [{ author: { login: 'ana' }, url: 'https://github.com/o/r/issues/42#issuecomment-900', body }] });
+  const t2 = scripted([snap()], { stdout: ANSWER });
+  await withTicks(t2, { tracker, retry: true });
+  assert.ok(tracker.calls.every((c) => c.verb === 'edit' && c.id === '900'), 'no second comment');
+  assert.match(tracker.calls.at(-1).body, /Attempts: attempt 1: failed \(status 1\); attempt 2: finished\./);
+  assert.match(tracker.calls.at(-1).body, /All 2 attempts together: This run used 36 turns/);
+});
