@@ -9,6 +9,8 @@ export const DELIVERY_FIELDS = 'number,state,isDraft,mergeable,title,author,revi
 export function githubBackend({ gh, repo = null }) {
   const scope = repo ? ['--repo', repo] : [];
   const json = (args) => JSON.parse(gh(args));
+  // `gh api` fills {owner}/{repo} from the working directory when no repository is named.
+  const slug = repo ?? '{owner}/{repo}';
   return {
     kind: 'github',
     issueGet: (n, fields = ISSUE_FIELDS) => json(['issue', 'view', String(n), '--json', fields, ...scope]),
@@ -26,6 +28,16 @@ export function githubBackend({ gh, repo = null }) {
       gh(['issue', 'edit', String(n), ...add.flatMap((l) => ['--add-label', l]), ...remove.flatMap((l) => ['--remove-label', l]), ...scope]);
     },
     commentAdd: (n, body) => { gh(['issue', 'comment', String(n), '--body-file', '-', ...scope], body); },
+    /** Posts a comment and returns { id, url }: the id is what `commentEdit` needs. */
+    commentCreate: (n, body) => {
+      const made = JSON.parse(gh(['api', '-X', 'POST', `repos/${slug}/issues/${n}/comments`, '--input', '-'], JSON.stringify({ body })));
+      return { id: made.id, url: made.html_url ?? null };
+    },
+    /** Replaces the text of one comment of the repository. */
+    commentEdit: (n, id, body) => {
+      if (!/^\d+$/.test(String(id))) throw new Error(`comment id "${id}" is not a number`);
+      gh(['api', '-X', 'PATCH', `repos/${slug}/issues/comments/${id}`, '--input', '-'], JSON.stringify({ body }));
+    },
     commentsList: (n) => json(['issue', 'view', String(n), '--json', 'comments', ...scope]).comments ?? [],
     issueClose: (n) => { gh(['issue', 'close', String(n), '--reason', 'completed', ...scope]); },
     /** Opens the pull request of a built branch and returns its URL. */

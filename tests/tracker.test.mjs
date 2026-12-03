@@ -65,3 +65,24 @@ test('an unknown tracker, or a files tracker without its backend, fails with a r
   assert.throws(() => createTracker({ tracker: 'files' }, {}), /not available/);
   assert.throws(() => createTracker({ tracker: 'github' }, {}), /gh client/);
 });
+
+test('commentCreate posts through gh api and gives back the id; commentEdit patches that comment, both with the body as JSON on stdin', () => {
+  const { gh, calls } = recorder(JSON.stringify({ id: 4242, html_url: 'https://github.com/o/r/issues/9#issuecomment-4242' }));
+  const t = createTracker({}, { gh, repo: 'o/r' });
+  assert.deepEqual(t.commentCreate(9, '--add-label x'), { id: 4242, url: 'https://github.com/o/r/issues/9#issuecomment-4242' });
+  assert.deepEqual(calls[0].args, ['api', '-X', 'POST', 'repos/o/r/issues/9/comments', '--input', '-']);
+  assert.equal(JSON.parse(calls[0].input).body, '--add-label x');
+  t.commentEdit(9, 4242, 'new text');
+  assert.deepEqual(calls[1].args, ['api', '-X', 'PATCH', 'repos/o/r/issues/comments/4242', '--input', '-']);
+  assert.equal(JSON.parse(calls[1].input).body, 'new text');
+});
+
+test('commentEdit without a repository lets gh fill it in, refuses an id that is not a number, and a refusal of gh throws', () => {
+  const { gh, calls } = recorder();
+  const t = createTracker({}, { gh });
+  t.commentEdit(9, 7, 'x');
+  assert.equal(calls[0].args[3], 'repos/{owner}/{repo}/issues/comments/7');
+  assert.throws(() => t.commentEdit(9, '7/../8', 'x'), /not a number/);
+  const refused = createTracker({}, { gh: () => { throw Object.assign(new Error('HTTP 404'), { stderr: 'HTTP 404: Not Found' }); } });
+  assert.throws(() => refused.commentEdit(9, 7, 'x'), /404/);
+});

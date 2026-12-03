@@ -332,3 +332,14 @@ test('a body sent on stdin with --body-file - reaches the REST version of issue 
   remote(['issue', 'edit', '9', '--body-file', '-', '--repo', 'o/r'], 'edited');
   assert.equal(JSON.parse(calls.at(-1).input).body, 'edited');
 });
+
+test('in a remote session a comment is created and edited with the real gh api, and a refusal comes back with its reason', () => {
+  const calls = [];
+  const run = (name, args, opts) => { calls.push({ name, args, input: opts?.input }); return '{"id":5}'; };
+  const remote = ghClient({ env: REMOTE, run });
+  assert.equal(remote(['api', '-X', 'POST', 'repos/o/r/issues/9/comments', '--input', '-'], '{"body":"a"}'), '{"id":5}');
+  remote(['api', '-X', 'PATCH', 'repos/o/r/issues/comments/5', '--input', '-'], '{"body":"b"}');
+  assert.deepEqual(calls.map((c) => [c.name, c.args[2], c.input]), [['gh', 'POST', '{"body":"a"}'], ['gh', 'PATCH', '{"body":"b"}']]);
+  const refused = ghClient({ env: REMOTE, run: () => { throw Object.assign(new Error('Command failed: gh: Resource not accessible (HTTP 403)'), { stderr: 'gh: Resource not accessible (HTTP 403)' }); } });
+  assert.throws(() => refused(['api', '-X', 'PATCH', 'repos/o/r/issues/comments/5', '--input', '-'], '{}'), /HTTP 403/);
+});

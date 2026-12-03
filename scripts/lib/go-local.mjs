@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url';
 import { changeId } from './branch.mjs';
 import { agentsFor, extractEffortSuffix } from './config.mjs';
 import { renderMessage } from './messages.mjs';
+import { createReporter } from './build-report.mjs';
+import { subagentTurns } from './run-budget.mjs';
 import { readUsage, usageLine } from './run-usage.mjs';
 import { runFlags } from './run-flags.mjs';
 import { WORKTREES_FOLDER, stateDir, worktreePath } from './worktree-path.mjs';
@@ -146,7 +148,7 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
 export async function runLocal({
   issue, config, runner, dryRun = false, retry = false, resume = false, agent = null, env: runtimeEnv = {}, exists = () => false, reuse = () => false,
   prepareSettings = null, removeSettings = null,
-  dependencies = () => ({ status: 'none', messages: [] }),
+  dependencies = () => ({ status: 'none', messages: [] }), tracker = null,
   state = NO_STATE, now = Date.now, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), intervalMs = PRINT_INTERVAL_MS, print = noop,
 }) {
   const messages = [];
@@ -241,21 +243,43 @@ export async function runLocal({
   else say(renderMessage('local_progress_off', {}, language));
   const env = stateOk ? { ...plan.env, RELEVO_PROGRESS_DIR: plan.state } : plan.env;
 
+  // The Build report on the issue: only with a github tracker (a files project has nobody else to tell). Reporting never stops the build.
+  const reporter = tracker && !localRefs(config)
+    ? createReporter({ tracker, issue: Number(issue), login, language, now, say, resumed: resume || retry })
+    : null;
+  const report = (snapshot) => {
+    if (!reporter) return;
+    try {
+      const agents = snapshot?.agents ?? [];
+      const tokens = agents.filter((a) => a.tokens !== null && a.tokens !== undefined);
+      reporter.publish({
+        key: snapshot ? snapshotKey(snapshot) : 'start',
+        line: snapshot ? progressLine(snapshot, null, language) : '',
+        live: agents.length ? { turns: subagentTurns(agents), tokens: tokens.length ? tokens.reduce((sum, a) => sum + a.tokens, 0) : null } : null,
+      });
+    } catch {
+      // reporting never stops the build
+    }
+  };
+
   let finished = false;
   let last = null;
   let lastKey = null;
   const tick = () => {
-    if (!stateOk) return;
+    if (!stateOk) return report(null);
+    let snapshot = null;
     try {
-      const snapshot = state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: id, now: now() });
-      if (!snapshot) return;
-      const key = snapshotKey(snapshot);
-      if (key !== lastKey) say(progressLine(snapshot, last, language));
-      lastKey = key;
-      last = snapshot;
+      snapshot = state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: id, now: now() });
+      if (snapshot) {
+        const key = snapshotKey(snapshot);
+        if (key !== lastKey) say(progressLine(snapshot, last, language));
+        lastKey = key;
+        last = snapshot;
+      }
     } catch {
       // reporting never stops the build
     }
+    return report(snapshot);
   };
 
   let status;
@@ -291,7 +315,7 @@ export async function runLocal({
   }
   tick();
 
-  // What the agent answered, and what the run used: printed and kept in the state, never posted.
+  // What the agent answered, and what the run used: printed and kept in the state; the Build report below is the only thing posted.
   if (answer.text) say(answer.text);
   if (answer.usage) {
     const totals = { turns: answer.usage.turns, cost: answer.usage.cost, tokens: answer.usage.tokens };
@@ -312,6 +336,15 @@ export async function runLocal({
       state.save(plan.state, state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: id, now: now() }));
     } catch {
       // the state is a report: failing to write it never fails the build
+    }
+  }
+
+  // The closing edit of the Build report: whatever the outcome, and without waiting for the minute.
+  if (reporter) {
+    try {
+      reporter.close({ status, usage: answer.usage });
+    } catch {
+      // publishing never stops the build
     }
   }
 

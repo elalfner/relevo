@@ -3,7 +3,7 @@
 
 import { githubBackend } from './github.mjs';
 
-export const VERBS = ['issueGet', 'issueList', 'issueCreate', 'issueEditBody', 'stateSet', 'commentAdd', 'commentsList', 'issueClose', 'deliveryOpen', 'deliveryGet'];
+export const VERBS = ['issueGet', 'issueList', 'issueCreate', 'issueEditBody', 'stateSet', 'commentAdd', 'commentCreate', 'commentEdit', 'commentsList', 'issueClose', 'deliveryOpen', 'deliveryGet'];
 
 /**
  * @param {{tracker?: string}} config  the validated relevo.yml
