@@ -52,17 +52,29 @@ export function progressLine(s, previous, language = 'en') {
   return renderMessage('local_progress', data, language);
 }
 
-/** What the final answer of the agent says: { text, usage }. An answer that is not the JSON object is printed as it came and has no usage. */
+/**
+ * What the final answer of the agent says: { text, usage }. Claude prints a stream (one JSON entry per line, with its rate-limit
+ * events); the text is the result of the last `result` entry and the usage, with the quota windows, comes from the whole stream.
+ * One JSON object is the same with a single entry. An answer that is not JSON is printed as it came and has no usage.
+ */
 export function readAnswer(stdout, { antigravity = false, summary = null } = {}) {
   const raw = String(stdout ?? '');
   if (antigravity) return { text: raw.trim(), usage: summary ? readUsage(summary) : null };
-  try {
-    const object = JSON.parse(raw.trim());
-    if (object && typeof object === 'object' && !Array.isArray(object)) {
-      return { text: typeof object.result === 'string' ? object.result.trim() : '', usage: readUsage(raw) };
+  const lines = raw.trim().split('\n').map((line) => {
+    try { return JSON.parse(line); } catch { return null; }
+  }).filter((e) => e && typeof e === 'object' && !Array.isArray(e));
+  let all = lines;
+  if (!all.length) {
+    try {
+      const whole = JSON.parse(raw.trim());
+      if (whole && typeof whole === 'object' && !Array.isArray(whole)) all = [whole];
+    } catch {
+      // not JSON: the raw output is the answer
     }
-  } catch {
-    // not the object: the raw output is the answer
+  }
+  if (all.length) {
+    const result = [...all].reverse().find((e) => e.type === 'result') ?? all[all.length - 1];
+    return { text: typeof result.result === 'string' ? result.result.trim() : '', usage: readUsage(raw) };
   }
   return { text: raw.trim(), usage: null };
 }

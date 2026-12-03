@@ -13,6 +13,11 @@ test('the flags carry the limits of relevo.yml and the closed lists of tools', (
   assert.deepEqual(runFlags(custom).slice(0, 4), ['--max-turns', '40', '--max-budget-usd', '2.5']);
 });
 
+test('the local run asks for the stream with its rate-limit events and the workflow does not', () => {
+  assert.deepEqual(runFlags(config, { json: true }).slice(0, 3), ['--output-format', 'stream-json', '--verbose']);
+  assert.ok(!runFlags(config).includes('--output-format'));
+});
+
 test('Scenario: Template and local run agree - the claude_args of the go workflow carry the same limits and tools', () => {
   const workflow = readFileSync(`${root}templates/workflows/relevo-go.yml`, 'utf8');
   const args = workflow.match(/claude_args: >-\n([\s\S]*?)\n\n/)?.[1] ?? '';

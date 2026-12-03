@@ -5,7 +5,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../scripts/lib/config.mjs';
-import { NO_STATE, planLocalRun, resolveLocalAgent, runLocal } from '../scripts/lib/go-local.mjs';
+import { NO_STATE, planLocalRun, readAnswer, resolveLocalAgent, runLocal } from '../scripts/lib/go-local.mjs';
 import { runFlags } from '../scripts/lib/run-flags.mjs';
 import { resolveLabelNames } from '../scripts/lib/labels.mjs';
 
@@ -163,7 +163,7 @@ test('--dry-run prints the plan and runs nothing', async () => {
   assert.equal(r.status, 0);
   assert.ok(!runner.calls.some((c) => c.kind === 'stream' || (c.cmd === 'git' && c.args[0] !== 'rev-parse')));
   assert.match(r.messages.join('\n'), /worktree: .*shop-42 \(from origin\/dev\)/);
-  assert.match(r.messages.join('\n'), /command: claude -p "\/relevo:go 42" --output-format json --max-turns 100 --max-budget-usd 5 --allowedTools/);
+  assert.match(r.messages.join('\n'), /command: claude -p "\/relevo:go 42" --output-format stream-json --verbose --max-turns 100 --max-budget-usd 5 --allowedTools/);
 });
 
 test('missing pieces are explained: no claude, no gh, not signed in, not a repository, a bad issue, an existing worktree', async () => {
@@ -838,4 +838,29 @@ test('Scenario: the worktree exists with no uncommitted changes - the message is
   const r = await run(fakeRunner(), { exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker() });
   assert.equal(r.status, 2);
   assert.match(r.messages.join('\n'), /already exists: finish or remove that run first \(git worktree remove --force/);
+});
+
+const rateEvent = (utilization) => JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization, resetsAt: 1900000000 } });
+const resultEntry = JSON.stringify({ type: 'result', result: 'All done.', num_turns: 7, total_cost_usd: 1.5, usage: { input_tokens: 10, output_tokens: 5 } });
+
+test('Scenario: The stream has rate-limit events - the answer is the final result and the usage keeps the quota', () => {
+  const stream = [JSON.stringify({ type: 'system', subtype: 'init' }), rateEvent(0.1), rateEvent(0.3), resultEntry].join('\n');
+  const answer = readAnswer(stream);
+  assert.equal(answer.text, 'All done.');
+  assert.equal(answer.usage.turns, 7);
+  assert.deepEqual(answer.usage.quota, [{ window: 'five_hour', before: 10, after: 30, resets: 1900000000000 }]);
+});
+
+test('Scenario: The stream has no rate-limit events - the totals are kept and no quota', () => {
+  const answer = readAnswer([JSON.stringify({ type: 'system' }), resultEntry].join('\n'));
+  assert.equal(answer.text, 'All done.');
+  assert.equal(answer.usage.turns, 7);
+  assert.equal(answer.usage.quota, undefined);
+});
+
+test('Scenario: The output is not a stream - one object and plain text are read as before', () => {
+  const object = readAnswer(resultEntry);
+  assert.equal(object.text, 'All done.');
+  assert.equal(object.usage.turns, 7);
+  assert.deepEqual(readAnswer('just words\n'), { text: 'just words', usage: null });
 });
