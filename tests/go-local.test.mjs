@@ -630,6 +630,14 @@ test('Scenario: The build starts and ends - one Build report is created with the
   assert.match(last.body, /<!-- relevo:usage /);
 });
 
+test('Scenario: the Build report marker carries the progress of the build (#260)', async () => {
+  const tracker = reportTracker();
+  const t = scripted([snap({ group: { group: 1, of: 2 }, tasks: { done: 3, total: 8 } })], { stdout: ANSWER });
+  await withTicks(t, { tracker });
+  const first = tracker.calls[0].body;
+  assert.match(first, /"progress":\{"phase":\{"phase":"development"[^\n]*"group":\{"group":1,"of":2\},"tasks":\{"done":3,"total":8\}/);
+});
+
 test('Scenario: the closing edit is made when the build fails, with no usage it says so and carries no marker', async () => {
   const tracker = reportTracker();
   const t = scripted([snap()], { streamStatus: 1 });

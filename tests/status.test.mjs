@@ -743,3 +743,97 @@ test('Scenario: A week without records - the digest has no line about QA', () =>
   assert.doesNotMatch(digestWith([]), /QA,/);
   assert.doesNotMatch(digestWith(RUNS), /QA,/);
 });
+
+// ---------- the Build report of a local build of another machine (#260)
+
+import { renderReport } from '../scripts/lib/build-report.mjs';
+import { usageMarker, parseLocalUsage } from '../scripts/lib/run-usage.mjs';
+
+const PROGRESS = { phase: { phase: 'development', attempt: 1, of: 3 }, group: { group: 2, of: 3 }, tasks: { done: 4, total: 9 }, minutes: 12 };
+const reportBody = (over = {}) => renderReport({ attempts: [{ result: 'running' }], progress: PROGRESS, login: 'ana', now: Date.parse('2026-03-10T11:55:00Z'), ...over });
+const reportGh = (comments) => (args) => {
+  const path = args[args.length - 1];
+  if (path.includes('labels=relevo%3Abuilding')) return JSON.stringify([[{ number: 7, title: 'T', labels: [{ name: 'relevo:building' }, { name: 'relevo:local' }], assignees: [], updated_at: '2026-03-10T11:55:00Z' }]]);
+  if (path.includes('issues?') || path.includes('/pulls?')) return '[]';
+  if (path.includes('/issues/7/timeline')) return '[[]]';
+  if (path.includes('/issues/7/comments')) { if (comments === null) throw new Error('HTTP 500'); return JSON.stringify([comments]); }
+  throw new Error('HTTP 404');
+};
+const person = (body, updated = '2026-03-10T11:55:00Z') => ({ user: { login: 'ana', type: 'User' }, created_at: '2026-03-10T11:00:00Z', updated_at: updated, body });
+
+test('gatherStatus reads the Build report of a local build: who, when it was last edited, attempts and progress', () => {
+  const issue7 = gatherStatus({ gh: reportGh([person('hello'), person(reportBody())]), repo: 'o/r', config, now: NOW }).issues.find((i) => i.number === 7);
+  assert.equal(issue7.build_report.by, 'ana');
+  assert.equal(issue7.build_report.updatedAt, '2026-03-10T11:55:00Z');
+  assert.deepEqual(issue7.build_report.progress, PROGRESS);
+  assert.equal(issue7.build_report.attempts[0].result, 'running');
+});
+
+test('a local build with no Build report, or whose comments cannot be read, has no report and nothing is said as unread', () => {
+  const none = gatherStatus({ gh: reportGh([person('hello')]), repo: 'o/r', config, now: NOW });
+  assert.equal(none.issues.find((i) => i.number === 7).build_report, undefined);
+  const failing = gatherStatus({ gh: reportGh(null), repo: 'o/r', config, now: NOW });
+  assert.equal(failing.issues.find((i) => i.number === 7).build_report, null);
+  assert.deepEqual(failing.unread, []);
+});
+
+test('parseLocalUsage: a Build report by a person with the usage marker of a local run counts; otherwise it does not', () => {
+  const marker = usageMarker({ turns: 5, cost: 1.5, tokens: 900 }, { subscription: true, local: { by: 'ana' } });
+  const ended = renderReport({ attempts: [{ result: 'ok', status: 0, turns: 5, cost: 1.5, tokens: 900 }], login: 'ana', now: NOW.getTime(), final: true, usage: { turns: 5, cost: 1.5, tokens: 900 } });
+  const run = parseLocalUsage(person(ended));
+  assert.deepEqual([run.turns, run.cost, run.tokens, run.notional], [5, 1.5, 900, false]);
+  assert.equal(parseLocalUsage(person(reportBody())), null, 'still running: no usage marker');
+  assert.equal(parseLocalUsage(person(marker)), null, 'a usage marker typed by a person without a Build report');
+  assert.equal(parseLocalUsage(person(`${reportBody()}\n${usageMarker({ turns: 5 })}`)), null, 'a marker that is not of a local run');
+});
+
+test('gatherRuns keeps the local runs apart from the cloud usage', () => {
+  const ended = renderReport({ attempts: [{ result: 'ok', status: 0, turns: 5 }], login: 'ana', now: NOW.getTime(), final: true, usage: { turns: 5, cost: 1.5, tokens: 900 } });
+  const gh = () => JSON.stringify([[{ ...person(ended), created_at: '2026-03-09T10:00:00Z' }, botComment('2026-03-09T10:00:00Z', mark({ turns: 3 }))]]);
+  const r = gatherRuns({ gh, repo: 'o/r', now: NOW });
+  assert.deepEqual(r.usage.map((u) => u.turns), [3]);
+  assert.deepEqual(r.localUsage.map((u) => u.turns), [5]);
+});
+
+const elsewhereAt = (minutesAgo, attempts = [{ result: 'running' }], extra = {}) => {
+  const updatedAt = new Date(NOW.getTime() - minutesAgo * 60000).toISOString();
+  const issues = [{ ...issue(43, ['relevo:building', 'relevo:local']), build_report: { by: 'beto', updatedAt, attempts, progress: PROGRESS, ...extra } }];
+  return buildStatus({ config, me: 'ana', now: NOW, issues, localBuilds: [] });
+};
+
+test('Scenario: a build on another machine with a Build report edited 5 minutes ago shows its progress and who runs it', () => {
+  const text = renderStatus(elsewhereAt(5));
+  assert.match(text, /Building on another machine:\n  #43 \[12 min\] development.*group 2 of 3.*tasks 4 of 9 \(@beto, last edit 5 min ago\)/);
+  assert.doesNotMatch(text, /no progress here|may have stopped/);
+  assert.match(renderStatus(elsewhereAt(5), 'es'), /En construcción en otra máquina:\n  #43 .*\(@beto, última edición hace 5 min\)/);
+});
+
+test('Scenario: more than 15 minutes without an edit is "no news"; exactly 15, or an ended build, is not', () => {
+  assert.match(renderStatus(elsewhereAt(20)), /@beto, no news for 20 min, may have stopped\)/);
+  assert.match(renderStatus(elsewhereAt(20), 'es'), /sin noticias hace 20 min, puede haberse detenido/);
+  assert.equal(elsewhereAt(15).buildingElsewhere[0].report.quiet, false);
+  assert.equal(elsewhereAt(16).buildingElsewhere[0].report.quiet, true);
+  assert.equal(elsewhereAt(60, [{ result: 'ok', status: 0 }]).buildingElsewhere[0].report.quiet, false);
+  assert.doesNotMatch(renderStatus(elsewhereAt(60, [{ result: 'failed', status: 1 }])), /may have stopped/);
+});
+
+test('Scenario: a Build report that cannot be read leaves the line without progress', () => {
+  const issues = [{ ...issue(43, ['relevo:building', 'relevo:local']), build_report: null }];
+  const r = buildStatus({ config, me: 'ana', now: NOW, issues, localBuilds: [] });
+  assert.match(renderStatus(r), /Building on another machine, no progress here:\n  #43 Issue 43/);
+});
+
+test('Scenario: the digest has one separate line for local builds, notional when a subscription, and the cloud line is as it was', () => {
+  const issues = [issue(1, ['relevo:built'])];
+  const cloud = [{ turns: 10, cost: 2, tokens: 1000, notional: false }];
+  const local = [{ turns: 5, cost: 1.5, tokens: 900, notional: true }, { turns: 3, cost: 0.5, tokens: 100, notional: true }];
+  const base = renderDigest(buildStatus({ config, now: NOW, issues, usage: cloud }));
+  const both = renderDigest(buildStatus({ config, now: NOW, issues, usage: cloud, localUsage: local }));
+  assert.ok(both.startsWith(base), 'the cloud line and what follows are unchanged');
+  assert.match(both, /Usage, last 7 days: 1 run, 10 turns, about \$2\.00, 1,000 tokens\./);
+  assert.match(both, /Local builds, last 7 days: 2 runs, 8 turns, about \$2\.00 \(notional\), 1,000 tokens\./);
+  const only = renderDigest(buildStatus({ config, now: NOW, issues, localUsage: local }), 'es');
+  assert.match(only, /Builds locales, últimos 7 días: 2 ejecuciones, 8 turnos, unos \$2\.00 \(nocional\)/);
+  assert.doesNotMatch(only, /Uso, últimos/);
+  assert.doesNotMatch(renderDigest(buildStatus({ config, now: NOW, issues, usage: cloud })), /Local builds/);
+});

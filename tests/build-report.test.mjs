@@ -189,3 +189,16 @@ test('parseReport reads only attempts of a known shape', () => {
   assert.equal(parseReport('nothing'), null);
   assert.deepEqual(parseReport('<!-- relevo:build-report {"attempts":[{"result":"ok","turns":3},{"result":"bad"}]} -->').attempts, [{ result: 'ok', status: null, turns: 3, cost: null, tokens: null }]);
 });
+
+test('Scenario: Progress in the marker - a running edit holds phase, group, tasks and minutes; a report without it parses (#260)', () => {
+  const progress = { phase: { phase: 'development', attempt: 1, of: 3 }, group: { group: 2, of: 3 }, tasks: { done: 4, total: 9 }, minutes: 12 };
+  const body = renderReport({ attempts: [{ result: 'running' }], progress, login: 'ana', now: T0 });
+  assert.deepEqual(parseReport(body).progress, progress);
+  const old = renderReport({ attempts: [{ result: 'running' }], login: 'ana', now: T0 });
+  assert.equal(parseReport(old).progress, null);
+  assert.equal(parseReport(old).attempts.length, 1);
+  const bad = body.replace('"minutes":12', '"minutes":"x"');
+  assert.equal(parseReport(bad).progress, null);
+  const closing = renderReport({ attempts: [{ result: 'ok', status: 0 }], progress, login: 'ana', now: T0, final: true });
+  assert.equal(parseReport(closing).progress, null);
+});
