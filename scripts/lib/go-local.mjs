@@ -159,6 +159,8 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
  * tasks or the newest lens or agent record changes, from the state folder and not from the agent. `dryRun` returns the plan.
  * `dependencies({ issue, worktree }) -> { status: 'none' | 'installed' | 'stop', messages }` installs the dependencies of the platform of the issue
  * (install-deps.mjs) once the worktree exists; on `stop` no agent starts, the worktree is removed and nothing was spent.
+ * `baseline({ worktree, dir })` records the files that the install left changed (tree-baseline.mjs) once the state folder exists, so the preflight and the
+ * rescue do not take them for work; a failure of it never stops the build.
  * `rescue({ issue, worktree }) -> { state, commit, detail }` keeps the uncommitted work of a worktree (rescue-local.mjs); `stateTracker` moves the labels of the
  * issue. With a rescue, a run that ends with an error keeps its work and the issue becomes `build-failed`, and `--resume` saves the work of an old worktree
  * and takes a `building` and `local` issue that was abandoned.
@@ -166,7 +168,7 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
 export async function runLocal({
   issue, config, runner, dryRun = false, retry = false, resume = false, agent = null, env: runtimeEnv = {}, exists = () => false, reuse = () => false,
   prepareSettings = null, removeSettings = null, rescue = null, stateTracker = null,
-  dependencies = () => ({ status: 'none', messages: [] }), tracker = null,
+  dependencies = () => ({ status: 'none', messages: [] }), baseline = null, tracker = null,
   state = NO_STATE, now = Date.now, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), intervalMs = PRINT_INTERVAL_MS, print = noop,
 }) {
   const messages = [];
@@ -333,6 +335,13 @@ export async function runLocal({
       login = String(runner.capture('gh', ['api', 'user', '--jq', '.login'], { cwd: repoRoot })).trim() || null;
     } catch {
       login = null;
+    }
+  }
+  if (stateOk && deps.status === 'installed' && baseline) {
+    try {
+      baseline({ worktree: plan.worktree, dir: plan.state });
+    } catch {
+      // best effort: an empty baseline leaves every change in, as before
     }
   }
   if (stateOk) state.start(plan.state, { issue: Number(issue), changeId: id, login, now: now() });

@@ -11,10 +11,11 @@
 //
 // `git(args) -> stdout` is injected so the logic can be tested; it throws when git fails.
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { changedPaths } from './rescue-work.mjs';
-import { isRestricted } from './restricted-paths.mjs';
+import { isRestricted, restrictedListFromText } from './restricted-paths.mjs';
 
 const FILE = 'tree-baseline.json';
 
@@ -68,4 +69,20 @@ export function changedSince(paths, baseline, git, restricted) {
     if (!before) return true;
     return fingerprint(git, path, restricted) !== before;
   });
+}
+
+/**
+ * Record the baseline of a worktree whose install step just ran, into the state folder `dir`: what the cloud does with
+ * `tree-baseline.mjs record`, for a local build. Returns how many files were recorded, or null when it could not be done
+ * (the build then goes on with an empty baseline, so every change counts). Never throws.
+ */
+export function recordTreeBaseline({ worktree, dir }) {
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: worktree, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+    const config = join(worktree, 'relevo.yml');
+    const baseline = takeBaseline(git, restrictedListFromText(existsSync(config) ? readFileSync(config, 'utf8') : ''));
+    return saveBaseline(dir, baseline) ? Object.keys(baseline).length : null;
+  } catch {
+    return null;
+  }
 }

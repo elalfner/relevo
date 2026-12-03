@@ -864,3 +864,32 @@ test('Scenario: The output is not a stream - one object and plain text are read 
   assert.equal(object.usage.turns, 7);
   assert.deepEqual(readAnswer('just words\n'), { text: 'just words', usage: null });
 });
+
+// What the install left changed is recorded once the state folder exists, so the preflight does not take it for work.
+test('Scenario: The install rewrote a lock file - the baseline is recorded after the state folder and before the agent', async () => {
+  const runner = fakeRunner();
+  const order = [];
+  const r = await run(runner, {
+    state: { ...NO_STATE, prepare: (d) => { order.push(`prepare ${d}`); return true; } },
+    dependencies: () => ({ status: 'installed', messages: [] }),
+    baseline: ({ worktree, dir }) => order.push(`baseline ${worktree} ${dir} agent-started=${runner.calls.some((c) => c.kind === 'stream')}`),
+  });
+  assert.equal(r.status, 0);
+  assert.equal(order.length, 2);
+  assert.match(order[0], /^prepare /);
+  assert.equal(order[1], `baseline /home/me/code/.relevo-worktrees/shop-42 ${order[0].slice(8)} agent-started=false`);
+});
+
+test('Scenario: Nothing was installed - no baseline is recorded', async () => {
+  const calls = [];
+  await run(fakeRunner(), { dependencies: () => ({ status: 'none', messages: [] }), baseline: (a) => calls.push(a) });
+  await run(fakeRunner(), { dependencies: () => ({ status: 'stop', messages: ['x'] }), baseline: (a) => calls.push(a) });
+  assert.deepEqual(calls, []);
+});
+
+test('Scenario: The baseline cannot be recorded - the build goes on', async () => {
+  const runner = fakeRunner();
+  const r = await run(runner, { dependencies: () => ({ status: 'installed', messages: [] }), baseline: () => { throw new Error('boom'); } });
+  assert.equal(r.status, 0);
+  assert.ok(runner.calls.some((c) => c.kind === 'stream'));
+});

@@ -38,10 +38,11 @@ function context(issue, runner) {
  * `prepareState(dir) -> boolean` empties and creates the state folder of the build; `state` is its path, or null when it could not be made.
  * `dependencies({ issue, worktree }) -> { status: 'none' | 'installed' | 'stop', messages }` installs what the platform of the issue needs
  * (install-deps.mjs); on `stop` the worktree is removed, because nothing was built in it, and the exit is `install`.
+ * `baseline({ worktree, dir })` records what the install left changed in the state folder (tree-baseline.mjs); it never stops the build.
  * `reuse({ worktree }) -> boolean` says that the worktree that exists holds stranded work that `--resume` adopts: it is then entered as it is (nothing is made,
  * installed or emptied, and its state folder is kept, since the baseline of the install is there) and the answer carries `reused: true`.
  */
-export function createWorktree({ issue, config, runner, exists = () => false, reuse = () => false, prepareState = () => true, dependencies = () => ({ status: 'none', messages: [] }) }) {
+export function createWorktree({ issue, config, runner, exists = () => false, reuse = () => false, prepareState = () => true, dependencies = () => ({ status: 'none', messages: [] }), baseline = null }) {
   const ctx = context(issue, runner);
   if (ctx.early) return ctx.early;
   if (ctx.linked) {
@@ -78,7 +79,15 @@ export function createWorktree({ issue, config, runner, exists = () => false, re
     return { status: EXIT.install, worktree: null, messages: deps.messages };
   }
   const state = stateDir(ctx.repoRoot, issue);
-  return { status: EXIT.ok, worktree, base, state: prepareState(state) ? state : null, messages: deps.messages };
+  const ready = prepareState(state) ? state : null;
+  if (ready && deps.status === 'installed' && baseline) {
+    try {
+      baseline({ worktree, dir: ready });
+    } catch {
+      // best effort: an empty baseline leaves every change in, as before
+    }
+  }
+  return { status: EXIT.ok, worktree, base, state: ready, messages: deps.messages };
 }
 
 /** Remove the worktree of an issue, after a clean end. Run it from the main working tree, not from inside. The state folder stays. */

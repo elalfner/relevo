@@ -23,6 +23,7 @@ import { loadConfig } from './lib/config.mjs';
 import { realState } from './lib/build-state.mjs';
 import { runLocal } from './lib/go-local.mjs';
 import { prepareDependencies } from './lib/install-deps.mjs';
+import { recordTreeBaseline } from './lib/tree-baseline.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { localStatus } from './lib/local-status.mjs';
 import { agyReadDenials, findRestrictedFiles, restrictedList } from './lib/restricted-paths.mjs';
@@ -107,6 +108,7 @@ const result = await runLocal({
     capture: (cmd, cmdArgs, options) => execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: options.cwd, maxBuffer: 64 * 1024 * 1024 }),
     unlink: unlinkSync,
   }),
+  baseline: recordTreeBaseline,
   removeSettings: (p) => rmSync(p, { force: true }),
   exists: existsSync,
   // Keeps the work of a worktree (rescue-local.mjs runs inside it); the labels of the issue go through the tracker of the project.

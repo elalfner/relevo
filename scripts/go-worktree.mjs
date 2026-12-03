@@ -16,6 +16,7 @@ import { createWorktree, EXIT, removeWorktree } from './lib/go-worktree.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
 import { prepareDependencies } from './lib/install-deps.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
+import { recordTreeBaseline } from './lib/tree-baseline.mjs';
 import { resetStateDir } from './lib/worktree-path.mjs';
 import { writeBuildStart } from './lib/build-state.mjs';
 import { findStranded } from './lib/stranded-run.mjs';
@@ -52,6 +53,7 @@ if (command === 'create') {
       readFile: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
       capture: (cmd, cmdArgs, options) => execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: options.cwd, maxBuffer: 64 * 1024 * 1024 }), unlink: unlinkSync,
     }),
+    baseline: recordTreeBaseline,
     // The state folder of an interactive build starts here, with its issue and its start, as a local build's does.
     prepareState: (dir) => resetStateDir(dir) && writeBuildStart(dir, { issue }) });
   if (result.status === EXIT.ok) console.log(JSON.stringify({ worktree: result.worktree, base: result.base, state: result.state, ...(result.reused ? { reused: true } : {}) }));

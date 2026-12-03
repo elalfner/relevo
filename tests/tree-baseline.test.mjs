@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { changedSince, fingerprint, loadBaseline, saveBaseline, takeBaseline } from '../scripts/lib/tree-baseline.mjs';
+import { changedSince, fingerprint, loadBaseline, recordTreeBaseline, saveBaseline, takeBaseline } from '../scripts/lib/tree-baseline.mjs';
 import { readDecision, rescueWork } from '../scripts/lib/rescue-work.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/tree-baseline.mjs', import.meta.url));
@@ -172,4 +172,14 @@ test('Scenario: list prints the files still as the install step left them, and o
   const local = run({ ...process.env, RELEVO_PROGRESS_DIR: '' });
   assert.equal(local.status, 0);
   assert.equal(local.stdout, '', 'a local run has no record: nothing is left out');
+});
+
+test('recordTreeBaseline records what the install changed in a worktree, never opens a restricted file, and gives null instead of throwing', () => {
+  const f = fixture();
+  put(f.work, '.env', 'SECRET=1\n');
+  const dir = mkdtempSync(join(tmpdir(), 'relevo-baseline-rec-'));
+  assert.equal(recordTreeBaseline({ worktree: f.work, dir }), 1);
+  assert.deepEqual(Object.keys(loadBaseline(dir)), ['pubspec.lock']);
+  assert.equal(recordTreeBaseline({ worktree: join(f.root, 'nowhere'), dir }), null);
+  assert.equal(recordTreeBaseline({ worktree: f.work, dir: null }), null);
 });
