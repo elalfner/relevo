@@ -95,6 +95,15 @@ test('Scenario: Skill missing - think needs openspec-explore, grill-with-docs, g
   assert.match(byId(runChecks(healthy({ skills: { ...skills, 'openspec-explore': false } })), 'skills.openspec-explore').fix, /openspec init/);
 });
 
+test('Scenario: The OpenSpec skill is missing - the fix says where each OpenSpec version writes it', () => {
+  const r = byId(runChecks(healthy({ skills: { ...healthy().skills, 'openspec-explore': false } })), 'skills.openspec-explore');
+  assert.equal(r.status, 'fail');
+  assert.match(r.fix, /openspec init/);
+  assert.match(r.fix, /OpenSpec 1\.x writes the skill into the project's `\.claude\/skills`/);
+  assert.match(r.fix, /OpenSpec 2\.x writes it into `~\/\.agents\/skills`, for every project on this machine/);
+  assert.match(r.fix, /--scope project/);
+});
+
 test('the device bridge is only a warning, because only review needs it', () => {
   const bridge = (available) => byId(runChecks(healthy({ platformFacts: [flutterPlatform({ available })] })), 'tools.target.app.android');
   assert.equal(bridge({ adb: false }).status, 'warn');
@@ -2466,6 +2475,13 @@ test('Scenario: A versioned restricted file - doctor reports a failure that name
   assert.equal(exitCode(results), 1);
 });
 
+test('Scenario: A versioned service account - doctor reports a failure under restricted.versioned', () => {
+  const { results } = restrictedResults({ tracked: ['README.md', 'config/my-app-firebase-adminsdk-abc12-0123456789.json'] });
+  const f = byId(results, 'restricted.versioned');
+  assert.equal(f.status, 'fail');
+  assert.match(f.message, /git versions config\/my-app-firebase-adminsdk-abc12-0123456789\.json/);
+});
+
 test('Scenario: Doctor stays read-only - no restricted file is opened, only the settings files, and nothing is written', () => {
   const { opened } = restrictedResults({ present: ['.env', 'secrets/a.txt'], tracked: ['config/private.pem'], files: { '.env': 'A=canary', 'secrets/a.txt': 'canary' } });
   const allowed = new Set(['relevo.yml', '.claude/settings.json', '.claude/settings.local.json', '~/.claude/settings.json', '~/.gemini/antigravity-cli/settings.json']);
@@ -3348,4 +3364,47 @@ test('Scenario: Doctor scopes checks to the tools a repository uses (Antigravity
   }));
   assert.equal(byId(claudeOnly, 'plugin.declared').status, 'warn');
   assert.equal(byId(claudeOnly, 'plugin.versions').status, 'note');
+});
+
+// ---- restricted_paths_allow (#254)
+const ALLOW_TEXT = `${CONFIG_TEXT}restricted_paths_allow: [google-services.json]\n`;
+const allowResults = (text, tracked) => {
+  const { probes } = restrictedProbes({ files: { 'relevo.yml': text }, tracked });
+  const f = gatherFacts(probes);
+  return runChecks({ ...healthy({ config: loadConfig(text).config }), restricted: f.restricted });
+};
+
+test('Scenario: An exempted file is versioned - no FAIL, and a note names it', () => {
+  const r = allowResults(ALLOW_TEXT, ['android/app/google-services.json']);
+  assert.equal(byId(r, 'restricted.versioned').status, 'pass');
+  const n = byId(r, 'restricted.allow');
+  assert.equal(n.status, 'note');
+  assert.match(n.message, /google-services\.json/);
+});
+
+test('Scenario: A service account next to an exempted file - doctor still fails', () => {
+  const r = allowResults(ALLOW_TEXT, ['android/app/google-services.json', 'my-app-firebase-adminsdk-abc12-0123456789.json']);
+  assert.equal(byId(r, 'restricted.versioned').status, 'fail');
+  assert.doesNotMatch(byId(r, 'restricted.versioned').message, /android\/app\/google-services/);
+});
+
+test('Scenario: No exemption - GoogleService-Info.plist fails and there is no note', () => {
+  const r = allowResults(CONFIG_TEXT, ['ios/Runner/GoogleService-Info.plist']);
+  assert.equal(byId(r, 'restricted.versioned').status, 'fail');
+  assert.equal(byId(r, 'restricted.allow'), undefined);
+});
+
+test('Scenario: A stale block - a workflow written before the exemption is warned', () => {
+  const { f, results } = restrictedWorkflowResult(GO_TPL_R, ALLOW_TEXT);
+  assert.equal(f.restrictedWorkflow, 'stale');
+  assert.equal(byId(results, 'restricted.workflow').status, 'warn');
+});
+
+test('Scenario: A stale block - init regenerates it without the exempted names', async () => {
+  const { withRestricted } = await import('../scripts/lib/agent-workflow.mjs');
+  const { restrictedList } = await import('../scripts/lib/restricted-paths.mjs');
+  const fresh = withRestricted(GO_TPL_R, restrictedList(loadConfig(ALLOW_TEXT).config));
+  assert.doesNotMatch(fresh, /google-services\.json/);
+  assert.match(fresh, /GoogleService-Info\.plist/);
+  assert.equal(restrictedBlockState(fresh, restrictedList(loadConfig(ALLOW_TEXT).config)), 'current');
 });

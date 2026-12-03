@@ -40,8 +40,11 @@ test('init, issue, approval, claim, checkpoint, review, status and ship, with no
   writeFileSync(join(scratch, 'body.md'), BODY);
   const created = node('tracker.mjs', 'issue-create', '--title', 'Counter', '--body-file', join(scratch, 'body.md'));
   assert.equal(created.stdout.trim(), '.relevo/issues/1.md');
-  git('add', '.relevo/issues/1.md');
-  git('commit', '-q', '-m', 'issue #1: Counter', '--', '.relevo/issues/1.md');
+  // The project counts as installed in every worktree, so the install of a new worktree (which needs a network) does not stop the build.
+  mkdirSync(join(dir, 'node_modules'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules/.gitkeep'), '');
+  git('add', '-f', '.relevo/issues/1.md', 'node_modules/.gitkeep');
+  git('commit', '-q', '-m', 'issue #1: Counter', '--', '.relevo/issues/1.md', 'node_modules/.gitkeep');
   assert.equal(node('tracker.mjs', 'state-set', '1', '--add', 'relevo:ready').status, 0);
 
   // /relevo:go: plan and claim

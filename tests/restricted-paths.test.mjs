@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BASE_PATTERNS, RESTRICTED_REASON, RestrictedPathError, agyReadDenials, assertNotRestricted, checkRestricted, claudeDenyRead, claudeReadRules,
+  BASE_PATTERNS, EXEMPT_NAMES, RESTRICTED_REASON, RestrictedPathError, agyReadDenials, assertNotRestricted, checkRestricted, claudeDenyRead, claudeReadRules,
   claudeSettings, denyPatterns, filterRestricted, findRestrictedFiles, formatRestricted, invalidRestrictedEntries, isRestricted, leftOutText,
   restrictedList, restrictedRule,
 } from '../scripts/lib/restricted-paths.mjs';
@@ -19,6 +19,17 @@ test('Scenario: The example file stays readable - .env.example is not restricted
 test('private keys, credential files, mobile configuration and the secrets folder are on the base list', () => {
   ['config/private.pem', 'deploy/server.key', 'id_rsa', 'home/.ssh/id_ed25519', '.npmrc', 'web/.npmrc', '.netrc', 'android/app/google-services.json',
     'ios/Runner/GoogleService-Info.plist', 'android/key.properties', 'secrets/a.txt', 'secrets/deep/b.json'].forEach((p) => assert.equal(isRestricted(p), true, p));
+});
+
+test('Scenario: A versioned service account - *-adminsdk-*.json is restricted at any depth, is never exempt, and a renamed one is not detected', () => {
+  ['my-app-firebase-adminsdk-abc12-0123456789.json', 'config/my-app-firebase-adminsdk-abc12-0123456789.json'].forEach((p) => {
+    assert.equal(isRestricted(p), true, p);
+    assert.equal(restrictedRule(p), '*-adminsdk-*.json');
+  });
+  assert.equal(isRestricted('key.json'), false);
+  assert.equal(isRestricted('service-account.json'), false);
+  assert.equal(isRestricted('my-app-firebase-adminsdk-abc12-0123456789.json', restrictedList({ restricted_paths: [] })), true);
+  assert.ok(!EXEMPT_NAMES.some((n) => /adminsdk/.test(n)));
 });
 
 test('ordinary files are not restricted, and secrets/ is anchored at the root of the repository', () => {
@@ -58,6 +69,12 @@ test('Scenario: A restricted file in the diff - the check names the path and the
   assert.deepEqual(r.violations, [{ path: 'config/private.pem', rule: '*.pem' }]);
   assert.equal(checkRestricted(['lib/a.dart']).ok, true);
   assert.match(formatRestricted(r.violations), new RegExp(`config/private\\.pem {2}${RESTRICTED_REASON}`));
+});
+
+test('Scenario: A service account in the diff - the check refuses it', () => {
+  const r = checkRestricted(['lib/a.dart', 'ops/my-app-firebase-adminsdk-abc12-0123456789.json']);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.violations, [{ path: 'ops/my-app-firebase-adminsdk-abc12-0123456789.json', rule: '*-adminsdk-*.json' }]);
 });
 
 test('filterRestricted keeps what may be published and says what it left out, by name', () => {
@@ -146,4 +163,60 @@ test('Scenario: The other example files stay readable - .env.sample, .env.templa
   });
   assert.equal(isRestricted('.env.production'), true);
   assert.equal(isRestricted('.env.sample', restrictedList({ restricted_paths: ['.env.sample'] })), true, 'a repository can still add one');
+});
+
+// ---- restricted_paths_allow (#254)
+import { ALLOWABLE_NAMES, invalidAllowEntries, restrictedListFromText } from '../scripts/lib/restricted-paths.mjs';
+
+const CFG = 'limits:\n  run_max_cost: 5\n';
+const ALLOW = `${CFG}restricted_paths_allow: [google-services.json]\n`;
+
+test('Scenario: A project exempts the Firebase client file - the name leaves the list at any depth, the other name stays', () => {
+  const list = restrictedListFromText(ALLOW);
+  ['google-services.json', 'android/app/google-services.json'].forEach((p) => assert.equal(isRestricted(p, list), false, p));
+  assert.equal(isRestricted('ios/Runner/GoogleService-Info.plist', list), true);
+  assert.equal(isRestricted('.env', list), true);
+  assert.equal(isRestricted('ios/Runner/GoogleService-Info.plist', restrictedListFromText(`${CFG}restricted_paths_allow: [GoogleService-Info.plist]\n`)), false);
+});
+
+test('Scenario: A service account next to an exempted file - it stays restricted', () => {
+  const list = restrictedListFromText(`${CFG}restricted_paths_allow: [google-services.json, GoogleService-Info.plist]\n`);
+  assert.equal(isRestricted('my-app-firebase-adminsdk-abc12-0123456789.json', list), true);
+});
+
+test('Scenario: Empty or absent exemption - both names stay restricted', () => {
+  [CFG, `${CFG}restricted_paths_allow: []\n`, ''].forEach((text) => {
+    const list = restrictedListFromText(text);
+    assert.equal(isRestricted('google-services.json', list), true);
+    assert.equal(isRestricted('GoogleService-Info.plist', list), true);
+  });
+});
+
+test('Scenario: The location still counts - secrets/google-services.json stays restricted', () => {
+  const list = restrictedListFromText(ALLOW);
+  assert.equal(isRestricted('secrets/google-services.json', list), true);
+  assert.equal(isRestricted('android/secrets/google-services.json', restrictedList({ platforms: { android: { path: 'android' } }, restricted_paths_allow: ['google-services.json'] })) , true);
+});
+
+test('Scenario: relevo.yml does not validate - no exemption applies and restricted_paths still does', () => {
+  const list = restrictedListFromText(`${ALLOW}restricted_paths:\n  - infra/prod.tfvars\nnot_a_setting: 1\n`);
+  assert.equal(isRestricted('google-services.json', list), true);
+  assert.equal(isRestricted('infra/prod.tfvars', list), true);
+  assert.equal(isRestricted('google-services.json', restrictedListFromText(`${ALLOW}x: [unclosed\n`)), true);
+});
+
+test('Scenario: A value outside the closed set - nothing is exempted', () => {
+  assert.deepEqual(ALLOWABLE_NAMES, ['google-services.json', 'GoogleService-Info.plist']);
+  assert.equal(invalidAllowEntries(['.env', 'key.properties', 'a-adminsdk-b.json', 'google-services.json']).length, 3);
+  const list = restrictedListFromText(`${CFG}restricted_paths_allow: [google-services.json, .env]\n`);
+  assert.equal(isRestricted('google-services.json', list), true);
+  assert.equal(isRestricted('.env', list), true);
+  assert.equal(isRestricted('.env', restrictedList({ restricted_paths_allow: ['.env'] })), true);
+});
+
+test('Scenario: Denials of an exempted name - dropped, and every other denial is unchanged', () => {
+  const all = claudeReadRules(restrictedList());
+  const rules = claudeReadRules(restrictedListFromText(ALLOW));
+  assert.ok(!rules.includes('Read(**/google-services.json)'));
+  assert.deepEqual(rules, all.filter((r) => r !== 'Read(**/google-services.json)'));
 });

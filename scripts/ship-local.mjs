@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Review and ship of a files project, with no pull request. Usage:
 //   node scripts/ship-local.mjs record-review --issue 3 --result passed|failed [--config relevo.yml]
+//   node scripts/ship-local.mjs record-qa     --issue 3                          (the last commit that passed QA: the tip of the branch; run it only after the lenses passed)
 //   node scripts/ship-local.mjs record-gate   --issue 3                          (the receipt of the gate must be valid and green here)
 //   node scripts/ship-local.mjs check         --issue 3 [--json]                 what would stop the merge; exit 0 may be merged, 1 must stop
 //   node scripts/ship-local.mjs merge         --issue 3 --title "<title>"        the squash merge, only after the person's written yes
@@ -23,7 +24,7 @@ const fail = (message, code = 2) => { console.error(message); process.exit(code)
 const git = (a) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 
 const issue = opt('issue');
-if (!['record-review', 'record-gate', 'check', 'merge'].includes(verb) || !/^\d{1,9}$/.test(issue ?? '')) fail('usage: ship-local.mjs record-review|record-gate|check|merge --issue <n>');
+if (!['record-review', 'record-gate', 'record-qa', 'check', 'merge'].includes(verb) || !/^\d{1,9}$/.test(issue ?? '')) fail('usage: ship-local.mjs record-review|record-gate|record-qa|check|merge --issue <n>');
 const configPath = resolve(opt('config') ?? 'relevo.yml');
 const loaded = loadConfig(readFileSync(configPath, 'utf8'));
 if (!loaded.ok) fail(loaded.errors.map((e) => `error: ${e.message}`).join('\n'));
@@ -41,6 +42,12 @@ if (verb === 'record-review') {
   if (!['passed', 'failed'].includes(result)) fail('--result must be passed or failed');
   tracker.deliverySet(issue, { branch, base: config.branches.base, title: record.title, review: { result, commit: git(['rev-parse', branch]).trim(), at: new Date().toISOString() } });
   console.log(JSON.stringify({ issue: Number(issue), review: result }));
+  process.exit(0);
+}
+if (verb === 'record-qa') {
+  const commit = git(['rev-parse', branch]).trim();
+  tracker.deliverySet(issue, { branch, base: config.branches.base, title: record.title, qa: { commit, at: new Date().toISOString() } });
+  console.log(JSON.stringify({ issue: Number(issue), qa: commit }));
   process.exit(0);
 }
 if (verb === 'record-gate') {

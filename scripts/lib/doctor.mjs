@@ -39,7 +39,7 @@ export const defaultSkillDirs = (home) => [
   `${home}/.gemini/config/skills`,
 ];
 export const SKILL_INSTALL = {
-  'openspec-explore': 'run `openspec init` (or `openspec update`) in the project',
+  'openspec-explore': 'run `openspec init` (or `openspec update`) in the project: OpenSpec 1.x writes the skill into the project\'s `.claude/skills`; OpenSpec 2.x writes it into `~/.agents/skills`, for every project on this machine, unless you add `--scope project`',
   'grill-with-docs': 'run `npx skills add mattpocock/skills` and choose it',
   grilling: 'run `npx skills add mattpocock/skills` and choose it',
   'domain-modeling': 'run `npx skills add mattpocock/skills` and choose it',
@@ -1666,6 +1666,8 @@ function restrictedChecks(f) {
   const x = f.restricted;
   if (!x) return [];
   const r = [];
+  const allowed = f.config?.restricted_paths_allow ?? [];
+  if (allowed.length > 0) r.push(note('restricted.allow', `restricted_paths_allow exempts ${allowed.join(', ')} from the restricted files: ${allowed.length === 1 ? 'it' : 'they'} may be versioned and ${allowed.length === 1 ? 'has' : 'have'} no read denial for the agent`));
   if (x.tracked.length > 0) {
     r.push(fail('restricted.versioned', `git versions ${x.tracked.join(', ')}, which ${x.tracked.length === 1 ? 'is a restricted file' : 'are restricted files'}: the secret is already in the history and a run of go would stop on it`, 'rotate the secret, remove the file from the repository (git rm --cached) and keep it ignored'));
   } else r.push(pass('restricted.versioned', 'no restricted file is versioned'));

@@ -79,10 +79,46 @@ test('it admits it cannot attach images (spec: Screenshots attached by the perso
 });
 
 test('it synchronises with the base branch and re-runs QA when the merge changed something', () => {
+  assert.match(body, /integrate-base\.mjs --base <base> --within/);
   assert.match(body, /git merge --no-edit origin\/<base>/);
   assert.match(body, /git merge --abort/);
   assert.match(body, /follow `\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/go\/references\/qa-run\.md` on the result after the synchronisation/);
   assert.match(body, /the gate and the active lenses/);
+});
+
+test('Scenario: Base moved, clean merge - only the gate runs, no lens, one line says so', () => {
+  assert.match(sync, /They run when the developer agent wrote at least one file in this synchronisation/);
+  assert.match(sync, /A merge with no conflict \(even in files the branch also touches\)/);
+  assert.match(sync, /run only the validation gate/);
+  assert.match(sync, /the lenses were not run again/);
+});
+
+test('Scenario: the base is merged with integrate-base, and a conflict outside the generated files goes to the agent', () => {
+  assert.match(sync, /`regenerated`[^\n]*`integration\.regenerate`/);
+  assert.match(sync, /On `conflict`, run `git merge --no-edit origin\/<base>` to bring the conflict into the tree/);
+  assert.match(sync, /If `integrate-base\.mjs` reported `conflict`, do not stop yet/);
+  assert.ok(sync.indexOf('integrate-base.mjs') < sync.indexOf('conflict-scope.mjs'));
+});
+
+test('Scenario: Only generated files conflict, and mixed or retried cases - the lenses return when the agent writes a file', () => {
+  assert.match(sync, /a conflict only in generated files that `integrate-base\.mjs` rebuilt \(`regenerated`\)/);
+  assert.match(sync, /some conflicted files are generated and the developer agent resolved others, the lenses run/);
+  assert.match(sync, /writes files in a retry, run the gate and the active lenses on the result, with the retries of `qa\.retries`/);
+});
+
+test('Scenario: Gate red after a clean merge - no lens, /relevo:fix, issue stays built; a pull alone and nothing brought', () => {
+  assert.match(sync, /If the gate is red and no lens ran, run no lens: tell the person to run `\/relevo:fix \$ARGUMENTS`; the issue stays `built`/);
+  assert.match(sync, /a pull that brought only commits of the issue branch run only the validation gate/);
+  assert.match(sync, /neither the pull nor the merge brought anything, behave as before/);
+});
+
+test('Scenario: Project with tracker files - the same rule applies and the green gate is recorded', () => {
+  assert.match(body, /The same rule as step 1 applies to the merge of the local `<base>`/);
+  assert.match(body, /record-gate --issue \$ARGUMENTS/);
+});
+
+test('Scenario: Micro-fix after a failed log audit - the gate and the active lenses still run', () => {
+  assert.match(body, /then follow `\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/go\/references\/qa-run\.md` on the result \(the gate and the active lenses\)/);
 });
 
 test('the skill mentions neither private sources nor personal data', () => {
@@ -380,7 +416,7 @@ test('Scenario: A finished worktree that holds nothing that is not on the remote
 const sync = body.slice(body.indexOf('### 1. Synchronise with the base branch'), body.indexOf('### 2.'));
 
 test('Scenario: The agent resolves a conflict - review asks whether it may, hands it over in integrate mode, stages the result and runs QA before committing the merge', () => {
-  assert.match(sync, /If the merge conflicts, do not stop yet/);
+  assert.match(sync, /reported `conflict`, do not stop yet/);
   assert.match(sync, /conflict-scope\.mjs --handoff --within "<path of the platform>" --change "<change_id>" --allow/);
   assert.match(sync, /launch `relevo:dev` in \*\*integrate\*\* mode with the list of conflicted files/);
   assert.match(sync, /`git add <the conflicted files and the files it created>`/);
@@ -528,8 +564,8 @@ test('Scenario: The specification must still fit the base branch - checked after
   const check = step1.indexOf('scripts/delta-check.mjs --change <change folder name> --base origin/<base> --issue $ARGUMENTS');
   assert.ok(check > 0, 'the review never runs the delta check');
   assert.ok(check > step1.indexOf('git merge --no-edit origin/<base>'), 'it runs before the base is merged');
-  assert.ok(check < step1.indexOf('If the merge brought in changes'), 'it runs after QA starts again');
-  const after = step1.slice(check, step1.indexOf('If the merge brought in changes'));
+  assert.ok(check < step1.indexOf('Decide whether the lenses run'), 'it runs after QA starts again');
+  const after = step1.slice(check, step1.indexOf('Decide whether the lenses run'));
   assert.match(after, /exits 1/);
   assert.match(after, /leave the issue as `built`/);
   assert.match(after, /\/relevo:fix \$ARGUMENTS/);
@@ -549,4 +585,28 @@ test('Scenario: Review passed in a files project - the report ends with the loca
   assert.match(section, /scripts\/next-step\.mjs --state in-review --reason local --issue \$ARGUMENTS/);
   assert.doesNotMatch(section, /say that the next step is `\/relevo:ship/);
   assert.match(body.split('## Report')[1], /--state in-review --reason local/);
+});
+
+test('Scenario: A commit made by hand - the lenses run on commits after the record, and only on them', () => {
+  assert.match(sync, /unreviewed-commits\.mjs --base <base> --comments/);
+  assert.match(sync, /after the last one that passed QA/);
+  assert.match(sync, /whatever its content, a merge of the base resolved by hand included/);
+  assert.match(sync, /none of the clean merges of the base or the merges that only rebuild generated files/);
+  assert.match(sync, /with `none` launch no QA agent/);
+});
+
+test('Scenario: No usable record - the gate and the lenses run once, and a forged marker is ignored', () => {
+  assert.match(sync, /no record, an unreadable one, or one that names a commit no longer in the history of the branch/);
+  assert.match(sync, /Only a marker of a bot or of a person with write access counts, and the most recent one wins/);
+});
+
+test('Scenario: The lenses pass or reject on unreviewed commits - the commit is recorded, or review stops with built', () => {
+  assert.match(sync, /render `qa_passed` with `issue` and `commit`/);
+  assert.match(sync, /When a lens rejects, stop, leave the issue `built` and tell the person to run `\/relevo:fix \$ARGUMENTS`/);
+  assert.match(body, /when the lenses passed record that commit as step 1 says/);
+});
+
+test('Scenario: Project with tracker files - the approved commit is kept with the local data of the issue', () => {
+  assert.match(body, /unreviewed-commits\.mjs --issue \$ARGUMENTS/);
+  assert.match(sync, /ship-local\.mjs record-qa --issue \$ARGUMENTS/);
 });

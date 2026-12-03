@@ -477,3 +477,47 @@ test('Scenario: Missing limits.run_max_tokens stops before creating a worktree',
   assert.match(r.messages.join('\n'), /limits\.run_max_tokens/);
   assert.ok(!runner.calls.some((c) => c.cmd === 'git' && c.args[0] === 'worktree'), 'no worktree is created');
 });
+
+// The dependencies of the platform are installed between the worktree and the agent.
+test('Scenario: A path of the platform is missing - the order is worktree, install, agent', async () => {
+  const runner = fakeRunner();
+  const order = [];
+  const r = await run(runner, {
+    print: (m) => order.push(`say: ${m}`),
+    dependencies: ({ issue, worktree }) => {
+      order.push(`install ${issue} ${worktree} after-add=${runner.calls.some((c) => c.args?.[1] === 'add')} agent-started=${runner.calls.some((c) => c.kind === 'stream')}`);
+      return { status: 'installed', messages: ['installing the dependencies'] };
+    },
+  });
+  assert.equal(r.status, 0);
+  assert.ok(order.includes('install 42 /home/me/code/.relevo-worktrees/shop-42 after-add=true agent-started=false'));
+  assert.ok(order.indexOf('say: installing the dependencies') < order.length);
+  assert.ok(r.messages.includes('installing the dependencies'));
+  assert.ok(runner.calls.some((c) => c.kind === 'stream'));
+});
+
+test('Scenario: The installation fails - no agent starts, the worktree is removed and nothing is claimed', async () => {
+  const runner = fakeRunner();
+  const r = await run(runner, { dependencies: () => ({ status: 'stop', messages: ['`npm ci` failed: 404', 'build #42 again with /relevo:go 42'] }) });
+  assert.equal(r.status, 1);
+  assert.equal(r.removed, true);
+  assert.ok(!runner.calls.some((c) => c.kind === 'stream'));
+  assert.ok(runner.calls.some((c) => c.cmd === 'git' && c.args.join(' ') === 'worktree remove --force /home/me/code/.relevo-worktrees/shop-42'));
+  assert.ok(!runner.calls.some((c) => c.cmd === 'gh' && c.args[0] === 'issue'));
+  assert.ok(r.messages.includes('`npm ci` failed: 404'));
+});
+
+test('a stop whose worktree cannot be removed says how to remove it', async () => {
+  const runner = fakeRunner({ fail: { 'git worktree remove': { stderr: 'busy' } } });
+  const r = await run(runner, { dependencies: () => ({ status: 'stop', messages: ['no lock file'] }) });
+  assert.equal(r.status, 1);
+  assert.equal(r.removed, false);
+  assert.match(r.messages.at(-1), /git worktree remove --force/);
+});
+
+test('Scenario: The dependencies are already there - the run goes on as before', async () => {
+  const runner = fakeRunner();
+  const r = await run(runner, { dependencies: () => ({ status: 'none', messages: [] }) });
+  assert.equal(r.status, 0);
+  assert.ok(runner.calls.some((c) => c.kind === 'stream'));
+});

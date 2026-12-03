@@ -59,6 +59,10 @@ A repository that versions a file on the restricted list stops every run once it
 
 The list matches by name, so the cases that surprise are not only secrets: a `.env.production` or `.env.testing` with values that are not secret, a `.pem` or `.key` kept as a test fixture, and mobile configuration (`google-services.json`, `GoogleService-Info.plist`, `key.properties`). Only the example files `.env.example`, `.env.sample`, `.env.template` and `.env.dist` are exempt.
 
+If your repository deliberately versions `google-services.json` or `GoogleService-Info.plist`, which hold client identifiers and not secrets, list the names in `restricted_paths_allow` in `relevo.yml` (`restricted_paths_allow: [google-services.json]`) and run `/relevo:init` to refresh the block of `relevo-go.yml`. Only those two names can be exempted, an exempted name has no read denial for the agent, and nothing changes for a repository that does not set it.
+
+A Firebase service account (`<project>-firebase-adminsdk-<id>-<hash>.json`) is on the list too, and nothing exempts it. If your repository versions one, `/relevo:doctor` now fails for it. Take it out with `git rm --cached <file>`, add `*-adminsdk-*.json` to `.gitignore`, and rotate the key in the Firebase console, because it stays in the git history. A service account renamed to a name that does not match is not detected; add it to `restricted_paths`.
+
 Before you raise the pin, run `/relevo:doctor` on the new version and read the files it names. Untrack each one and keep it out of git, or accept that runs stop. After you change `restricted_paths` in `relevo.yml`, run `/relevo:init` again: it rewrites the denials between the `# relevo:restricted` markers of `relevo-go.yml`, and nothing else does. If your workflow already has its own `settings:` input on the agent step, merge the two by hand.
 
 ## When something goes wrong

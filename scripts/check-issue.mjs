@@ -4,6 +4,7 @@
 //   node scripts/check-issue.mjs --title "Short plain title" --body-file issue.md [--rules-file CLAUDE.md] [--platforms web,api] [--links acme/api,acme/design]
 // --language is the language of relevo.yml (en, es): it picks the list of vague appearance words to warn about; English is the fallback.
 // --platforms lists the names of the platforms of relevo.yml: with more than one the draft needs a `Platform:` line.
+// --platform-paths is name=folder pairs of those platforms, comma separated: a file outside the folder of the platform of the draft is warned about.
 // --rules-file is the project rules file or files, comma separated (`qa.rules_from`), which an `Allow-paths:` line can never list; it is read from --repo-root too, to find an issue that contradicts a rule.
 // A warning (never a problem) names a protected path that the text asks to change, and an assumption about a name outside the repository that no file of --repo-root holds.
 // Prints the counts and every problem. exit 0: ready to create   exit 1: problems   exit 2: bad arguments
@@ -32,7 +33,9 @@ try {
   process.exit(2);
 }
 const platformNames = (arg('platforms') ?? '').split(',').map((f) => f.trim()).filter(Boolean);
-const platforms = platformNames.length ? Object.fromEntries(platformNames.map((n) => [n, {}])) : null;
+// --platform-paths web=apps/web,api=api gives the folder of each platform (default: the root).
+const folders = Object.fromEntries((arg('platform-paths') ?? '').split(',').map((f) => f.trim().split('=')).filter(([n, p]) => n && p));
+const platforms = platformNames.length ? Object.fromEntries(platformNames.map((n) => [n, folders[n] ? { path: folders[n] } : {}])) : null;
 const links = (arg('links') ?? '').split(',').map((f) => f.trim()).filter(Boolean);
 const repoRoot = arg('repo-root') ?? process.cwd();
 const rulesFiles = (arg('rules-file') ?? '').split(',').map((f) => f.trim()).filter(Boolean);

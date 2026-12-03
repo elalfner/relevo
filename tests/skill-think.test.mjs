@@ -278,3 +278,8 @@ test('Scenario: End of the conversation in a files project - the hand-off names 
   assert.match(handoff, /`tracker` in `relevo\.yml` is `files`/);
   assert.match(handoff, /never mention GitHub issues, milestones, assignees or pull requests/);
 });
+
+test('Scenario: A skill is not installed - the install of openspec-explore says where each OpenSpec version writes it', () => {
+  assert.match(body, /OpenSpec 1\.x writes the skill into the project's `\.claude\/skills`/);
+  assert.match(body, /OpenSpec 2\.x writes it into `~\/\.agents\/skills`, for every project on this machine, unless you add `--scope project`/);
+});

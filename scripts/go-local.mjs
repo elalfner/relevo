@@ -14,13 +14,15 @@
 //   exit 0: done   exit 2: bad usage or something missing   other: the exit status of the run
 
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agySettings } from './lib/agent-guard.mjs';
 import { loadConfig } from './lib/config.mjs';
 import { realState } from './lib/build-state.mjs';
 import { runLocal } from './lib/go-local.mjs';
+import { prepareDependencies } from './lib/install-deps.mjs';
+import { loadTracker } from './lib/tracker/load.mjs';
 import { localStatus } from './lib/local-status.mjs';
 import { agyReadDenials, findRestrictedFiles, restrictedList } from './lib/restricted-paths.mjs';
 import { resolveProfile } from './lib/stack-profile.mjs';
@@ -91,6 +93,18 @@ const result = await runLocal({
   agent: opt('agent') ?? null,
   env: process.env,
   prepareSettings,
+  dependencies: ({ issue: n, worktree }) => prepareDependencies({
+    issue: n, worktree, config: loaded.config, pluginRoot,
+    read: (p) => {
+      const file = p.startsWith('/') ? p : resolve(dirname(configPath), p);
+      return existsSync(file) ? readFileSync(file, 'utf8') : null;
+    },
+    issueBody: (id) => loadTracker({ configPath }).tracker.issueGet(id, 'body').body ?? '',
+    kind: (path) => { try { return lstatSync(path).isSymbolicLink() ? 'link' : 'present'; } catch { return 'missing'; } },
+    readFile: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+    capture: (cmd, cmdArgs, options) => execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: options.cwd, maxBuffer: 64 * 1024 * 1024 }),
+    unlink: unlinkSync,
+  }),
   removeSettings: (p) => rmSync(p, { force: true }),
   exists: existsSync,
   state: realState,

@@ -29,6 +29,9 @@ function project() {
   writeFileSync(join(dir, 'app.txt'), 'base\n');
   mkdirSync(join(dir, 'design'));
   writeFileSync(join(dir, 'design/home.png'), 'x');
+  // The project counts as installed in every worktree, so these scripts are not stopped by the install of a new worktree (it needs a network).
+  mkdirSync(join(dir, 'node_modules'));
+  writeFileSync(join(dir, 'node_modules/.gitkeep'), '');
   git('add', '.');
   git('commit', '-q', '-m', 'init');
   assert.equal(git('remote'), '');

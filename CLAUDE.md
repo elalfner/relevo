@@ -9,5 +9,5 @@
 
 - Work on `dev`: push to it and create branches from it freely.
 - `main` is the release branch. It only receives a pull request from `dev`, merged with a merge commit once the CI passes. Never push to `main`; the repository's rulesets refuse it.
-- A release is tagged `vX.Y.Z` on `main` after the promotion. The version in `.claude-plugin/plugin.json` and the entry in `CHANGELOG.md` are updated on `dev` first.
+- A release is tagged `vX.Y.Z` on the `dev` commit to be promoted, and published, before the pull request to `main` is merged; see `RELEASING.md`. The version in `.claude-plugin/plugin.json` and the entry in `CHANGELOG.md` are updated on `dev` first.
 - Before every commit, check the branch with `git branch --show-current`.

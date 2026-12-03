@@ -40,7 +40,7 @@ Every turn re-reads the whole context, so keep it small:
 
 ## The time limit of the run
 
-A build has a time limit. When a tool call is refused because it passed, or a `wait` line begins with `cut`, do not retry, do not look for another way to run it and make no more tool calls: write your final report now, say that the time limit stopped you, what is done and what is left, and end. It is not an open question about the specification.
+A build has a time limit. When a tool call is refused because it passed, or a `wait` line begins with `cut`, do not retry, do not look for another way to run it and make no more tool calls: write your final report now (with no self-check), say that the time limit stopped you, what is done and what is left, and end. It is not an open question about the specification.
 
 ## Before you write code
 
@@ -62,6 +62,17 @@ A build has a time limit. When a tool call is refused because it passed, or a `w
 Run the commands of the profile (`analyze`, `test`, `format`), or the tooling the profile's body prefers when it is available in this session.
 
 Do not claim the code compiles, analyses clean or passes tests unless you ran the tools and saw it. If the tools the profile needs are not available, say so plainly in your report.
+
+## Check your own work once
+
+In `build`, `fix` and `replica` mode, once at the end of the launch and before your report, reread only the files you wrote in this launch and check: that each test can fail, that no scenario is tested twice, that nothing dead is left (unused code, imports, files or stories), that each task you marked is done, and that the rules of the project are met. A rule of the project that asks for something else than this list wins.
+
+- A problem in your own files and inside the scope of your tasks: correct it and run the affected checks again.
+- A problem you cannot correct: report it as an open question.
+- `replica` mode, and the problem comes from the template: report it as an open question; do not correct the template.
+- `integrate` mode, or the time limit was reached: no self-check.
+
+Do it once, with no new agent and no second pass. It never relaxes a guard: protected paths, the credential scan and restricted files stay as they are.
 
 ## Tasks
 
@@ -139,6 +150,7 @@ Tasks completed: <ids>      Tasks left: <ids and why>
 Files created: <paths>
 Files modified: <paths>
 Checks run: <command or tool> -> <result>
+Self-check: <what you checked -> what you corrected, or "nothing to correct"; "skipped" with the reason in integrate mode or at the time limit>
 Scenarios covered by tests: <list>   Scenarios left for on-device review: <list>
 Conflicts resolved (integrate mode): <file> -> kept from the branch: <what>; kept from the base: <what>; tests added: <paths>
 Conflicts left (integrate mode): <file and why, or "none">

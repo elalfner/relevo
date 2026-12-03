@@ -6,7 +6,7 @@ import { LABEL_KEYS } from './labels.mjs';
 import { SUPPORTED_LANGUAGES } from './messages.mjs';
 import { findCredentials } from './scan.mjs';
 import { normalizePlatforms } from './platforms.mjs';
-import { invalidRestrictedEntries, restrictedRule } from './restricted-paths.mjs';
+import { invalidAllowEntries, invalidRestrictedEntries, restrictedRule } from './restricted-paths.mjs';
 import { hardRule } from './protected-paths.mjs';
 
 // One entry per supported setting. `required: true` means there is no default.
@@ -49,6 +49,8 @@ export const SETTINGS = [
   { path: 'qa.bugs', type: 'enum', allowed: ['advisory', 'blocking', 'off'], default: 'advisory' },
   // Files no agent or script reads, added to the base list of restricted-paths.mjs; it can never take an entry away.
   { path: 'restricted_paths', type: 'restricted-list', default: [] },
+  // Names of the base list a project takes out of it: only google-services.json and GoogleService-Info.plist (closed set).
+  { path: 'restricted_paths_allow', type: 'restricted-allow', default: [] },
   // Files that issues only add lines to (a merge is trivial), so naming one does not make two issues wait for each other.
   { path: 'queue.append_only', type: 'glob-list', default: [] },
   // Generated files and the one command that regenerates them when the base branch is merged into a build.
@@ -518,6 +520,13 @@ function checkType(setting, value, errors) {
         break;
       }
       invalidRestrictedEntries(value).forEach(({ entry, reason }) => errors.push({ path, message: `${path}: "${entry}" is not accepted: ${reason}` }));
+      break;
+    case 'restricted-allow':
+      if (!Array.isArray(value) || value.some((v) => typeof v !== 'string' || v.trim() === '')) {
+        errors.push({ path, message: `${path} must be a list of names (got ${JSON.stringify(value)})` });
+        break;
+      }
+      invalidAllowEntries(value).forEach(({ entry, reason }) => errors.push({ path, message: `${path}: "${entry}" is not accepted: ${reason}` }));
       break;
     case 'repo-list': {
       if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) {

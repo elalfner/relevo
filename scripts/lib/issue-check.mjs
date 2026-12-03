@@ -10,11 +10,14 @@ import { hardPathsInAllow, platformFolders } from './protected-paths.mjs';
 import { findCredentials } from './scan.mjs';
 import { vagueWarnings } from './vague-words.mjs';
 import { conflictText, findConflicts } from './rule-conflicts.mjs';
+import { outsideFiles, outsideText } from './outside-files.mjs';
 import { mentionText, protectedMentions } from './protected-mentions.mjs';
 import { assumptionWarning, externalAssumptions, settleAssumptions } from './assumptions.mjs';
 
 export const TITLE_MAX = 72;
 export const BODY_WARN = 8000;
+// More scenarios than this are cut by a run limit far more often (A7 of #248), so the draft is proposed for splitting.
+export const SCENARIOS_WARN = 10;
 // Example code in `Design reference` has its own limits (characters): one block warns at 16 KB and fails at 32 KB, all of them
 // warn at 32 KB, and GitHub refuses a body over 65,536 characters.
 export const BLOCK_WARN = 16 * 1024;
@@ -78,6 +81,10 @@ export function checkIssueDraft({ title, body, rulesFile = null, platforms = nul
   const warnings = [...scenarioNotes];
   // A protected path that the text names is a warning, never a problem: a person decides, and the build still refuses the change.
   protectedMentions({ body, allow: parsed.allowPaths, rulesFile, platformPaths: platformFolders(platforms) }).forEach((m) => warnings.push(mentionText(m)));
+  // Files outside the folder of the platform: only when the platform is known and has a folder below the root.
+  const resolved = platforms ? resolvePlatform({ platforms, body }) : null;
+  if (resolved?.ok) outsideFiles({ body, within: resolved.entry?.path ?? null, allow: parsed.allowPaths, rulesFile, platformPaths: platformFolders(platforms) }).forEach((o) => warnings.push(outsideText(o)));
+  if (parsed.scenarios > SCENARIOS_WARN) warnings.push(`the draft has ${parsed.scenarios} scenarios, over ${SCENARIOS_WARN}; a run cuts large issues more often, so propose splitting it into issues that can be built and checked separately (the person may refuse)`);
   if (search) {
     const exists = (name) => Boolean(repoRoot) && existsSync(join(repoRoot, name));
     settleAssumptions(externalAssumptions(body), { search, exists }).confirm.forEach((a) => warnings.push(assumptionWarning(a)));

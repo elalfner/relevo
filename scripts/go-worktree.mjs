@@ -3,14 +3,19 @@
 //   node scripts/go-worktree.mjs create <issue> [--config relevo.yml]   prints {"worktree","base","state"} as JSON
 //   node scripts/go-worktree.mjs remove <issue>
 //   exit 0: done   1: git failed   2: bad usage   3: the worktree of the issue already exists   4: already in a linked worktree
-// The skill reads exit 3 as "stop" and exit 4 as "build where you are".
+//   exit 5: the dependencies of the platform could not be installed (the worktree was removed; the message says why)
+// The skill reads exit 3 and 5 as "stop" and exit 4 as "build where you are".
+// A new worktree gets the dependencies of the platform of the issue before anything else runs in it (lib/install-deps.mjs).
 
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, lstatSync, unlinkSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadConfig } from './lib/config.mjs';
 import { createWorktree, EXIT, removeWorktree } from './lib/go-worktree.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
+import { prepareDependencies } from './lib/install-deps.mjs';
+import { loadTracker } from './lib/tracker/load.mjs';
 import { resetStateDir } from './lib/worktree-path.mjs';
 import { writeBuildStart } from './lib/build-state.mjs';
 
@@ -32,7 +37,20 @@ if (command === 'create') {
   if (!existsSync(configPath)) fail(`relevo.yml not found at ${configPath}. Run /relevo:init to create it.`);
   const loaded = loadConfig(readFileSync(configPath, 'utf8'));
   if (!loaded.ok) fail(loaded.errors.map((e) => `error: ${e.message}`).join('\n'));
-  result = createWorktree({ issue, config: loaded.config, runner, exists: existsSync, // The state folder of an interactive build starts here, with its issue and its start, as a local build's does.
+  const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const read = (p) => {
+    const file = p.startsWith('/') ? p : resolve(dirname(configPath), p);
+    return existsSync(file) ? readFileSync(file, 'utf8') : null;
+  };
+  result = createWorktree({ issue, config: loaded.config, runner, exists: existsSync,
+    dependencies: ({ worktree }) => prepareDependencies({
+      issue, worktree, config: loaded.config, pluginRoot, read,
+      issueBody: (n) => loadTracker({ configPath }).tracker.issueGet(n, 'body').body ?? '',
+      kind: (path) => { try { return lstatSync(path).isSymbolicLink() ? 'link' : 'present'; } catch { return 'missing'; } },
+      readFile: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
+      capture: (cmd, cmdArgs, options) => execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: options.cwd, maxBuffer: 64 * 1024 * 1024 }), unlink: unlinkSync,
+    }),
+    // The state folder of an interactive build starts here, with its issue and its start, as a local build's does.
     prepareState: (dir) => resetStateDir(dir) && writeBuildStart(dir, { issue }) });
   if (result.status === EXIT.ok) console.log(JSON.stringify({ worktree: result.worktree, base: result.base, state: result.state }));
 } else if (command === 'remove') {

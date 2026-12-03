@@ -234,3 +234,56 @@ test('Scenario: Files project - the worktree is made from the local base and not
   assert.ok(git.some((a) => /^worktree add --detach .+ main$/.test(a)), git.join('\n'));
   assert.ok(!git.some((a) => /fetch|origin/.test(a)));
 });
+
+// The dependencies of the platform are installed after the worktree exists and before the build goes on.
+const stopWith = (messages) => () => ({ status: 'stop', messages });
+
+test('Scenario: A path of the platform is missing - the install step runs once the worktree is there, and its messages are returned', () => {
+  const runner = fakeRunner();
+  const seen = [];
+  const r = createWorktree({
+    issue: '42', config, runner,
+    dependencies: (args) => {
+      seen.push({ ...args, added: gitCalls(runner).some((a) => a.startsWith('worktree add')) });
+      return { status: 'installed', messages: ['installing the dependencies'] };
+    },
+  });
+  assert.equal(r.status, EXIT.ok);
+  assert.deepEqual(seen, [{ issue: '42', worktree: WORKTREE, added: true }]);
+  assert.deepEqual(r.messages, ['installing the dependencies']);
+});
+
+test('Scenario: The dependencies are already there - nothing changes in the result', () => {
+  const r = createWorktree({ issue: '42', config, runner: fakeRunner(), dependencies: () => ({ status: 'none', messages: [] }) });
+  assert.equal(r.status, EXIT.ok);
+  assert.deepEqual(r.messages, []);
+  assert.equal(r.worktree, WORKTREE);
+});
+
+test('Scenario: The installation fails - exit install, the worktree is removed and the state folder is not made', () => {
+  const runner = fakeRunner();
+  let prepared = false;
+  const r = createWorktree({ issue: '42', config, runner, prepareState: () => { prepared = true; return true; }, dependencies: stopWith(['`npm ci` failed: 404']) });
+  assert.equal(r.status, EXIT.install);
+  assert.equal(EXIT.install, 5);
+  assert.equal(r.worktree, null);
+  assert.deepEqual(r.messages, ['`npm ci` failed: 404']);
+  assert.ok(gitCalls(runner).includes(`worktree remove --force ${WORKTREE}`));
+  assert.equal(prepared, false);
+});
+
+test('a stop whose worktree cannot be removed says how to remove it', () => {
+  const runner = fakeRunner({ fail: { 'git worktree remove': { stderr: 'fatal: busy' } } });
+  const r = createWorktree({ issue: '42', config, runner, dependencies: stopWith(['no lock file']) });
+  assert.equal(r.status, EXIT.install);
+  assert.equal(r.worktree, WORKTREE);
+  assert.match(r.messages.at(-1), /git worktree remove --force/);
+});
+
+test('no install step runs when the session is already in a linked worktree or the worktree exists', () => {
+  let ran = false;
+  const dependencies = () => { ran = true; return { status: 'none', messages: [] }; };
+  assert.equal(createWorktree({ issue: '42', config, runner: fakeRunner({ linked: true }), dependencies }).status, EXIT.linked);
+  assert.equal(createWorktree({ issue: '42', config, runner: fakeRunner(), exists: () => true, dependencies }).status, EXIT.exists);
+  assert.equal(ran, false);
+});

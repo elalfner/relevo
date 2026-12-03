@@ -25,6 +25,7 @@ test('the command writes the denials into .claude/settings.json, keeps what the 
   assert.equal(after.model, 'x');
   assert.equal(after.permissions.deny[0], 'Bash(curl:*)');
   assert.ok(after.permissions.deny.includes('Read(**/.env)'));
+  assert.ok(after.permissions.deny.includes('Read(**/*-adminsdk-*.json)'), 'Scenario: Denials for the service account');
   assert.match(first.stdout, /left for you to commit/);
   assert.match(run(dir).stdout, /nothing changed/);
 });
@@ -68,4 +69,21 @@ test('what a settings file covers: a Read rule by glob, by folder, by absolute p
   assert.equal(agyCovers({ permissions: { deny: ['read_file(*)'] } }, '/r/.env'), true);
   assert.equal(agyCovers({ permissions: { deny: ['read_file(.env)'] } }, '/r/.env'), false, 'a bare name is not an exact path');
   assert.equal(agyCovers({ permissions: { deny: ['command(cat)'] } }, '/r/.env'), false);
+});
+
+test('Scenario: A name is exempted - the settings drop its denial and keep the others', () => {
+  const dir = folder({ 'relevo.yml': 'limits:\n  run_max_cost: 5\nrestricted_paths_allow: [google-services.json]\n' });
+  assert.equal(run(dir).status, 0);
+  const deny = JSON.parse(readFileSync(join(dir, '.claude/settings.json'), 'utf8')).permissions.deny;
+  assert.ok(!deny.includes('Read(**/google-services.json)'));
+  ['Read(**/GoogleService-Info.plist)', 'Read(**/*-adminsdk-*.json)', 'Read(**/.env)'].forEach((r) => assert.ok(deny.includes(r), r));
+  const plain = folder({ 'relevo.yml': 'limits:\n  run_max_cost: 5\n' });
+  run(plain);
+  assert.ok(JSON.parse(readFileSync(join(plain, '.claude/settings.json'), 'utf8')).permissions.deny.includes('Read(**/google-services.json)'));
+});
+
+test('Scenario: relevo.yml does not validate - the settings keep every denial', () => {
+  const dir = folder({ 'relevo.yml': 'limits:\n  run_max_cost: 5\nrestricted_paths_allow: [google-services.json]\nnope: 1\n' });
+  assert.equal(run(dir).status, 0);
+  assert.ok(JSON.parse(readFileSync(join(dir, '.claude/settings.json'), 'utf8')).permissions.deny.includes('Read(**/google-services.json)'));
 });

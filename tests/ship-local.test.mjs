@@ -149,3 +149,14 @@ test('record-review stores the result on the commit reviewed, and record-gate ne
   assert.equal(p.run('check').status, 1);
   p.done();
 });
+
+test('Scenario: Project with tracker files - record-qa keeps the approved commit with the local data of the issue', () => {
+  const p = project();
+  try {
+    const out = p.run('record-qa');
+    assert.equal(out.status, 0, out.stderr);
+    const delivery = p.tracker.deliveryRead(1);
+    assert.equal(delivery.qa.commit, p.git('rev-parse', 'feature/1-counter'));
+    assert.deepEqual(Object.keys(delivery.qa).sort(), ['at', 'commit']);
+  } finally { p.done(); }
+});

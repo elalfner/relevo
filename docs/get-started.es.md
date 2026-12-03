@@ -165,7 +165,7 @@ El estado no se comparte: otro clon del repositorio empieza sin él, y un issue 
 |---|---|---|
 | `/relevo:` no muestra comandos | el plugin no está instalado, o no se reinició Claude Code | repite el paso 1 y reinicia Claude Code en el proyecto |
 | `/relevo:init` no encuentra el repositorio | no estás en un clon con un remoto de GitHub, o `gh` no tiene la sesión iniciada | ejecuta `gh auth login` e inicia Claude Code dentro del clon |
-| `/relevo:init` dice que no hay raíz de OpenSpec | el proyecto no tiene la carpeta `openspec/`, donde viven las especificaciones | ejecuta `openspec init` en el proyecto y vuelve a ejecutar `/relevo:init` (nunca crea esos archivos por sí mismo) |
+| `/relevo:init` dice que no hay raíz de OpenSpec | el proyecto no tiene la carpeta `openspec/`, donde viven las especificaciones | ejecuta `openspec init` en el proyecto (con OpenSpec 2.x también escribe la skill `openspec-explore` en `~/.agents/skills`, para todos los proyectos de tu máquina; `--scope project` la deja en el repositorio) y vuelve a ejecutar `/relevo:init` (nunca crea esos archivos por sí mismo) |
 | `/relevo:init` dice que GitHub rechaza la protección de ramas | un repositorio privado gratuito no la ofrece | sigue: la confirmación escrita de `ship` es tu protección |
 | Poner `ready` no inicia nada | es lo esperado: `ready` es la aprobación | pon también `relevo:go`, o ejecuta `/relevo:go <n>` |
 | Poner `go` no inicia nada | los workflows no están en la rama por defecto, o `RELEVO_CLOUD_GO` está en `off` (la etiqueta espera entonces a que la nube se reanude) | fusiona los archivos del paso 3 y revisa la variable del repositorio |

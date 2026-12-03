@@ -420,3 +420,12 @@ test('Scenario: the bugs lens owns correctness, labels every finding, reads the 
   assert.match(body, /try to refute it/);
   assert.match(body, /without launching other agents/);
 });
+
+test('Scenario: the developer checks its own work once before it reports (#249)', () => {
+  const dev = readFileSync(new URL('../agents/dev.md', import.meta.url), 'utf8');
+  const section = dev.split('## Check your own work once')[1]?.split(/\n## /)[0];
+  assert.ok(section, 'agents/dev.md has a self-check section');
+  for (const re of [/`build`, `fix` and `replica`/, /each test can fail/, /no scenario is tested twice/, /nothing dead is left/, /each task you marked is done/, /rules of the project are met/, /wins/, /open question/, /do not correct the template/, /`integrate` mode, or the time limit/, /no new agent/]) assert.match(section, re);
+  assert.match(dev, /Self-check: </);
+  assert.match(dev.split('## The time limit of the run')[1].split(/\n## /)[0], /no self-check/);
+});
