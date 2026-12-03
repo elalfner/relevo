@@ -45,6 +45,7 @@ import { resumeState } from './lib/resume-check.mjs';
 import { issueHash } from './lib/issue-hash.mjs';
 import { applyFiles, planFiles } from './lib/plan-files.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
+import { assessKept, findStranded } from './lib/stranded-run.mjs';
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -65,6 +66,18 @@ const { config } = loaded;
 const place = arg('place') ?? 'cloud';
 if (!['cloud', 'local'].includes(place)) fail('--place must be cloud or local');
 
+// Stranded work: the kept worktree of the issue holds work that the commit guard refused (see lib/stranded-work.mjs). Only a local `--resume`
+// looks for it; the cloud keeps nothing. `strandedOf(n)` is the worktree, or null.
+const strandedOf = (n) => (place === 'local' && flag('resume') && Number.isInteger(n) ? findStranded({ issue: n, configPath }) : null);
+// Before anything is claimed: assess the work with the decision of the planner. A refusal ends here and changes nothing; an acceptable
+// one marks the decision, so the run adopts it right after the claim (adopt-stranded.mjs).
+const assessStrandedDecision = (decision, found) => {
+  if (!found || !decision || decision.action !== 'start') return;
+  const assessed = assessKept({ issue: decision.issue, config, found, decision, configPath });
+  if (assessed.state === 'refuse') fail(assessed.message);
+  if (assessed.state === 'adopt') decision.stranded = { worktree: found.worktree, files: assessed.paths.length };
+};
+
 // A files project has one person and builds on this machine: no repository, no cloud, no team gates.
 if (config.tracker === 'files') {
   if (place !== 'local') fail('a files project builds only on this machine: use --place local');
@@ -75,7 +88,9 @@ if (config.tracker === 'files') {
   const resumeFiles = flag('resume');
   if (resumeFiles && flag('retry')) fail('--resume and --retry cannot be given together: --resume continues from the branch, --retry builds from the beginning');
   if (resumeFiles && !Number.isInteger(only)) fail('--resume needs --only <issue>: it resumes one issue');
+  const strandedFiles = strandedOf(Number.isInteger(only) ? only : null);
   const resumeCheck = (n) => {
+    if (strandedFiles && n === only) return { state: 'resume', reason: null, stranded: true };
     try {
       const full = tracker.issueGet(n);
       const branch = execFileSync('git', ['branch', '--list', `feature/${n}-*`, '--format=%(refname:short)'], { encoding: 'utf8' }).trim().split('\n')[0];
@@ -85,7 +100,8 @@ if (config.tracker === 'files') {
       return { state: 'existing', reason: `the branch could not be read: ${String(error?.message ?? error).split('\n')[0].slice(0, 160)}` };
     }
   };
-  const result = planFiles({ config, tracker, only: Number.isInteger(only) ? only : null, retry: flag('retry'), resume: resumeFiles, hasBranch: branchOf, resumeCheck, stalled: (n) => latestStalled(tracker.commentsList(n).map((c) => ({ user: { type: 'Bot' }, body: c.body }))) });
+  const result = planFiles({ config, tracker, only: Number.isInteger(only) ? only : null, retry: flag('retry'), resume: resumeFiles, hasBranch: (n) => (strandedFiles && n === only) || branchOf(n), resumeCheck, stalled: (n) => latestStalled(tracker.commentsList(n).map((c) => ({ user: { type: 'Bot' }, body: c.body }))) });
+  if (strandedFiles) assessStrandedDecision(result.decisions.find((d) => d.issue === only), strandedFiles);
   if (flag('apply') || flag('claim')) result.applied = applyFiles(result.decisions, { tracker, includeStart: flag('claim') });
   console.log(JSON.stringify(result, null, 2));
   process.exit(0);
@@ -105,6 +121,7 @@ const onlyArg = arg('only') ? Number(arg('only')) : null;
 let retry = null;
 let resume = null;
 let person = null;
+let strandedGithub = null;
 if (arg('input')) {
   state = JSON.parse(readFileSync(arg('input') === '-' ? 0 : arg('input'), 'utf8'));
   state.running = [...(state.running ?? []), ...running];
@@ -146,7 +163,14 @@ if (arg('input')) {
   const names = resolveLabelNames(config.labels);
   const target = state.issues.find((i) => i.number === onlyArg);
   const wantsBranch = target && target.labels.includes(names['build-failed']) && ((place === 'cloud' && target.labels.includes(names.go)) || resume !== null);
-  if (wantsBranch) {
+  // Stranded work comes before the branch on the remote: a refused first checkpoint pushed nothing, or only the specification, so the
+  // resume check would say `absent` or `existing`. The work itself is assessed once the planner has the decision (below).
+  if (wantsBranch && resume !== null) strandedGithub = strandedOf(onlyArg);
+  if (wantsBranch && strandedGithub) {
+    target.has_branch = true;
+    target.resume_check = { state: 'resume', reason: null, stranded: true };
+    target.stalled = null;
+  } else if (wantsBranch) {
     let branch = null;
     try {
       branch = remoteBranchOf({ gh: realGh, repo, number: onlyArg });
@@ -194,6 +218,7 @@ if (only !== null) {
   });
 }
 if (flag('claim') && only === null) fail('--claim needs --only <issue>: it marks one issue as building');
+if (strandedGithub) assessStrandedDecision(result.decisions[0], strandedGithub);
 
 if (flag('apply') || flag('claim')) {
   if (!repo) fail('--apply and --claim need --repo owner/name');

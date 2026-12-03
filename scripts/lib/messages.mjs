@@ -747,6 +747,26 @@ const POLICY_STOPS = {
 const partialPush = (values) => (values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed')) === 'unsafe' && present(values.pushed_groups);
 const policyStop = (values) => (partialPush(values) ? null : POLICY_STOPS[values.reason] ?? null);
 
+// The first checkpoint of a local build was refused (nothing was pushed) and its work is kept, uncommitted, in the worktree of the run: the skill says
+// so with `stranded: true`. `--resume` adopts that work, so the comment sends the person there instead of to a rebuild.
+const strandedPush = (values) => isTrue(values.stranded) && (values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed')) === 'unsafe' && !partialPush(values);
+// What the person does depends on what was refused: a path that `Allow-paths:` can allow, a protected path, or a file that is never adopted.
+const strandedReason = (values) => (present(values.allow_line) ? 'stranded' : /protected path/.test(String(values.refused_reason ?? values.reason ?? '')) ? 'stranded-protected' : 'stranded-never');
+
+// The branch line of a first refused checkpoint with the work kept: the branch was not pushed, the files stay in the worktree, and the path and its line.
+function strandedLine(values, es) {
+  const head = es
+    ? `La rama ${values.branch} NO se subió: el primer checkpoint fue rechazado y su trabajo sigue sin commit en el worktree de la ejecución, donde se conserva. El estado no avanzó y no se abrió ningún pull request.`
+    : `The branch ${values.branch} was NOT pushed: the first checkpoint was refused and its work stays uncommitted in the worktree of the run, where it is kept. The state did not advance and no pull request was opened.`;
+  const path = present(values.refused_path)
+    ? (es ? `\nRuta rechazada: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.` : `\nRefused path: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.`)
+    : '';
+  const allow = present(values.allow_line)
+    ? (es ? `\nPara permitirla, añade esta línea al issue: ${values.allow_line}` : `\nTo allow it, add this line to the issue: ${values.allow_line}`)
+    : '';
+  return `${head}${path}${allow}`;
+}
+
 // The branch line of a partial push: which groups are on the remote and which one was refused, with the path and the line that allows it.
 function partialLine(values, es) {
   const of = present(values.of_groups) ? (es ? ` de ${values.of_groups}` : ` of ${values.of_groups}`) : '';
@@ -1077,14 +1097,14 @@ export function renderMessage(kind, data = {}, language = 'en') {
 
   // The next step comes from one table. needs-spec depends on why the issue came back, build-failed on what the branch holds.
   if (STATE_OF[kind]) {
-    const reason = kind === 'needs_spec' ? values.reason ?? 'missing' : kind === 'build_failed' ? values.recovery ?? (partialPush(values) ? 'partial' : null) ?? classReason(values) ?? policyStop(values)?.next ?? buildFailedReason(values) : kind === 'toolchain_missing' ? 'toolchain' : kind === 'installed_missing' ? 'installed' : null;
+    const reason = kind === 'needs_spec' ? values.reason ?? 'missing' : kind === 'build_failed' ? values.recovery ?? (partialPush(values) ? 'partial' : null) ?? (strandedPush(values) ? strandedReason(values) : null) ?? classReason(values) ?? policyStop(values)?.next ?? buildFailedReason(values) : kind === 'toolchain_missing' ? 'toolchain' : kind === 'installed_missing' ? 'installed' : null;
     const step = nextStep({ state: STATE_OF[kind], reason, issue: values.issue, language: language_, branch: present(values.branch) ? values.branch : null });
     if (!present(values.command) && step.command) values.command = step.command;
     if (kind === 'toolchain_missing' || kind === 'installed_missing') values.next_line = `${nextStepPrefix(language_)}: ${step.hint}.`;
     if (kind === 'needs_spec') values.next_line = `${nextStepPrefix(language_)}: ${step.command}: ${step.hint}.`;
     if (kind === 'build_failed') {
       // For kept work the next step says what the command does and the other way forward; the others are the bare command.
-      const kept = ['kept', 'resume', 'input', 'spec', 'policy', 'protected', 'partial'].includes(step.reason);
+      const kept = ['kept', 'resume', 'input', 'spec', 'policy', 'protected', 'partial', 'stranded', 'stranded-protected', 'stranded-never'].includes(step.reason);
       values.next_line = step.command ? `${nextStepPrefix(language_)}: ${values.command ?? step.command}${kept ? ` (${step.hint})` : ''}` : `${nextStepPrefix(language_)}: ${step.hint}.`;
     }
   }
@@ -1135,7 +1155,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
         ? `La rama ${values.branch} ya existía en el remoto, así que no se tocó; el estado no avanzó y no se abrió ningún pull request.`
         : `The branch ${values.branch} already existed on the remote, so it was not touched; the state did not advance and no pull request was opened.`,
     };
-    values.branch_line = partialPush(values) ? partialLine(values, es) : branchLines[state];
+    values.branch_line = partialPush(values) ? partialLine(values, es) : strandedPush(values) ? strandedLine(values, es) : branchLines[state];
     values.reason_suffix = present(values.reason) ? ` (${values.reason})` : '';
     // When no finding could be corrected by the developer agent the retries were never run, so the line says that.
     // QA passed, but the base branch could not be integrated before the hand-off, or the checks failed once it was.

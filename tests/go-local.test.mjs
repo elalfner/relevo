@@ -521,3 +521,22 @@ test('Scenario: The dependencies are already there - the run goes on as before',
   assert.equal(r.status, 0);
   assert.ok(runner.calls.some((c) => c.kind === 'stream'));
 });
+
+test('Scenario: --resume enters the kept worktree that holds stranded work - no second worktree, no install, no fetch', async () => {
+  const runner = fakeRunner({ porcelain: ' M src/App.vue\n' });
+  const dependencies = () => { throw new Error('the install must not run in a kept worktree'); };
+  const r = await run(runner, { resume: true, exists: () => true, reuse: ({ worktree }) => worktree.endsWith('shop-42'), dependencies });
+  assert.equal(r.status, 0);
+  const git = runner.calls.filter((c) => c.cmd === 'git').map((c) => c.args.join(' '));
+  assert.ok(!git.some((a) => a.startsWith('fetch') || a.startsWith('worktree add')));
+  const claude = runner.calls.find((c) => c.kind === 'stream');
+  assert.deepEqual(claude.args.slice(0, 2), ['-p', '/relevo:go 42 --resume']);
+  assert.equal(claude.cwd, '/home/me/code/.relevo-worktrees/shop-42');
+  assert.match(r.messages.join('\n'), /kept worktree .*stranded work is adopted/);
+  assert.equal(r.removed, false, 'the work is kept until it is committed');
+});
+
+test('a worktree that exists without stranded work, or without --resume, still stops the run', async () => {
+  assert.equal((await run(fakeRunner(), { resume: true, exists: () => true, reuse: () => false })).status, 2);
+  assert.equal((await run(fakeRunner(), { exists: () => true, reuse: () => true })).status, 2);
+});

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The worktree of an interactive `go` in Claude Code. Usage:
-//   node scripts/go-worktree.mjs create <issue> [--config relevo.yml]   prints {"worktree","base","state"} as JSON
+//   node scripts/go-worktree.mjs create <issue> [--resume] [--config relevo.yml]   prints {"worktree","base","state"} as JSON (`reused: true` too, with --resume, for a kept worktree with stranded work)
 //   node scripts/go-worktree.mjs remove <issue>
 //   exit 0: done   1: git failed   2: bad usage   3: the worktree of the issue already exists   4: already in a linked worktree
 //   exit 5: the dependencies of the platform could not be installed (the worktree was removed; the message says why)
@@ -18,6 +18,7 @@ import { prepareDependencies } from './lib/install-deps.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { resetStateDir } from './lib/worktree-path.mjs';
 import { writeBuildStart } from './lib/build-state.mjs';
+import { findStranded } from './lib/stranded-run.mjs';
 
 const args = process.argv.slice(2);
 const [command, issue] = args;
@@ -43,6 +44,7 @@ if (command === 'create') {
     return existsSync(file) ? readFileSync(file, 'utf8') : null;
   };
   result = createWorktree({ issue, config: loaded.config, runner, exists: existsSync,
+    reuse: ({ worktree }) => args.includes('--resume') && findStranded({ issue: Number(issue), configPath })?.worktree === worktree,
     dependencies: ({ worktree }) => prepareDependencies({
       issue, worktree, config: loaded.config, pluginRoot, read,
       issueBody: (n) => loadTracker({ configPath }).tracker.issueGet(n, 'body').body ?? '',
@@ -52,7 +54,7 @@ if (command === 'create') {
     }),
     // The state folder of an interactive build starts here, with its issue and its start, as a local build's does.
     prepareState: (dir) => resetStateDir(dir) && writeBuildStart(dir, { issue }) });
-  if (result.status === EXIT.ok) console.log(JSON.stringify({ worktree: result.worktree, base: result.base, state: result.state }));
+  if (result.status === EXIT.ok) console.log(JSON.stringify({ worktree: result.worktree, base: result.base, state: result.state, ...(result.reused ? { reused: true } : {}) }));
 } else if (command === 'remove') {
   result = removeWorktree({ issue, runner, exists: existsSync });
 } else {

@@ -144,7 +144,7 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
  * (install-deps.mjs) once the worktree exists; on `stop` no agent starts, the worktree is removed and nothing was spent.
  */
 export async function runLocal({
-  issue, config, runner, dryRun = false, retry = false, resume = false, agent = null, env: runtimeEnv = {}, exists = () => false,
+  issue, config, runner, dryRun = false, retry = false, resume = false, agent = null, env: runtimeEnv = {}, exists = () => false, reuse = () => false,
   prepareSettings = null, removeSettings = null,
   dependencies = () => ({ status: 'none', messages: [] }),
   state = NO_STATE, now = Date.now, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), intervalMs = PRINT_INTERVAL_MS, print = noop,
@@ -178,7 +178,9 @@ export async function runLocal({
     say(`command: ${plan.claude[0]} ${plan.claude[1].map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')}`);
     return { status: 0, worktree: plan.worktree, removed: false, messages };
   }
-  if (exists(plan.worktree)) {
+  // `--resume` enters the kept worktree that holds stranded work instead of making a second one: nothing is made, installed or emptied.
+  const reused = resume && exists(plan.worktree) && reuse({ worktree: plan.worktree });
+  if (exists(plan.worktree) && !reused) {
     return { status: 2, worktree: plan.worktree, removed: false, messages: [`${plan.worktree} already exists: finish or remove that run first (git worktree remove --force "${plan.worktree}")`] };
   }
 
@@ -194,14 +196,14 @@ export async function runLocal({
   // Nothing a local build does starts the cloud: it applies no `go` label. So the cloud is not asked about and there is no warning.
 
   try {
-    plan.git.forEach((args) => runner.capture('git', args, { cwd: repoRoot }));
+    if (!reused) plan.git.forEach((args) => runner.capture('git', args, { cwd: repoRoot }));
   } catch (err) {
     return { status: 1, worktree: null, removed: false, messages: [...messages, `could not prepare the worktree: ${String(err.stderr ?? err.message).trim().split('\n')[0]}`] };
   }
-  say(`building #${issue} in ${plan.worktree}`);
+  say(reused ? `resuming #${issue} in the kept worktree ${plan.worktree}: its stranded work is adopted` : `building #${issue} in ${plan.worktree}`);
 
   // Before the agent: a worktree with no dependencies cannot run the checks, and a build that stops there has already spent the model.
-  const deps = dependencies({ issue: String(issue), worktree: plan.worktree });
+  const deps = reused ? { status: 'none', messages: [] } : dependencies({ issue: String(issue), worktree: plan.worktree });
   deps.messages.forEach(say);
   if (deps.status === 'stop') {
     let removed = true;
@@ -224,7 +226,8 @@ export async function runLocal({
     id = null;
   }
   // The progress folder of the build: emptied here so that it replaces the last one, outside every working tree, kept when the worktree goes.
-  const stateOk = state.prepare(plan.state);
+  // A kept worktree keeps its state folder: the baseline of the install, which tells the work from the leftovers, is there.
+  const stateOk = reused && exists(plan.state) ? true : state.prepare(plan.state);
   if (stateOk) state.start(plan.state, { issue: Number(issue), changeId: id, now: now() });
   else say(renderMessage('local_progress_off', {}, language));
   const env = stateOk ? { ...plan.env, RELEVO_PROGRESS_DIR: plan.state } : plan.env;

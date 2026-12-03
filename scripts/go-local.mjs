@@ -27,6 +27,7 @@ import { localStatus } from './lib/local-status.mjs';
 import { agyReadDenials, findRestrictedFiles, restrictedList } from './lib/restricted-paths.mjs';
 import { resolveProfile } from './lib/stack-profile.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
+import { findStranded } from './lib/stranded-run.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(`--${name}`);
@@ -107,6 +108,7 @@ const result = await runLocal({
   }),
   removeSettings: (p) => rmSync(p, { force: true }),
   exists: existsSync,
+  reuse: ({ worktree }) => findStranded({ issue: Number(issue), configPath })?.worktree === worktree,
   state: realState,
   print: (m) => { printed += 1; console.log(m); },
 });
