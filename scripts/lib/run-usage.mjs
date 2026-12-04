@@ -420,7 +420,7 @@ const MARKER_RE = /<!-- relevo:usage (\{[^\n]*?\}) -->/g;
 const FIGURES = ['turns', 'cost', 'tokens'];
 
 /** The marker for a comment, from the same result as the sentence, or an empty string when there is nothing to say. */
-export function usageMarker(usage, { subscription = false, phases = null, lenses = null, outcomeClass = null, plan = null, checks = null } = {}) {
+export function usageMarker(usage, { subscription = false, phases = null, lenses = null, outcomeClass = null, plan = null, checks = null, local = null } = {}) {
   if (!usage) return '';
   const figures = {};
   FIGURES.forEach((k) => {
@@ -434,6 +434,11 @@ export function usageMarker(usage, { subscription = false, phases = null, lenses
   // The replicas apart from the other agents (one entry per target); the digest ignores this key.
   if (Array.isArray(usage.replicas) && usage.replicas.length) figures.replicas = usage.replicas.map((r) => ({ ...r, ...(r.cost !== undefined ? { cost: Math.round(r.cost * 10000) / 10000 } : {}) }));
   figures.notional = Boolean(subscription);
+  // A run on a person's machine says so and by whom, so the digest can tell it from a cloud run; readers that do not know these keys ignore them.
+  if (local) {
+    figures.local = true;
+    if (typeof local.by === 'string' && local.by) figures.by = local.by;
+  }
   // Where the time went and how the run ended. Readers that do not know these keys ignore them.
   if (Array.isArray(phases) && phases.length) figures.phases = phases;
   // The seconds of each QA lens, apart from the phases: the digest knows only the five phases.
@@ -502,6 +507,23 @@ export function parseUsageMarker(comment) {
   }
   if (OUTCOME_CLASSES.includes(data.class)) run.class = data.class;
   return FIGURES.some((k) => run[k] !== undefined) ? run : null;
+}
+
+/**
+ * The figures of one Build report of a local build (#260), or null. The comment is by a person, so the check of the bot is
+ * replaced by two others: it carries the `relevo:build-report` marker and its one usage marker says `local: true`. A report
+ * that is still running or ended with unknown usage has no usage marker and gives null.
+ */
+export function parseLocalUsage(comment) {
+  if (!/<!-- relevo:build-report \{/.test(String(comment?.body ?? ''))) return null;
+  const found = [...String(comment.body).matchAll(MARKER_RE)];
+  if (found.length !== 1) return null;
+  try {
+    if (JSON.parse(found[0][1])?.local !== true) return null;
+  } catch {
+    return null;
+  }
+  return parseUsageMarker({ ...comment, user: { ...comment.user, type: 'Bot' } });
 }
 
 /**

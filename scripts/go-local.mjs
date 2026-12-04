@@ -4,7 +4,8 @@
 //   node scripts/go-local.mjs status <issue> [--config relevo.yml]
 // --agent overrides agent.build for this local run (auto-detects Antigravity when run from an Antigravity runtime).
 // --retry builds an issue that is `build-failed` and has no branch, without making it `ready` (so the cloud does not start it).
-// --resume continues a `build-failed` issue from its branch (a build that stopped at a limit), building only the pending tasks; the planner
+// --resume first saves the uncommitted work of an old worktree (`wip: stopped by limit`, pushed without force), removes it and takes an abandoned `building` and `local`
+//          issue as a `build-failed` one (see rescue-local.mjs). It continues a `build-failed` issue from its branch (a build that stopped at a limit), building only the pending tasks; the planner
 //          refuses a branch that cannot be continued and says why.
 // It runs `claude -p "/relevo:go <issue>"` or `agent-guard.mjs run` in a separate git worktree (so your uncommitted changes do not matter),
 // with the turn and cost/token limits of relevo.yml and the closed tool lists of the workflow. The worktree is removed when
@@ -22,11 +23,13 @@ import { loadConfig } from './lib/config.mjs';
 import { realState } from './lib/build-state.mjs';
 import { runLocal } from './lib/go-local.mjs';
 import { prepareDependencies } from './lib/install-deps.mjs';
+import { recordTreeBaseline } from './lib/tree-baseline.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { localStatus } from './lib/local-status.mjs';
 import { agyReadDenials, findRestrictedFiles, restrictedList } from './lib/restricted-paths.mjs';
 import { resolveProfile } from './lib/stack-profile.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
+const RESCUE_LOCAL = fileURLToPath(new URL('./rescue-local.mjs', import.meta.url));
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(`--${name}`);
@@ -105,8 +108,20 @@ const result = await runLocal({
     capture: (cmd, cmdArgs, options) => execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: options.cwd, maxBuffer: 64 * 1024 * 1024 }),
     unlink: unlinkSync,
   }),
+  baseline: recordTreeBaseline,
   removeSettings: (p) => rmSync(p, { force: true }),
   exists: existsSync,
+  // Keeps the work of a worktree (rescue-local.mjs runs inside it); the labels of the issue go through the tracker of the project.
+  rescue: ({ issue: n, worktree }) => {
+    try {
+      return JSON.parse(execFileSync('node', [RESCUE_LOCAL, String(n), '--config', configPath], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: worktree, maxBuffer: 64 * 1024 * 1024 }));
+    } catch (err) {
+      return { state: 'not_pushed', detail: `the rescue failed: ${String(err?.message ?? err).split('\n')[0].slice(0, 200)}` };
+    }
+  },
+  stateTracker: (() => { try { return loadTracker({ configPath }).tracker; } catch { return null; } })(),
+  // The Build report goes through the tracker of the project; a files project has none to publish on.
+  tracker: loaded.config.tracker === 'github' ? (() => { try { return loadTracker({ configPath }).tracker; } catch { return null; } })() : null,
   state: realState,
   print: (m) => { printed += 1; console.log(m); },
 });

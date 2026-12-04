@@ -1,0 +1,61 @@
+// What the command-line wrappers of the adoption share: the real git, the rules of relevo.yml that the safe commit applies, and the
+// kept worktree of an issue. See stranded-work.mjs for the assessment itself.
+
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { localRefs } from './base-ref.mjs';
+import { loadConfig } from './config.mjs';
+import { readFileSync } from './guarded-fs.mjs';
+import { platformFolders } from './protected-paths.mjs';
+import { restrictedListFromText } from './restricted-paths.mjs';
+import { changedPaths } from './rescue-work.mjs';
+import { assessStranded, baselineOf, keptWorktree, mainRoot } from './stranded-work.mjs';
+import { changedSince } from './tree-baseline.mjs';
+
+const real = (cwd) => (args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+
+/** The rules the safe commit applies, from relevo.yml (a file that does not validate still restricts what it lists). */
+function rulesOf(configPath) {
+  const path = resolve(configPath);
+  const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
+  const loaded = text ? loadConfig(text) : { ok: false };
+  return {
+    restricted: restrictedListFromText(text),
+    rulesFile: loaded.ok ? loaded.config.qa.rules_from : null,
+    platformPaths: loaded.ok ? platformFolders(loaded.config.platforms) : [],
+  };
+}
+
+/**
+ * The kept worktree of the issue when it holds uncommitted work: { worktree, root }, or null (no worktree, or a clean one).
+ * A worktree whose state cannot be read counts as found, so the assessment refuses it with the reason instead of hiding it.
+ */
+export function findStranded({ issue, cwd = process.cwd(), configPath = 'relevo.yml', exists = existsSync }) {
+  let root;
+  let worktree;
+  try {
+    root = mainRoot(real(cwd));
+    worktree = keptWorktree({ root, issue, exists });
+  } catch {
+    return null;
+  }
+  if (!worktree) return null;
+  try {
+    const git = real(worktree);
+    const paths = changedSince(changedPaths(git(['status', '--porcelain=v1', '-z', '--untracked-files=all'])), baselineOf(root, issue), git, rulesOf(configPath).restricted);
+    return paths.length > 0 ? { worktree, root } : null;
+  } catch {
+    return { worktree, root };
+  }
+}
+
+/** The assessment of the kept worktree with the decision of the planner (`allow_paths`, `path`, `change_id`). */
+export function assessKept({ issue, config, found, decision, configPath = 'relevo.yml' }) {
+  const { restricted, rulesFile, platformPaths } = rulesOf(configPath);
+  return assessStranded({
+    git: real(found.worktree), issue, base: config.branches.base, local: localRefs(config),
+    allow: decision?.allow_paths ?? [], within: decision?.path ?? null, change: decision?.change_id ?? null,
+    rulesFile, platformPaths, restricted, baseline: baselineOf(found.root, issue),
+  });
+}

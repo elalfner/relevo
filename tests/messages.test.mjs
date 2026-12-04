@@ -1016,3 +1016,42 @@ test('Scenario: Recording fails - render-message reads qa_log, keeps no text for
   assert.equal(render({ ...BUILT, qa_log: join(dir, 'missing') }, 'private-team'), plain);
   assert.equal(render({ ...BUILT, qa_record: RECORD }, 'private-team'), plain);
 });
+
+// --- resume-adopts-stranded-work: a refused first checkpoint of a local build keeps its work, and --resume adopts it ---
+const STRANDED = { assignee: 'persona-a', issue: 31, title: 'Docs', branch: 'feature/31-docs', finding: 'docs/x.md  outside the platform', reason: 'outside the platform', branch_state: 'unsafe',
+  stranded: true, refused_group: 1, of_groups: 3, refused_path: 'docs/x.md', refused_reason: 'outside the platform', allow_line: 'Allow-paths: docs/x.md' };
+
+test('Scenario: The first checkpoint is refused for a path Allow-paths can allow - the comment recommends --resume, names the line, and never says to build again', () => {
+  const en = renderMessage('build_failed', STRANDED);
+  assert.match(en, /was NOT pushed: the first checkpoint was refused and its work stays uncommitted in the worktree of the run, where it is kept/);
+  assert.match(en, /Refused path: docs\/x\.md \(outside the platform\)/);
+  assert.match(en, /Allow-paths: docs\/x\.md/);
+  assert.match(en, /Your next step: \/relevo:go 31 --resume/);
+  assert.doesNotMatch(en, /--retry|build it again|nothing was pushed, so there is no branch to fix/);
+  const es = renderMessage('build_failed', STRANDED, 'es');
+  assert.match(es, /NO se subió: el primer checkpoint fue rechazado/);
+  assert.match(es, /Tu siguiente paso: \/relevo:go 31 --resume/);
+  assert.doesNotMatch(es, /--retry|de nuevo|no se subió nada/);
+});
+
+test('Scenario: The first checkpoint is refused for a hard-protected path - the comment explains the step of the person', () => {
+  const { allow_line, ...hard } = { ...STRANDED, reason: 'protected path in the diff', refused_path: '.relevo/stacks/x.md', refused_reason: 'protected path' };
+  const en = renderMessage('build_failed', hard);
+  assert.match(en, /a person makes that edit on the base branch and reverts the change in the worktree, then runs \/relevo:go 31 --resume/);
+  assert.doesNotMatch(en, /Allow-paths|--retry|build it again/);
+  assert.match(renderMessage('build_failed', hard, 'es'), /una persona hace esa edición en la rama base y revierte el cambio en el worktree/);
+});
+
+test('a restricted file, a marker or a credential in the first checkpoint is never adopted, and the comment says so', () => {
+  const { allow_line, ...never } = { ...STRANDED, reason: 'restricted file in the diff', refused_path: '.env', refused_reason: 'restricted file' };
+  const en = renderMessage('build_failed', never);
+  assert.match(en, /is never adopted/);
+  assert.doesNotMatch(en, /Allow-paths|--retry|build it again/);
+  assert.match(renderMessage('build_failed', never, 'es'), /nunca se adopta/);
+});
+
+test('without the stranded mark (a cloud run) the comment stays as it is, and a partial push still wins', () => {
+  const { stranded, ...cloud } = STRANDED;
+  assert.match(renderMessage('build_failed', cloud), /nothing was pushed, so there is no branch to fix/);
+  assert.match(renderMessage('build_failed', { ...STRANDED, pushed_groups: '1-2' }), /Your next step: \/relevo:fix 31/);
+});

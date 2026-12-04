@@ -470,7 +470,7 @@ The progress of a build on a machine SHALL be kept in a folder beside the worktr
 - **THEN** nothing of its progress is in the tree
 
 ### Requirement: The progress of a local build can be read while it runs
-A command SHALL print the progress of the build of an issue on this machine: the phase, the group, the tasks, the minutes, when it last changed, and, once it ended, how it ended and what it used. It SHALL read only, and SHALL NOT interrupt the build. For an issue with no build on this machine it SHALL say so.
+A command SHALL print the progress of the build of an issue on this machine: the phase, the group, the tasks, the minutes, when it last changed, and, once it ended, how it ended and what it used. What it used SHALL include the breakdown by agent and by model and the quota windows of the account when the state has them, in the configured language of the project, after the line of totals, and who ran the build when the state has the login. It SHALL read only, and SHALL NOT interrupt the build. For an issue with no build on this machine it SHALL say so.
 
 #### Scenario: Build in progress
 - **WHEN** a person runs the command for issue 42 while it is being built
@@ -479,6 +479,14 @@ A command SHALL print the progress of the build of an issue on this machine: the
 #### Scenario: Build ended
 - **WHEN** the build of issue 42 ended in `built`
 - **THEN** the command says so, with the totals of the run
+
+#### Scenario: Build ended with a breakdown
+- **WHEN** the build of issue 42 ended and its state holds agents, models and quota windows
+- **THEN** the command prints them after the line it prints today, with the login of the person who ran it, in the configured language
+
+#### Scenario: Build ended with totals only
+- **WHEN** the state holds totals but no breakdown, no quota or no login
+- **THEN** the command prints the line of totals and leaves out what the state does not have, with no error
 
 #### Scenario: No build here
 - **WHEN** issue 42 was never built on this machine
@@ -496,15 +504,47 @@ A build on a machine SHALL have the progress folder that the budget guard reads,
 - **THEN** the launch goes on
 
 ### Requirement: A local build says what it used
-When a build started by `go-local.mjs` ends, it SHALL print and keep in its state the totals of the run that the agent runner reports: turns, estimated cost and tokens. It SHALL NOT break them down by agent and SHALL NOT post them on the issue. When the runner reports none of them it SHALL print nothing about usage.
+When a build started by `go-local.mjs` ends, it SHALL print the totals of the run that the agent runner reports (turns, estimated cost and tokens) and SHALL keep in its state the whole usage that the runner reports: turns, cost, tokens, cached tokens, the agents, the models, the replicas and the quota windows of the account, in the format the cloud usage uses. When a build starts, it SHALL keep in its state the GitHub login of the person who runs it, read from the `gh` sign-in the build uses; when `gh` cannot say, the login SHALL be left out. With `tracker: github` it SHALL publish the Build report on the issue and nothing else; with `tracker: files` it SHALL publish nothing. When the runner reports no usage it SHALL keep and print nothing about usage. A failure to read or write the usage or the login SHALL NOT fail or stop the build.
 
 #### Scenario: Totals reported
 - **WHEN** a local build ends and its runner reports 18 turns, a cost and token counts
-- **THEN** the terminal shows them in one sentence, the state keeps them, and no comment is posted on the issue
+- **THEN** the terminal shows them in one sentence and the state keeps them
+
+#### Scenario: Breakdown reported
+- **WHEN** a local build ends and the final answer of the runner reports usage with agents and models
+- **THEN** the state keeps the turns, cost, tokens, cached tokens, the list of agents and the list of models, not only the three totals
+
+#### Scenario: Quota reported
+- **WHEN** the runner also reports the quota windows of the account
+- **THEN** the state keeps them with the rest of the usage
+
+#### Scenario: No quota or no breakdown
+- **WHEN** the runner reports totals but no quota windows, or no breakdown by agent or model
+- **THEN** the state keeps what was reported and leaves out the rest, with no error
 
 #### Scenario: Nothing reported
 - **WHEN** the runner reports no usage
-- **THEN** nothing is said about usage and the build is not reported as failed
+- **THEN** nothing is said or kept about usage and the build is not reported as failed
+
+#### Scenario: Who ran the build
+- **WHEN** a local build starts
+- **THEN** the state records the GitHub login of the person who runs it, read from the `gh` sign-in the build already uses
+
+#### Scenario: The login cannot be read
+- **WHEN** `gh` cannot tell who is signed in
+- **THEN** the login is left out and the build goes on
+
+#### Scenario: The state cannot be written
+- **WHEN** the state cannot be written
+- **THEN** the build runs and ends as it does without it, and the failure is never the reason a build fails
+
+#### Scenario: A github project publishes only the Build report
+- **WHEN** a local build ends in a project with `tracker: github`
+- **THEN** the only comment it wrote on the issue is the Build report
+
+#### Scenario: A files project publishes nothing
+- **WHEN** a local build runs in a project with `tracker: files`
+- **THEN** nothing is published
 
 ### Requirement: An interactive build shares the state and the guard
 A build that a person runs in their own session, in its worktree, SHALL keep the same progress folder as a local build, so the command that prints the progress and the budget guard work for it. Its main agent SHALL have no turn or cost limit of Relevo, because a session cannot set one for itself.
@@ -573,3 +613,142 @@ When the dependencies of a new worktree cannot be installed, the build SHALL sto
 #### Scenario: Cloud builds and other commands
 - **WHEN** the build runs in the cloud, or the command is `fix` or `review`
 - **THEN** this installation does not run
+
+### Requirement: A local build does not take its own install for uncommitted work
+When the install of a local build left tracked files changed (a lock file, `analysis_options.yaml`), Relevo SHALL record the state of the working tree before the agent starts, as the cloud build does, so that the clean-tree preflight, the rescue and the checkpoints leave out a file still as the install left it. A failure to record SHALL NOT stop the build.
+
+#### Scenario: The install rewrote a lock file
+- **WHEN** a local build of a Flutter issue installs its dependencies and `pubspec.lock` and `analysis_options.yaml` differ from the commit
+- **THEN** the clean-tree preflight of the build passes and the agent starts
+
+#### Scenario: The agent changes the file after the install
+- **WHEN** the agent edits `pubspec.lock` after the install
+- **THEN** the file is judged like any change of the agent, not left out
+
+#### Scenario: Another file is uncommitted
+- **WHEN** a file that the install did not change differs from the commit before the preflight
+- **THEN** the clean-tree preflight still stops the build and names it
+
+#### Scenario: Nothing was installed
+- **WHEN** the worktree installed nothing, or the build resumes a kept worktree
+- **THEN** no baseline is recorded again and the one kept in the state folder, if any, stays
+
+#### Scenario: The baseline cannot be recorded
+- **WHEN** recording the state of the working tree fails
+- **THEN** the build goes on with an empty baseline, so every change counts as before
+
+### Requirement: A local build publishes a Build report on the issue
+A local build in a project with `tracker: github` SHALL create one Build report comment on the issue when it starts, with the GitHub login of the person who runs it, the phase and the minutes so far, and SHALL edit that same comment, adding no other, when the phase, the group, the tasks done or an agent change, with at least 60 seconds between two edits. A change that arrives inside those 60 seconds SHALL be published by the next edit once they have passed, or by the closing edit. The comment SHALL show the time of its last edit. It SHALL be written in the configured language of the project.
+
+#### Scenario: The build starts
+- **WHEN** a local build of issue 42 starts in a project with `tracker: github`
+- **THEN** one Build report comment is created on #42 with the login of the person who runs it, the phase and the minutes so far
+
+#### Scenario: The build progresses
+- **WHEN** the phase, the group, the tasks done or an agent of that build change
+- **THEN** the same comment is edited and no other comment is added, with at least 60 seconds between two edits
+
+#### Scenario: Two changes within 60 seconds
+- **WHEN** two changes happen within 60 seconds
+- **THEN** the first is published, and the later state is published by the next edit once 60 seconds have passed, or by the closing one
+
+#### Scenario: A files project
+- **WHEN** the project has `tracker: files`
+- **THEN** nothing is published
+
+#### Scenario: The build is killed
+- **WHEN** the build is killed or the machine goes off
+- **THEN** the comment stays as its last edit and shows the time of that edit
+
+### Requirement: The Build report ends holding the consumption of the run
+When a local build ends, whatever the outcome, the Build report SHALL be edited one last time without waiting for the 60 seconds, and it SHALL then hold the sentence and the hidden `relevo:usage` marker of the cloud usage comment with the turns, cost, tokens, agents and models, the quota windows of the account when the runner reported them, and a note that it was a local build run by that login. The marker SHALL say that the run was local and by whom. When the runner reports no quota windows the comment SHALL leave them out without error. When the runner reports no usage the comment SHALL say that the usage of the run is unknown and SHALL carry no marker. While the build runs the comment SHALL show turns, minutes and tokens, and the cost only once the run ends.
+
+#### Scenario: The build ends with usage
+- **WHEN** the local build ends and the runner reported usage
+- **THEN** the comment is edited at once and holds the usage sentence, the marker and the note of the local build and its login
+
+#### Scenario: No quota windows
+- **WHEN** the runner reports no quota windows
+- **THEN** the comment leaves the quota out, with no error
+
+#### Scenario: No usage
+- **WHEN** the runner reports no usage when the build ends
+- **THEN** the comment says that the usage of the run is unknown and carries no marker
+
+### Requirement: Resume and retry reuse the Build report
+When a failed local build is continued with `--resume` or started again with `--retry`, the same Build report SHALL be edited: its totals SHALL be added and each attempt SHALL be listed with its result.
+
+#### Scenario: A retry
+- **WHEN** a build that failed is started again with `--retry`
+- **THEN** the same comment is edited, the totals of both attempts are added, and each attempt is listed with its result
+
+#### Scenario: A resume
+- **WHEN** a build that failed is continued with `--resume`
+- **THEN** the same comment is edited with the totals added and the attempts listed
+
+### Requirement: A failure to publish never stops the build
+A failure to create or edit the Build report SHALL NOT fail or stop the build. The terminal SHALL say so once, and the next change SHALL try again. When the Build report was deleted while the build runs, the next edit SHALL create a new one.
+
+#### Scenario: GitHub refuses
+- **WHEN** the comment cannot be created or edited (no network, no permission, GitHub refuses)
+- **THEN** the terminal says so once, the build goes on, and the next change tries again
+
+#### Scenario: The comment was deleted
+- **WHEN** the Build report was deleted while the build runs
+- **THEN** the next edit creates a new one and the build goes on
+
+### Requirement: The Build report carries its progress in its hidden marker
+The hidden marker `relevo:build-report` of the Build report SHALL also carry the progress of the build while it runs (phase, group, tasks done and minutes), so that a reader does not depend on the wording. Readers that do not know the key SHALL ignore it.
+
+#### Scenario: Progress in the marker
+- **WHEN** a local build edits its Build report while it runs
+- **THEN** the marker holds the phase, the group, the tasks done and the minutes of that moment
+
+### Requirement: A local build cut by a limit keeps its work
+When the runner of a local build ends with an error, `go-local` SHALL commit what the worktree holds through the safe commit as `wip: stopped by limit (#N)` with the `Issue-hash:` trailer, push it to the branch of the issue as a fast-forward, never forced and never over a remote branch that has commits this build lacks, and move the issue from `building` and `local` to `build-failed` without posting a comment. The rescue SHALL NOT depend on the runner and SHALL work with `tracker: files`, where the state of the issue changes through the tracker of the project. When the rescue cannot commit or push, no work SHALL be deleted and the message SHALL say why.
+
+#### Scenario: The runner ends with an error and the worktree has work
+- **WHEN** the runner of a local build ends with an error and the worktree has uncommitted work
+- **THEN** the work is committed as `wip: stopped by limit (#N)` with the `Issue-hash:` trailer, pushed to the branch of the issue without force, and the issue moves from `building` and `local` to `build-failed` with no comment
+
+#### Scenario: The runner ends with an error and the worktree is clean
+- **WHEN** the runner of a local build ends with an error and nothing is uncommitted
+- **THEN** nothing is committed and the issue still moves from `building` and `local` to `build-failed`
+
+#### Scenario: The scans refuse the work
+- **WHEN** a protected path, a restricted file, a temporary marker or a possible credential is found in the work
+- **THEN** nothing is pushed, the worktree is kept and the message names the file and the line that were refused
+
+#### Scenario: The remote branch is ahead
+- **WHEN** the branch on the remote has commits that this build does not have
+- **THEN** nothing is pushed and the worktree is kept
+
+#### Scenario: The build ran on Antigravity
+- **WHEN** the runner that ended with an error is Antigravity
+- **THEN** the rescue behaves as with Claude
+
+### Requirement: The message for an existing worktree does not offer to delete work
+When `go-local <n>` finds the worktree of the issue and it has uncommitted changes, the message SHALL NOT tell the person to run `git worktree remove --force`; it SHALL say that `go-local <n> --resume` saves that work before it continues. When the worktree has no uncommitted changes, the message SHALL be the one `go-local` prints today.
+
+#### Scenario: The worktree has uncommitted changes
+- **WHEN** the person runs `go-local <n>` without `--resume` and the worktree of the issue has uncommitted changes
+- **THEN** the message says that `go-local <n> --resume` saves that work before it continues and does not mention `git worktree remove --force`
+
+#### Scenario: The worktree is clean
+- **WHEN** the worktree of the issue exists with no uncommitted changes
+- **THEN** the message is the one `go-local` prints today
+
+### Requirement: A local build with Claude keeps the quota windows
+A local build with Claude SHALL read what the run used from the stream of entries that `claude -p` prints, which includes its rate-limit events, so that the quota windows of the account are kept in the state of the build, in the format the cloud usage uses, whenever Claude reports them. The text printed as the answer SHALL be the result of the final entry of the stream, not the stream. The flags of the cloud workflow SHALL NOT change.
+
+#### Scenario: The stream has rate-limit events
+- **WHEN** a local build with Claude ends and its output has rate-limit events with windows and a final result entry
+- **THEN** the state keeps the quota windows with their utilisation at the start and at the end, and the terminal prints the text of the final result, not the stream
+
+#### Scenario: The stream has no rate-limit events
+- **WHEN** the output of a local build with Claude has a final result and no rate-limit events (an API-key repository)
+- **THEN** the state keeps the totals and no quota, with no error
+
+#### Scenario: The output is not a stream
+- **WHEN** the output is one JSON object or plain text
+- **THEN** it is read as before: the object gives the answer and the usage, plain text is printed as it came with no usage

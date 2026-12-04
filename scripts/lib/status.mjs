@@ -12,6 +12,21 @@ import { mainAgentShare, sumUsage, summarizeOutcomes, USAGE_DAYS } from './run-u
 import { summarizeRecords } from './qa-record.mjs';
 import { STAGE_DAYS, formatDuration, summarizeStages } from './stages.mjs';
 
+/** A local build whose Build report was last edited more than this many minutes ago, and has not ended, "may have stopped". Fixed. */
+export const QUIET_MINUTES = 15;
+
+// What status shows of the Build report of a build on another machine: { by, progress, minutesAgo, quiet } or null when there is none
+// (or it cannot be read). A build has ended when its last attempt is not `running`; it is never quiet then. Strictly more than the
+// threshold is quiet. `minutesAgo` is whole minutes since the last edit.
+function elsewhereReport(report, now) {
+  if (!report) return null;
+  const edited = Date.parse(report.updatedAt);
+  if (!Number.isFinite(edited)) return { by: report.by ?? null, progress: report.progress ?? null, minutesAgo: null, quiet: false };
+  const ms = Math.max(0, new Date(now).getTime() - edited);
+  const ended = report.attempts.length > 0 && report.attempts[report.attempts.length - 1].result !== 'running';
+  return { by: report.by ?? null, progress: report.progress ?? null, minutesAgo: Math.floor(ms / 60000), quiet: !ended && ms > QUIET_MINUTES * 60000 };
+}
+
 /** Reviews one person can complete per working day; used only for the capacity warning. */
 export const REVIEWS_PER_PERSON_PER_DAY = 1;
 /** A feature branch this many commits behind the base branch is reported. */
@@ -44,7 +59,7 @@ function stateOf(issue, names) {
   return order.find((k) => issue.labels.includes(names[k])) ?? null;
 }
 
-export function buildStatus({ config, issues, prs = [], milestones = [], externalBlocks = {}, cloudBuilds = true, cloudReason = null, unread = [], usage = [], qaRecords = [], stages = [], localBuilds, me = null, now = new Date() }) {
+export function buildStatus({ config, issues, prs = [], milestones = [], externalBlocks = {}, cloudBuilds = true, cloudReason = null, unread = [], usage = [], localUsage = [], qaRecords = [], stages = [], localBuilds, me = null, now = new Date() }) {
   const names = resolveLabelNames(config.labels);
   const entries = issues.map((i) => ({
     number: i.number, title: i.title, state: stateOf(i, names), assignee: i.assignees[0] ?? null, milestone: i.milestone ?? null,
@@ -52,6 +67,7 @@ export function buildStatus({ config, issues, prs = [], milestones = [], externa
     go: i.labels.includes(names.go),
     local: i.labels.includes(names.local),
     localBy: i.local_by ?? null,
+    buildReport: i.build_report ?? null,
     updatedAt: i.updated_at ?? null,
     waitingForRunner: i.waiting_for_runner === true,
     ...(externalBlocks[i.number] ? { blockedBy: externalBlocks[i.number] } : {}),
@@ -146,9 +162,11 @@ export function buildStatus({ config, issues, prs = [], milestones = [], externa
     milestones: summaries, alerts, waiting, unread,
     // The builds running on this machine, and the local builds (`building` with `local`) that have no state here: another machine's, listed without progress.
     // A cloud build has no state on any machine and is not listed.
-    ...(Array.isArray(localBuilds) ? { localBuilds, buildingElsewhere: entries.filter((e) => e.state === 'building' && e.local && !localBuilds.some((b) => b.issue === e.number)).map((e) => ({ number: e.number, title: e.title })) } : {}),
+    ...(Array.isArray(localBuilds) ? { localBuilds, buildingElsewhere: entries.filter((e) => e.state === 'building' && e.local && !localBuilds.some((b) => b.issue === e.number)).map((e) => ({ number: e.number, title: e.title, report: elsewhereReport(e.buildReport, now) })) } : {}),
     // The runs of the last seven days added up, or null when none left a usage marker. Only the digest shows it.
     usage: usage.length ? sumUsage(usage) : null,
+    // The same for the local builds (their Build report), apart from the cloud runs: never added to them.
+    localUsage: localUsage.length ? sumUsage(localUsage) : null,
     // The share of the cost and of the turns that the main agent used, over the runs of those that have the detail of their agents.
     mainAgent: usage.length ? mainAgentShare(usage) : null,
     // How those runs ended and where their time went; nothing is stored, it is read from the markers each time.
@@ -174,7 +192,7 @@ const T = {
     noDue: 'has no due date, so no capacity warning is computed', merged: 'merged', inReview: 'in review', queued: 'queued', warn: 'capacity warning: more work than the team can review before the due date',
     alerts: 'Alerts', staleReview: 'review waiting', staleBranch: 'branch behind the base by',
     waitingFor: 'waiting for', open: 'open', closed: 'closed, not completed', unreadable: 'could not be read',
-    localBuilds: 'Building on this machine', lastChange: (n) => `last change ${n} min ago`, elsewhere: 'Building on another machine, no progress here',
+    localBuilds: 'Building on this machine', lastChange: (n) => `last change ${n} min ago`, lastEdit: (n) => `last edit ${n} min ago`, noNews: (n) => `no news for ${n} min, may have stopped`, elsewhere: 'Building on another machine, no progress here', elsewhereReported: 'Building on another machine',
     readyForMe: 'Approved, waiting for you to build them', orLabel: (l) => `, or apply ${l}`,
     stuck: 'build with no activity for', localStuck: (by) => `local build started by ${by ? `@${by}` : 'someone'} with no activity for`,
     restart: 'remove relevo:building and apply relevo:ready again (it starts nothing), then apply relevo:go or run',
@@ -200,7 +218,7 @@ const T = {
     noDue: 'no tiene fecha límite, así que no se calcula la advertencia de capacidad', merged: 'fusionadas', inReview: 'en revisión', queued: 'en cola', warn: 'advertencia de capacidad: hay más trabajo del que el equipo puede revisar antes de la fecha límite',
     alerts: 'Alertas', staleReview: 'revisión esperando', staleBranch: 'rama atrasada respecto a la base por',
     waitingFor: 'esperando', open: 'abierto', closed: 'cerrado, sin completar', unreadable: 'no se pudo leer',
-    localBuilds: 'En construcción en esta máquina', lastChange: (n) => `último cambio hace ${n} min`, elsewhere: 'En construcción en otra máquina, sin progreso aquí',
+    localBuilds: 'En construcción en esta máquina', lastChange: (n) => `último cambio hace ${n} min`, lastEdit: (n) => `última edición hace ${n} min`, noNews: (n) => `sin noticias hace ${n} min, puede haberse detenido`, elsewhere: 'En construcción en otra máquina, sin progreso aquí', elsewhereReported: 'En construcción en otra máquina',
     readyForMe: 'Aprobadas, esperando a que las construyas', orLabel: (l) => `, o pon ${l}`,
     stuck: 'construcción sin actividad desde hace', localStuck: (by) => `build local iniciado por ${by ? `@${by}` : 'alguien'} sin actividad desde hace`,
     restart: 'quita relevo:building y vuelve a poner relevo:ready (no inicia nada), luego pon relevo:go o ejecuta',
@@ -239,7 +257,19 @@ export function renderStatus(report, language = 'en') {
     }, language);
     return `#${b.issue} ${line}${b.lastChangeMinutes === null || b.lastChangeMinutes === undefined ? '' : ` (${t.lastChange(b.lastChangeMinutes)})`}`;
   }));
-  section(t.elsewhere, (report.buildingElsewhere ?? []).map((e) => `#${e.number} ${e.title}`));
+  const elsewhere = report.buildingElsewhere ?? [];
+  const reported = (e) => e.report && (e.report.progress || e.report.minutesAgo !== null);
+  section(t.elsewhereReported, elsewhere.filter(reported).map((e) => {
+    const r = e.report;
+    const p = r.progress;
+    const line = p ? renderMessage('local_progress', {
+      phase: p.phase.phase, attempt: p.phase.attempt, of: p.phase.of, minutes: p.minutes,
+      group: p.group?.group, groups: p.group?.of, tasks_done: p.tasks?.done, tasks_total: p.tasks?.total,
+    }, language) : e.title;
+    const notes = [r.by ? `@${r.by}` : null, r.quiet ? t.noNews(r.minutesAgo) : r.minutesAgo === null ? null : t.lastEdit(r.minutesAgo)].filter(Boolean);
+    return `#${e.number} ${line} (${notes.join(', ')})`;
+  }));
+  section(t.elsewhere, elsewhere.filter((e) => !reported(e)).map((e) => `#${e.number} ${e.title}`));
   section(t.readyForMe, report.readyForMe.map((e) => `#${e.number} ${e.title} → ${e.command}${e.label ? t.orLabel(e.label) : ''}`));
   const cloud = report.cloud ?? { builds: true, reason: null };
   if (!cloud.builds) {
@@ -278,7 +308,7 @@ export function renderStatus(report, language = 'en') {
 /** The daily digest: only who is waiting on what, and the alerts. Null when there is nothing to say. */
 // One line for the digest: the runs of the last seven days and what they used. A notional cost (a subscription is not
 // billed per run) is said to be notional, for all the runs that report a cost or for some of them.
-function digestUsageLine(usage, es) {
+function digestUsageLine(usage, es, local = false) {
   const n = (v) => v.toLocaleString(es ? 'es' : 'en-US');
   const parts = [`${usage.runs} ${es ? (usage.runs === 1 ? 'ejecución' : 'ejecuciones') : (usage.runs === 1 ? 'run' : 'runs')}`];
   if (usage.turns !== null) parts.push(`${n(usage.turns)} ${es ? 'turnos' : 'turns'}`);
@@ -289,7 +319,8 @@ function digestUsageLine(usage, es) {
     parts.push(`${es ? 'unos' : 'about'} $${usage.cost.toFixed(2)}${notional}`);
   }
   if (usage.tokens !== null) parts.push(`${n(usage.tokens)} tokens`);
-  return `${es ? `Uso, últimos ${USAGE_DAYS} días` : `Usage, last ${USAGE_DAYS} days`}: ${parts.join(', ')}.`;
+  const head = local ? (es ? 'Builds locales' : 'Local builds') : (es ? 'Uso' : 'Usage');
+  return `${head}, ${es ? `últimos ${USAGE_DAYS} días` : `last ${USAGE_DAYS} days`}: ${parts.join(', ')}.`;
 }
 
 // One line for the digest, after the usage: how much of the cost and of the turns the main agent (the orchestrator of `go`)
@@ -371,9 +402,11 @@ export function renderDigest(report, language = 'en') {
   }
   if (report.usage) lines.push('', digestUsageLine(report.usage, es));
   if (report.usage && report.mainAgent) lines.push(digestMainAgentLine(report.mainAgent, es));
-  if (report.outcomes && outcomesLine(report.outcomes, es ? 'es' : 'en')) lines.push(...(report.usage ? [] : ['']), outcomesLine(report.outcomes, es ? 'es' : 'en'));
+  if (report.localUsage) lines.push(...(report.usage ? [] : ['']), digestUsageLine(report.localUsage, es, true));
+  const hasUsage = report.usage || report.localUsage;
+  if (report.outcomes && outcomesLine(report.outcomes, es ? 'es' : 'en')) lines.push(...(hasUsage ? [] : ['']), outcomesLine(report.outcomes, es ? 'es' : 'en'));
   // After the usage when there is one, so that the two lines read as one block.
-  if (report.stages?.length) lines.push(...(report.usage ? [] : ['']), digestStagesLine(report.stages, es));
-  if (report.qa) lines.push(...(report.usage || report.stages?.length ? [] : ['']), digestQaLine(report.qa, es));
+  if (report.stages?.length) lines.push(...(hasUsage ? [] : ['']), digestStagesLine(report.stages, es));
+  if (report.qa) lines.push(...(hasUsage || report.stages?.length ? [] : ['']), digestQaLine(report.qa, es));
   return lines.join('\n');
 }

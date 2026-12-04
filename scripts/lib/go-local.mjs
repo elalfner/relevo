@@ -14,9 +14,14 @@ import { fileURLToPath } from 'node:url';
 import { changeId } from './branch.mjs';
 import { agentsFor, extractEffortSuffix } from './config.mjs';
 import { renderMessage } from './messages.mjs';
+import { createReporter } from './build-report.mjs';
+import { subagentTurns } from './run-budget.mjs';
 import { readUsage, usageLine } from './run-usage.mjs';
 import { runFlags } from './run-flags.mjs';
 import { WORKTREES_FOLDER, stateDir, worktreePath } from './worktree-path.mjs';
+import { abandonedBuild } from './build-state.mjs';
+import { resolveLabelNames } from './labels.mjs';
+import { isSaved } from './local-rescue.mjs';
 
 export { WORKTREES_FOLDER };
 // The guard is part of the plugin, not of the project that is built, so it is found next to this file.
@@ -47,17 +52,29 @@ export function progressLine(s, previous, language = 'en') {
   return renderMessage('local_progress', data, language);
 }
 
-/** What the final answer of the agent says: { text, usage }. An answer that is not the JSON object is printed as it came and has no usage. */
+/**
+ * What the final answer of the agent says: { text, usage }. Claude prints a stream (one JSON entry per line, with its rate-limit
+ * events); the text is the result of the last `result` entry and the usage, with the quota windows, comes from the whole stream.
+ * One JSON object is the same with a single entry. An answer that is not JSON is printed as it came and has no usage.
+ */
 export function readAnswer(stdout, { antigravity = false, summary = null } = {}) {
   const raw = String(stdout ?? '');
   if (antigravity) return { text: raw.trim(), usage: summary ? readUsage(summary) : null };
-  try {
-    const object = JSON.parse(raw.trim());
-    if (object && typeof object === 'object' && !Array.isArray(object)) {
-      return { text: typeof object.result === 'string' ? object.result.trim() : '', usage: readUsage(raw) };
+  const lines = raw.trim().split('\n').map((line) => {
+    try { return JSON.parse(line); } catch { return null; }
+  }).filter((e) => e && typeof e === 'object' && !Array.isArray(e));
+  let all = lines;
+  if (!all.length) {
+    try {
+      const whole = JSON.parse(raw.trim());
+      if (whole && typeof whole === 'object' && !Array.isArray(whole)) all = [whole];
+    } catch {
+      // not JSON: the raw output is the answer
     }
-  } catch {
-    // not the object: the raw output is the answer
+  }
+  if (all.length) {
+    const result = [...all].reverse().find((e) => e.type === 'result') ?? all[all.length - 1];
+    return { text: typeof result.result === 'string' ? result.result.trim() : '', usage: readUsage(raw) };
   }
   return { text: raw.trim(), usage: null };
 }
@@ -142,11 +159,16 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
  * tasks or the newest lens or agent record changes, from the state folder and not from the agent. `dryRun` returns the plan.
  * `dependencies({ issue, worktree }) -> { status: 'none' | 'installed' | 'stop', messages }` installs the dependencies of the platform of the issue
  * (install-deps.mjs) once the worktree exists; on `stop` no agent starts, the worktree is removed and nothing was spent.
+ * `baseline({ worktree, dir })` records the files that the install left changed (tree-baseline.mjs) once the state folder exists, so the preflight and the
+ * rescue do not take them for work; a failure of it never stops the build.
+ * `rescue({ issue, worktree }) -> { state, commit, detail }` keeps the uncommitted work of a worktree (rescue-local.mjs); `stateTracker` moves the labels of the
+ * issue. With a rescue, a run that ends with an error keeps its work and the issue becomes `build-failed`, and `--resume` saves the work of an old worktree
+ * and takes a `building` and `local` issue that was abandoned.
  */
 export async function runLocal({
-  issue, config, runner, dryRun = false, retry = false, resume = false, agent = null, env: runtimeEnv = {}, exists = () => false,
-  prepareSettings = null, removeSettings = null,
-  dependencies = () => ({ status: 'none', messages: [] }),
+  issue, config, runner, dryRun = false, retry = false, resume = false, agent = null, env: runtimeEnv = {}, exists = () => false, reuse = () => false,
+  prepareSettings = null, removeSettings = null, rescue = null, stateTracker = null,
+  dependencies = () => ({ status: 'none', messages: [] }), baseline = null, tracker = null,
   state = NO_STATE, now = Date.now, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), intervalMs = PRINT_INTERVAL_MS, print = noop,
 }) {
   const messages = [];
@@ -178,7 +200,87 @@ export async function runLocal({
     say(`command: ${plan.claude[0]} ${plan.claude[1].map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')}`);
     return { status: 0, worktree: plan.worktree, removed: false, messages };
   }
-  if (exists(plan.worktree)) {
+  const names = resolveLabelNames(config.labels);
+  const filesProject = localRefs(config);
+  const labelsOf = () => {
+    try {
+      return (stateTracker.issueGet(String(issue), 'labels').labels ?? []).map((l) => l.name ?? l);
+    } catch {
+      return null;
+    }
+  };
+  const isLocalBuilding = (labels) => Boolean(labels) && labels.includes(names.building) && labels.includes(names.local);
+  const moveToFailed = () => stateTracker.stateSet(String(issue), { add: [names['build-failed']], remove: [names.building, names.local] });
+  const rescueOf = () => {
+    try {
+      return rescue({ issue: String(issue), worktree: plan.worktree });
+    } catch (err) {
+      return { state: 'not_pushed', detail: `the rescue failed: ${String(err?.message ?? err).split('\n')[0].slice(0, 200)}` };
+    }
+  };
+  const dirty = () => {
+    try {
+      return String(runner.capture('git', ['status', '--porcelain'], { cwd: plan.worktree })).trim() !== '';
+    } catch {
+      return true;
+    }
+  };
+
+  // `--resume` of an issue that is still `building` and `local`: a build that ended, or has been quiet for more than 15 minutes, is abandoned
+  // and is resumed as a `build-failed` one; one that seems to be running is refused and nothing changes. There is no way to force it.
+  let abandoned = false;
+  // Nothing of an old worktree is touched before the issue is known to be resumable: an issue whose labels cannot be read, or that is
+  // neither `build-failed` nor a `building` and `local` build, is left alone (the planner would refuse it after the work was moved).
+  const labels = resume && stateTracker ? labelsOf() : null;
+  if (resume && stateTracker && (!labels || !(labels.includes(names['build-failed']) || isLocalBuilding(labels)))) {
+    return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_unknown', { issue }, language)] };
+  }
+  if (resume && stateTracker && isLocalBuilding(labels)) {
+    let snapshot = null;
+    try {
+      snapshot = state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: null, now: now() });
+    } catch {
+      snapshot = null;
+    }
+    const verdict = abandonedBuild({ ended: snapshot?.ended ?? null, lastChange: snapshot?.lastChange ?? null, now: now() });
+    if (!verdict.known) return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_no_state', { issue }, language)] };
+    if (!verdict.abandoned) return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_running', { issue, minutes: verdict.minutes }, language)] };
+    abandoned = true;
+  }
+
+  // `--resume` saves the work of an old worktree before it continues: committed as `wip: stopped by limit`, pushed without force, and only then
+  // is the worktree removed. A clean one is removed without a rescue. When the work cannot be saved nothing is deleted and the run stops.
+  let replaced = false;
+  if (resume && rescue && exists(plan.worktree)) {
+    if (dirty()) {
+      const saved = rescueOf();
+      if (!isSaved(saved, { files: filesProject })) {
+        say(renderMessage('local_rescue_failed', { issue, detail: saved?.detail || saved?.state || 'unknown' }, language));
+        return { status: 2, worktree: plan.worktree, removed: false, messages };
+      }
+      if (saved.detail) say(saved.detail);
+    }
+    try {
+      runner.capture('git', ['worktree', 'remove', '--force', plan.worktree], { cwd: repoRoot });
+    } catch {
+      say(`could not remove the old worktree: ${plan.worktree}`);
+      return { status: 2, worktree: plan.worktree, removed: false, messages };
+    }
+    replaced = true;
+  }
+  if (abandoned) {
+    try {
+      moveToFailed();
+    } catch (err) {
+      say(`could not move #${issue} to build-failed: ${String(err?.message ?? err).split('\n')[0].slice(0, 160)}`);
+      return { status: 2, worktree: null, removed: false, messages };
+    }
+  }
+
+  // Without a rescue, `--resume` enters the kept worktree that holds stranded work instead of making a second one: nothing is made, installed or emptied.
+  const reused = !rescue && resume && exists(plan.worktree) && reuse({ worktree: plan.worktree });
+  if (exists(plan.worktree) && !reused && !replaced) {
+    if (rescue && dirty()) return { status: 2, worktree: plan.worktree, removed: false, messages: [renderMessage('local_worktree_has_work', { worktree: plan.worktree, issue }, language)] };
     return { status: 2, worktree: plan.worktree, removed: false, messages: [`${plan.worktree} already exists: finish or remove that run first (git worktree remove --force "${plan.worktree}")`] };
   }
 
@@ -194,14 +296,14 @@ export async function runLocal({
   // Nothing a local build does starts the cloud: it applies no `go` label. So the cloud is not asked about and there is no warning.
 
   try {
-    plan.git.forEach((args) => runner.capture('git', args, { cwd: repoRoot }));
+    if (!reused) plan.git.forEach((args) => runner.capture('git', args, { cwd: repoRoot }));
   } catch (err) {
     return { status: 1, worktree: null, removed: false, messages: [...messages, `could not prepare the worktree: ${String(err.stderr ?? err.message).trim().split('\n')[0]}`] };
   }
-  say(`building #${issue} in ${plan.worktree}`);
+  say(reused ? `resuming #${issue} in the kept worktree ${plan.worktree}: its stranded work is adopted` : `building #${issue} in ${plan.worktree}`);
 
   // Before the agent: a worktree with no dependencies cannot run the checks, and a build that stops there has already spent the model.
-  const deps = dependencies({ issue: String(issue), worktree: plan.worktree });
+  const deps = reused ? { status: 'none', messages: [] } : dependencies({ issue: String(issue), worktree: plan.worktree });
   deps.messages.forEach(say);
   if (deps.status === 'stop') {
     let removed = true;
@@ -224,26 +326,66 @@ export async function runLocal({
     id = null;
   }
   // The progress folder of the build: emptied here so that it replaces the last one, outside every working tree, kept when the worktree goes.
-  const stateOk = state.prepare(plan.state);
-  if (stateOk) state.start(plan.state, { issue: Number(issue), changeId: id, now: now() });
+  // A kept worktree keeps its state folder: the baseline of the install, which tells the work from the leftovers, is there.
+  const stateOk = reused && exists(plan.state) ? true : state.prepare(plan.state);
+  // Who runs the build, from the same `gh` sign-in: left out when it cannot be read (a files project has no GitHub).
+  let login = null;
+  if (!localRefs(config)) {
+    try {
+      login = String(runner.capture('gh', ['api', 'user', '--jq', '.login'], { cwd: repoRoot })).trim() || null;
+    } catch {
+      login = null;
+    }
+  }
+  if (stateOk && deps.status === 'installed' && baseline) {
+    try {
+      baseline({ worktree: plan.worktree, dir: plan.state });
+    } catch {
+      // best effort: an empty baseline leaves every change in, as before
+    }
+  }
+  if (stateOk) state.start(plan.state, { issue: Number(issue), changeId: id, login, now: now() });
   else say(renderMessage('local_progress_off', {}, language));
   const env = stateOk ? { ...plan.env, RELEVO_PROGRESS_DIR: plan.state } : plan.env;
+
+  // The Build report on the issue: only with a github tracker (a files project has nobody else to tell). Reporting never stops the build.
+  const reporter = tracker && !localRefs(config)
+    ? createReporter({ tracker, issue: Number(issue), login, language, now, say, resumed: resume || retry })
+    : null;
+  const report = (snapshot) => {
+    if (!reporter) return;
+    try {
+      const agents = snapshot?.agents ?? [];
+      const tokens = agents.filter((a) => a.tokens !== null && a.tokens !== undefined);
+      reporter.publish({
+        key: snapshot ? snapshotKey(snapshot) : 'start',
+        line: snapshot ? progressLine(snapshot, null, language) : '',
+        progress: snapshot ? { phase: snapshot.phase, group: snapshot.group, tasks: snapshot.tasks, minutes: snapshot.minutes } : null,
+        live: agents.length ? { turns: subagentTurns(agents), tokens: tokens.length ? tokens.reduce((sum, a) => sum + a.tokens, 0) : null } : null,
+      });
+    } catch {
+      // reporting never stops the build
+    }
+  };
 
   let finished = false;
   let last = null;
   let lastKey = null;
   const tick = () => {
-    if (!stateOk) return;
+    if (!stateOk) return report(null);
+    let snapshot = null;
     try {
-      const snapshot = state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: id, now: now() });
-      if (!snapshot) return;
-      const key = snapshotKey(snapshot);
-      if (key !== lastKey) say(progressLine(snapshot, last, language));
-      lastKey = key;
-      last = snapshot;
+      snapshot = state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: id, now: now() });
+      if (snapshot) {
+        const key = snapshotKey(snapshot);
+        if (key !== lastKey) say(progressLine(snapshot, last, language));
+        lastKey = key;
+        last = snapshot;
+      }
     } catch {
       // reporting never stops the build
     }
+    return report(snapshot);
   };
 
   let status;
@@ -279,13 +421,20 @@ export async function runLocal({
   }
   tick();
 
-  // What the agent answered, and what the run used: printed and kept in the state, never posted.
+  // What the agent answered, and what the run used: printed and kept in the state; the Build report below is the only thing posted.
   if (answer.text) say(answer.text);
   if (answer.usage) {
     const totals = { turns: answer.usage.turns, cost: answer.usage.cost, tokens: answer.usage.tokens };
     const sentence = usageLine({ ...totals, cached: answer.usage.cached ?? null }, { language });
     if (sentence) say(sentence);
-    if (stateOk) state.totals(plan.state, totals);
+    // The state keeps everything the runner reported (agents, models, replicas, quota), not only the totals.
+    if (stateOk) {
+      try {
+        state.totals(plan.state, { ...answer.usage });
+      } catch {
+        // the state is a report: failing to write it never fails the build
+      }
+    }
   }
   if (stateOk) {
     try {
@@ -293,6 +442,33 @@ export async function runLocal({
       state.save(plan.state, state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: id, now: now() }));
     } catch {
       // the state is a report: failing to write it never fails the build
+    }
+  }
+
+  // The closing edit of the Build report: whatever the outcome, and without waiting for the minute.
+  if (reporter) {
+    try {
+      reporter.close({ status, usage: answer.usage });
+    } catch {
+      // publishing never stops the build
+    }
+  }
+
+  // A run that ended with an error keeps its work: committed as `wip: stopped by limit` and pushed without force, and a `building` and `local`
+  // issue becomes `build-failed` with no comment. When the work cannot be saved nothing changes: the worktree and the labels stay.
+  if (status !== 0 && rescue) {
+    const saved = rescueOf();
+    if (isSaved(saved, { files: filesProject })) {
+      if (stateTracker && isLocalBuilding(labelsOf())) {
+        try {
+          moveToFailed();
+          say(renderMessage('local_rescued', { issue, detail: saved.detail || 'nothing was left to save' }, language));
+        } catch (err) {
+          say(`the work was saved but #${issue} could not be moved to build-failed: ${String(err?.message ?? err).split('\n')[0].slice(0, 160)}`);
+        }
+      }
+    } else {
+      say(renderMessage('local_rescue_failed', { issue, detail: saved?.detail || saved?.state || 'unknown' }, language));
     }
   }
 

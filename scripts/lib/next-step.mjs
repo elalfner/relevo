@@ -219,6 +219,32 @@ const TABLE = {
         es: 'los grupos subidos están en la rama y el rechazado no: permite la ruta en el issue si es correcta, y luego verifica y corrige el trabajo que se guardó (no hace falta describir el defecto)',
       },
     },
+    // The first checkpoint of a local build was refused and nothing was pushed: the work is kept in the worktree of the run (stranded work),
+    // and `--resume` adopts it once the cause is fixed. Three steps, by what was refused.
+    stranded: {
+      command: '/relevo:go {n} --resume',
+      who: 'assignee',
+      hint: {
+        en: 'the work is kept in the worktree of the run: add the line named above to the issue with /relevo:issue {n} if the path is right, then it commits that work, pushes the branch and builds only the pending tasks',
+        es: 'el trabajo se guardó en el worktree de la ejecución: añade al issue la línea indicada arriba con /relevo:issue {n} si la ruta es correcta, y luego confirma ese trabajo, sube la rama y construye solo las tareas pendientes',
+      },
+    },
+    'stranded-protected': {
+      command: null,
+      who: 'assignee',
+      hint: {
+        en: 'the work is kept in the worktree of the run, but it includes a protected path that no run may change: a person makes that edit on the base branch and reverts the change in the worktree, then runs /relevo:go {n} --resume',
+        es: 'el trabajo se guardó en el worktree de la ejecución, pero incluye una ruta protegida que ninguna ejecución puede cambiar: una persona hace esa edición en la rama base y revierte el cambio en el worktree, y luego ejecuta /relevo:go {n} --resume',
+      },
+    },
+    'stranded-never': {
+      command: null,
+      who: 'assignee',
+      hint: {
+        en: 'the work is kept in the worktree of the run, but such a file (a restricted file, a temporary marker or a possible credential) is never adopted: take it out of the worktree, then run /relevo:go {n} --resume',
+        es: 'el trabajo se guardó en el worktree de la ejecución, pero un archivo así (restringido, con un marcador temporal o una posible credencial) nunca se adopta: sácalo del worktree y ejecuta /relevo:go {n} --resume',
+      },
+    },
     // Nothing was pushed, so there is no branch to correct: the cause is resolved first, then the issue is built again.
     rebuild: {
       command: null,
@@ -324,7 +350,7 @@ export const NEXT_STEP_REASONS = {
   building: ['agent', 'lost-runner'],
   'in-review': ['continue', 'local'],
   'needs-spec': ['missing', 'ambiguous', 'inputs', 'policy', 'conflict'],
-  'build-failed': ['fix', 'kept', 'resume', 'stalled', 'toolchain', 'installed', 'input', 'spec', 'policy', 'protected', 'delete-branch', 'restricted', 'rebuild', 'partial', 'schema'],
+  'build-failed': ['fix', 'kept', 'resume', 'stalled', 'toolchain', 'installed', 'input', 'spec', 'policy', 'protected', 'delete-branch', 'restricted', 'rebuild', 'partial', 'stranded', 'stranded-protected', 'stranded-never', 'schema'],
 };
 
 // `{delete}` is the command that deletes the branch when the branch is known, and nothing otherwise.
@@ -335,7 +361,7 @@ const fill = (text, issue, branch = null) => String(text).replaceAll('{n}', Stri
  * `branch` (optional) names the branch, so that `delete-branch` gives the command that deletes it.
  * `reason` picks the variant of `building` (`agent` by default, or `lost-runner`), of `in-review` (`continue` by default, or `local`
  * for a files project whose review passed), of `needs-spec` (`missing` by default, `ambiguous`, `inputs`, `policy` or `conflict`) and of `build-failed`
- * (`fix` by default, `kept` when the branch holds the work that QA rejected, `input`, `spec` or `policy` when that work was rejected for a finding that the developer agent cannot correct, `installed` when the dependencies of the platform were never installed, `delete-branch` when the branch holds only the specification, `protected` when the commit guard refused a protected path, `restricted` when the base branch versions a restricted file, `rebuild` when nothing was pushed, `partial` when a checkpoint was refused after earlier ones were pushed, or `schema` when the OpenSpec schema of the change is not one Relevo reads).
+ * (`fix` by default, `kept` when the branch holds the work that QA rejected, `input`, `spec` or `policy` when that work was rejected for a finding that the developer agent cannot correct, `installed` when the dependencies of the platform were never installed, `delete-branch` when the branch holds only the specification, `protected` when the commit guard refused a protected path, `restricted` when the base branch versions a restricted file, `rebuild` when nothing was pushed, `partial` when a checkpoint was refused after earlier ones were pushed, `stranded`, `stranded-protected` or `stranded-never` when the first checkpoint of a local build was refused and its work is kept in the worktree, or `schema` when the OpenSpec schema of the change is not one Relevo reads).
  * Returns { state, reason, command, who, hint, line }; `command` is null when nobody has to act yet.
  */
 export function nextStep({ state, reason = null, issue = null, language = 'en', branch = null } = {}) {

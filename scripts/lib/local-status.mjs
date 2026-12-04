@@ -1,7 +1,7 @@
 // `go-local.mjs status <issue>`: what the build of an issue on this machine is doing, or how it ended. It only reads.
 // Implements "The progress of a local build can be read while it runs" of the execution-modes specification.
 
-import { renderMessage } from './messages.mjs';
+import { renderMessage, usagePhrase } from './messages.mjs';
 import { usageLine } from './run-usage.mjs';
 import { stateDir, worktreePath } from './worktree-path.mjs';
 
@@ -14,9 +14,11 @@ export function statusLines(snapshot, { language = 'en', now = Date.now() } = {}
     tasks_done: snapshot.tasks?.done, tasks_total: snapshot.tasks?.total,
     last_change_minutes: snapshot.lastChange === null ? null : Math.max(0, Math.floor((now - snapshot.lastChange) / 60000)),
     ended: ended ? 'yes' : null, status: ended?.status, outcome: snapshot.outcome,
-    usage_line: snapshot.totals ? usageLine({ turns: snapshot.totals.turns ?? null, cost: snapshot.totals.cost ?? null, tokens: snapshot.totals.tokens ?? null }, { language }) : null,
+    usage_line: snapshot.totals ? usageLine({ ...snapshot.totals, turns: snapshot.totals.turns ?? null, cost: snapshot.totals.cost ?? null, tokens: snapshot.totals.tokens ?? null }, { language }) : null,
   }, language);
-  return text.split('\n');
+  const lines = text.split('\n');
+  if (snapshot.login) lines.push(usagePhrase(language, 'run_by', { login: snapshot.login }));
+  return lines;
 }
 
 /** { status, lines } for the build of `issue` on this machine. `state.snapshot` and `capture` are injected. */

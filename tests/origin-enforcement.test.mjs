@@ -28,6 +28,7 @@ const ALLOWED = {
   'scripts/lib/go-local.mjs': 1,
   'scripts/lib/go-worktree.mjs': 1,
   'scripts/lib/rescue-work.mjs': 5,
+  'scripts/lib/stranded-work.mjs': 1,
   'scripts/lib/resume-check.mjs': 3,
   'scripts/replica-plan.mjs': 1,
   'scripts/resume-check.mjs': 2,

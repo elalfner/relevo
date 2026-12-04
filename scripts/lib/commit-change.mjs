@@ -23,10 +23,11 @@ const restrictedViolations = (paths, list) => checkRestricted(paths, list).viola
  *   change     the change id, whose specification folder may always be committed
  *   restricted the list of restricted files (`restrictedList(config)`); one in the paths ends in "restricted file in the diff"
  *   allowEmpty when the named paths have no change, make an empty commit with the message instead of failing; only when nothing at all is staged
+ *   dryRun     run every check and commit nothing: the named paths are unstaged again and `{ ok: true, commit: null, dry: true }` says they would be accepted
  * Returns { ok, commit, findings, violations, exceptions: { applied, refused } } (the reviewed exceptions of .relevo/scan-exceptions.json at HEAD). When something is found nothing is committed and the named paths
  * are unstaged again (files that were staged for other reasons stay staged).
  */
-export function commitChange({ git, message, paths, allow = [], rulesFile = null, platformPaths = [], within = null, change = null, restricted = BASE_PATTERNS, allowEmpty = false }) {
+export function commitChange({ git, message, paths, allow = [], rulesFile = null, platformPaths = [], within = null, change = null, restricted = BASE_PATTERNS, allowEmpty = false, dryRun = false }) {
   if (!String(message ?? '').trim()) throw new Error('give a commit message');
   const addArgs = explicitStageArgs(paths);
 
@@ -59,6 +60,10 @@ export function commitChange({ git, message, paths, allow = [], rulesFile = null
   if (violations.length > 0 || findings.length > 0) {
     unstage();
     return { ok: false, commit: null, findings, violations, exceptions };
+  }
+  if (dryRun) {
+    unstage();
+    return { ok: true, commit: null, dry: true, findings: [], violations: [], exceptions };
   }
   if (staged.length === 0) {
     if (!allowEmpty) throw new Error('nothing to commit: none of the named paths has changes');

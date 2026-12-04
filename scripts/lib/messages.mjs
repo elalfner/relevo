@@ -63,6 +63,12 @@ const REQUIRED = {
   local_status: ['phase'],
   local_no_build: ['issue'],
   local_progress_off: [],
+  local_rescued: ['issue', 'detail'],
+  local_rescue_failed: ['issue', 'detail'],
+  local_worktree_has_work: ['worktree', 'issue'],
+  local_resume_running: ['issue', 'minutes'],
+  local_resume_no_state: ['issue'],
+  local_resume_unknown: ['issue'],
   run_waiting: [],
   run_failed_early: ['issue', 'job_status', 'run'],
   run_no_outcome: ['situation', 'issue', 'run'],
@@ -331,6 +337,12 @@ export const CATALOG = {
     local_status: ['{{line}}', '{{change_line}}', '{{end_line}}', '{{usage_line}}'],
     local_no_build: ['There is no local build of #{{issue}} on this machine.'],
     local_progress_off: ['The progress of this build is not available (its folder could not be made or read); the build runs as usual.'],
+    local_rescued: ['The run of #{{issue}} was cut: {{detail}}. The issue is build-failed; continue it with go-local.mjs {{issue}} --resume (or --retry when no branch reached the remote).'],
+    local_rescue_failed: ['The run of #{{issue}} was cut and its work was NOT saved: {{detail}}. Nothing was deleted: the worktree is kept as it is.'],
+    local_worktree_has_work: ['{{worktree}} already exists and holds changes that are not committed: run go-local.mjs {{issue}} --resume, which saves that work before it continues.'],
+    local_resume_running: ['#{{issue}} cannot be resumed: a build seems to be running (its last change was {{minutes}} min ago). Nothing was changed; try again when it has been quiet for more than 15 minutes or has ended.'],
+    local_resume_no_state: ['#{{issue}} is a local build that has no state on this machine: it runs on another machine, or its folder is gone. Nothing was changed.'],
+    local_resume_unknown: ['#{{issue}} cannot be resumed: its labels could not be read, or it is neither build-failed nor a local build. Nothing was changed, and no worktree was touched.'],
     run_waiting: [
       'Relevo build claimed: it waits for a runner',
       'The build starts as soon as a runner that can take it is free; nothing is lost while it waits, and the time it waits does not count against the limits of the run.',
@@ -597,6 +609,12 @@ export const CATALOG = {
     local_status: ['{{line}}', '{{change_line}}', '{{end_line}}', '{{usage_line}}'],
     local_no_build: ['No hay una construcción local de #{{issue}} en esta máquina.'],
     local_progress_off: ['El progreso de esta construcción no está disponible (no se pudo crear o leer su carpeta); la construcción sigue como siempre.'],
+    local_rescued: ['La ejecución de #{{issue}} se cortó: {{detail}}. El issue queda en build-failed; continúalo con go-local.mjs {{issue}} --resume (o --retry si no llegó a existir una rama en el remoto).'],
+    local_rescue_failed: ['La ejecución de #{{issue}} se cortó y su trabajo NO se guardó: {{detail}}. No se borró nada: el worktree queda como está.'],
+    local_worktree_has_work: ['{{worktree}} ya existe y tiene cambios sin commitear: ejecuta go-local.mjs {{issue}} --resume, que guarda ese trabajo antes de continuar.'],
+    local_resume_running: ['#{{issue}} no se puede reanudar: parece que una construcción está en marcha (su último cambio fue hace {{minutes}} min). No se cambió nada; vuelve a intentarlo cuando lleve más de 15 minutos quieta o haya terminado.'],
+    local_resume_no_state: ['#{{issue}} es una construcción local sin estado en esta máquina: corre en otra máquina o su carpeta ya no existe. No se cambió nada.'],
+    local_resume_unknown: ['#{{issue}} no se puede reanudar: no se pudieron leer sus etiquetas, o no está en build-failed ni es una construcción local. No se cambió nada y no se tocó ningún worktree.'],
     run_waiting: [
       'Construcción de Relevo reclamada: espera un runner',
       'La construcción empieza en cuanto un runner que pueda tomarla esté libre; no se pierde nada mientras espera, y el tiempo de espera no cuenta contra los límites de la ejecución.',
@@ -656,6 +674,21 @@ export const USAGE_TEXT = {
     check_reused: '{{name}} reused ({{original}}s when it ran)',
     check_seconds: '{{name}} {{seconds}}s',
     by_quota: ' Quota: {{list}}.',
+    run_by: 'Run by {{login}}.',
+    report_title: 'Build report',
+    report_so_far: 'So far: {{parts}}.',
+    report_attempts: 'Attempts: {{list}}.',
+    report_attempt_item: 'attempt {{n}}: {{result}}',
+    report_result_running: 'in progress',
+    report_result_ok: 'finished',
+    report_result_failed: 'failed (status {{status}})',
+    report_result_interrupted: 'interrupted, with no end recorded',
+    report_all_attempts: 'All {{n}} attempts together:',
+    report_local_note: 'This was a local build run by {{login}}, not a cloud run.',
+    report_local_note_anonymous: 'This was a local build, not a cloud run.',
+    report_usage_unknown: 'The usage of this run is unknown: the runner reported none.',
+    report_edited: 'Last edit: {{at}}.',
+    report_off: 'The Build report could not be published on the issue ({{why}}); the build goes on and the next change tries again.',
     window_five_hour: 'the 5-hour window',
     window_seven_day: 'the weekly window',
     window_other: 'the {{type}} window',
@@ -699,6 +732,21 @@ export const USAGE_TEXT = {
     check_reused: '{{name}} reutilizado ({{original}}s cuando corrió)',
     check_seconds: '{{name}} {{seconds}}s',
     by_quota: ' Cuota: {{list}}.',
+    run_by: 'Ejecutado por {{login}}.',
+    report_title: 'Informe de construcción',
+    report_so_far: 'Hasta ahora: {{parts}}.',
+    report_attempts: 'Intentos: {{list}}.',
+    report_attempt_item: 'intento {{n}}: {{result}}',
+    report_result_running: 'en curso',
+    report_result_ok: 'terminó',
+    report_result_failed: 'falló (estado {{status}})',
+    report_result_interrupted: 'interrumpido, sin fin registrado',
+    report_all_attempts: 'Los {{n}} intentos juntos:',
+    report_local_note: 'Esta fue una construcción local de {{login}}, no una ejecución en la nube.',
+    report_local_note_anonymous: 'Esta fue una construcción local, no una ejecución en la nube.',
+    report_usage_unknown: 'El uso de esta ejecución se desconoce: el ejecutor no informó ninguno.',
+    report_edited: 'Última edición: {{at}}.',
+    report_off: 'No se pudo publicar el informe de construcción en el issue ({{why}}); la construcción sigue y el próximo cambio lo intenta de nuevo.',
     window_five_hour: 'la ventana de 5 horas',
     window_seven_day: 'la ventana semanal',
     window_other: 'la ventana {{type}}',
@@ -746,6 +794,26 @@ const POLICY_STOPS = {
 // A refused checkpoint after earlier checkpoints were pushed: the branch holds code, so "nothing was pushed" would be false.
 const partialPush = (values) => (values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed')) === 'unsafe' && present(values.pushed_groups);
 const policyStop = (values) => (partialPush(values) ? null : POLICY_STOPS[values.reason] ?? null);
+
+// The first checkpoint of a local build was refused (nothing was pushed) and its work is kept, uncommitted, in the worktree of the run: the skill says
+// so with `stranded: true`. `--resume` adopts that work, so the comment sends the person there instead of to a rebuild.
+const strandedPush = (values) => isTrue(values.stranded) && (values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed')) === 'unsafe' && !partialPush(values);
+// What the person does depends on what was refused: a path that `Allow-paths:` can allow, a protected path, or a file that is never adopted.
+const strandedReason = (values) => (present(values.allow_line) ? 'stranded' : /protected path/.test(String(values.refused_reason ?? values.reason ?? '')) ? 'stranded-protected' : 'stranded-never');
+
+// The branch line of a first refused checkpoint with the work kept: the branch was not pushed, the files stay in the worktree, and the path and its line.
+function strandedLine(values, es) {
+  const head = es
+    ? `La rama ${values.branch} NO se subió: el primer checkpoint fue rechazado y su trabajo sigue sin commit en el worktree de la ejecución, donde se conserva. El estado no avanzó y no se abrió ningún pull request.`
+    : `The branch ${values.branch} was NOT pushed: the first checkpoint was refused and its work stays uncommitted in the worktree of the run, where it is kept. The state did not advance and no pull request was opened.`;
+  const path = present(values.refused_path)
+    ? (es ? `\nRuta rechazada: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.` : `\nRefused path: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.`)
+    : '';
+  const allow = present(values.allow_line)
+    ? (es ? `\nPara permitirla, añade esta línea al issue: ${values.allow_line}` : `\nTo allow it, add this line to the issue: ${values.allow_line}`)
+    : '';
+  return `${head}${path}${allow}`;
+}
 
 // The branch line of a partial push: which groups are on the remote and which one was refused, with the path and the line that allows it.
 function partialLine(values, es) {
@@ -1077,14 +1145,14 @@ export function renderMessage(kind, data = {}, language = 'en') {
 
   // The next step comes from one table. needs-spec depends on why the issue came back, build-failed on what the branch holds.
   if (STATE_OF[kind]) {
-    const reason = kind === 'needs_spec' ? values.reason ?? 'missing' : kind === 'build_failed' ? values.recovery ?? (partialPush(values) ? 'partial' : null) ?? classReason(values) ?? policyStop(values)?.next ?? buildFailedReason(values) : kind === 'toolchain_missing' ? 'toolchain' : kind === 'installed_missing' ? 'installed' : null;
+    const reason = kind === 'needs_spec' ? values.reason ?? 'missing' : kind === 'build_failed' ? values.recovery ?? (partialPush(values) ? 'partial' : null) ?? (strandedPush(values) ? strandedReason(values) : null) ?? classReason(values) ?? policyStop(values)?.next ?? buildFailedReason(values) : kind === 'toolchain_missing' ? 'toolchain' : kind === 'installed_missing' ? 'installed' : null;
     const step = nextStep({ state: STATE_OF[kind], reason, issue: values.issue, language: language_, branch: present(values.branch) ? values.branch : null });
     if (!present(values.command) && step.command) values.command = step.command;
     if (kind === 'toolchain_missing' || kind === 'installed_missing') values.next_line = `${nextStepPrefix(language_)}: ${step.hint}.`;
     if (kind === 'needs_spec') values.next_line = `${nextStepPrefix(language_)}: ${step.command}: ${step.hint}.`;
     if (kind === 'build_failed') {
       // For kept work the next step says what the command does and the other way forward; the others are the bare command.
-      const kept = ['kept', 'resume', 'input', 'spec', 'policy', 'protected', 'partial'].includes(step.reason);
+      const kept = ['kept', 'resume', 'input', 'spec', 'policy', 'protected', 'partial', 'stranded', 'stranded-protected', 'stranded-never'].includes(step.reason);
       values.next_line = step.command ? `${nextStepPrefix(language_)}: ${values.command ?? step.command}${kept ? ` (${step.hint})` : ''}` : `${nextStepPrefix(language_)}: ${step.hint}.`;
     }
   }
@@ -1135,7 +1203,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
         ? `La rama ${values.branch} ya existía en el remoto, así que no se tocó; el estado no avanzó y no se abrió ningún pull request.`
         : `The branch ${values.branch} already existed on the remote, so it was not touched; the state did not advance and no pull request was opened.`,
     };
-    values.branch_line = partialPush(values) ? partialLine(values, es) : branchLines[state];
+    values.branch_line = partialPush(values) ? partialLine(values, es) : strandedPush(values) ? strandedLine(values, es) : branchLines[state];
     values.reason_suffix = present(values.reason) ? ` (${values.reason})` : '';
     // When no finding could be corrected by the developer agent the retries were never run, so the line says that.
     // QA passed, but the base branch could not be integrated before the hand-off, or the checks failed once it was.

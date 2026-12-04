@@ -5,15 +5,16 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../scripts/lib/config.mjs';
-import { NO_STATE, planLocalRun, resolveLocalAgent, runLocal } from '../scripts/lib/go-local.mjs';
+import { NO_STATE, planLocalRun, readAnswer, resolveLocalAgent, runLocal } from '../scripts/lib/go-local.mjs';
 import { runFlags } from '../scripts/lib/run-flags.mjs';
+import { resolveLabelNames } from '../scripts/lib/labels.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
 const { config } = loadConfig(readFileSync(`${root}templates/relevo.yml`, 'utf8'));
 const REPO = '/home/me/code/shop';
 
 /** A fake runner: records every call; `fail` maps "cmd arg0 arg1" prefixes to errors, `streamStatus` is the run's exit status. */
-function fakeRunner({ fail = {}, streamStatus = 0, variable = null, stdout = '', whenRun = null, porcelain = '' } = {}) {
+function fakeRunner({ login = 'ana', fail = {}, streamStatus = 0, variable = null, stdout = '', whenRun = null, porcelain = '' } = {}) {
   const calls = [];
   return {
     calls,
@@ -23,6 +24,7 @@ function fakeRunner({ fail = {}, streamStatus = 0, variable = null, stdout = '',
       if (key in fail) throw Object.assign(new Error(fail[key].message ?? 'failed'), fail[key]);
       if (cmd === 'git' && args[0] === 'rev-parse') return `${REPO}\n`;
       if (cmd === 'git' && args[0] === 'status') return porcelain;
+      if (cmd === 'gh' && args[0] === 'api' && args[1] === 'user') return `${login}\n`;
       if (cmd === 'gh' && args[0] === 'variable') {
         if (variable === null) throw new Error('HTTP 404');
         return `${variable}\n`;
@@ -161,7 +163,7 @@ test('--dry-run prints the plan and runs nothing', async () => {
   assert.equal(r.status, 0);
   assert.ok(!runner.calls.some((c) => c.kind === 'stream' || (c.cmd === 'git' && c.args[0] !== 'rev-parse')));
   assert.match(r.messages.join('\n'), /worktree: .*shop-42 \(from origin\/dev\)/);
-  assert.match(r.messages.join('\n'), /command: claude -p "\/relevo:go 42" --output-format json --max-turns 100 --max-budget-usd 5 --allowedTools/);
+  assert.match(r.messages.join('\n'), /command: claude -p "\/relevo:go 42" --output-format stream-json --verbose --max-turns 100 --max-budget-usd 5 --allowedTools/);
 });
 
 test('missing pieces are explained: no claude, no gh, not signed in, not a repository, a bad issue, an existing worktree', async () => {
@@ -255,10 +257,11 @@ function scripted(snapshots, runnerOptions = {}) {
   let clock = 0;
   const saved = [];
   const totals = [];
+  const started = [];
   const state = {
     ...NO_STATE,
     snapshot: () => shown,
-    start: () => { shown = snapshots[next++] ?? null; },
+    start: (dir, info) => { started.push(info); shown = snapshots[next++] ?? null; },
     end: () => {},
     totals: (dir, t) => totals.push(t),
     save: (dir, s) => saved.push(s),
@@ -272,7 +275,7 @@ function scripted(snapshots, runnerOptions = {}) {
   };
   const runner = fakeRunner({ ...runnerOptions, whenRun: () => done });
   const lines = [];
-  return { runner, state, sleep, now: () => clock, lines, print: (m) => lines.push(m), saved, totals };
+  return { runner, state, sleep, now: () => clock, lines, print: (m) => lines.push(m), saved, totals, started };
 }
 const withTicks = (t, extra = {}) => run(t.runner, { state: t.state, sleep: t.sleep, now: t.now, print: t.print, ...extra });
 
@@ -366,8 +369,62 @@ test('Scenario: Totals reported - the answer and one sentence with turns, cost a
   assert.match(sentence, /18 turns/);
   assert.match(sentence, /about \$1\.23/);
   assert.match(sentence, /1,500 tokens/);
-  assert.deepEqual(t.totals, [{ turns: 18, cost: 1.23, tokens: 1500 }]);
-  assert.ok(!t.runner.calls.some((c) => c.cmd === 'gh' && /comment|api/.test(c.args.join(' '))), 'nothing is posted on the issue');
+  assert.deepEqual(t.totals, [{ turns: 18, cost: 1.23, tokens: 1500, cached: null }]);
+  assert.ok(!t.runner.calls.some((c) => c.cmd === 'gh' && /comment|api (?!user)/.test(c.args.join(' '))), 'nothing is posted on the issue');
+  assert.equal(r.status, 0);
+});
+
+const FULL = JSON.stringify({
+  type: 'result', result: 'done', num_turns: 5, total_cost_usd: 2, usage: { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 400 },
+  modelUsage: { 'claude-opus-5-5': { costUSD: 2 } },
+});
+
+test('Scenario: Breakdown reported - the state keeps the models, the cached tokens and the rest, not only three totals', async () => {
+  const t = scripted([snap()], { stdout: FULL });
+  await withTicks(t);
+  assert.equal(t.totals.length, 1);
+  assert.equal(t.totals[0].cached, 400);
+  assert.deepEqual(t.totals[0].models, [{ model: 'claude-opus-5-5', cost: 2 }]);
+});
+
+test('Scenario: Quota reported - the quota windows of the account are kept with the usage', async () => {
+  const summary = [
+    { type: 'rate_limit_event', rate_limit_info: { rateLimitType: 'five_hour', utilization: 0.1, resetsAt: 1790000000 } },
+    { type: 'result', num_turns: 7, usage: { input_tokens: 100, output_tokens: 50 } },
+    { type: 'rate_limit_event', rate_limit_info: { rateLimitType: 'five_hour', utilization: 0.4, resetsAt: 1790000000 } },
+  ].map((e) => JSON.stringify(e)).join('\n');
+  const agy = { ...config, agent: { build: 'antigravity' }, limits: { ...config.limits, run_max_tokens: 2000000 } };
+  const t = scripted([snap()], { summary, stdout: 'done' });
+  await runLocal({ issue: '42', config: agy, runner: t.runner, state: t.state, sleep: t.sleep, now: t.now, print: t.print });
+  assert.equal(t.totals[0].quota[0].window, 'five_hour');
+  assert.equal(t.totals[0].quota[0].before, 10);
+  assert.equal(t.totals[0].quota[0].after, 40);
+});
+
+test('Scenario: No quota or no breakdown - what was not reported is left out, with no error', async () => {
+  const t = scripted([snap()], { stdout: ANSWER });
+  const r = await withTicks(t);
+  assert.ok(!('quota' in t.totals[0]) && !('agents' in t.totals[0]) && !('models' in t.totals[0]));
+  assert.equal(r.status, 0);
+});
+
+test('Scenario: Who ran the build - the login of the gh sign-in is recorded at the start', async () => {
+  const t = scripted([snap()], { login: 'ana' });
+  await withTicks(t);
+  assert.equal(t.started[0].login, 'ana');
+});
+
+test('Scenario: The login cannot be read - it is left out and the build goes on', async () => {
+  const t = scripted([snap()], { fail: { 'gh api user': { message: 'HTTP 401' } } });
+  const r = await withTicks(t);
+  assert.equal(t.started[0].login, null);
+  assert.equal(r.status, 0);
+});
+
+test('Scenario: The state cannot be written - a throwing totals writer never fails the build', async () => {
+  const t = scripted([snap()], { stdout: ANSWER });
+  t.state.totals = () => { throw new Error('disk full'); };
+  const r = await withTicks(t);
   assert.equal(r.status, 0);
 });
 
@@ -386,7 +443,7 @@ test('the Antigravity path reads the summary of the guard', async () => {
   const t = scripted([snap()], { summary, stdout: 'done' });
   await runLocal({ issue: '42', config: agy, runner: t.runner, state: t.state, sleep: t.sleep, now: t.now, print: t.print });
   assert.match(t.lines.find((l) => /This run used/.test(l)), /7 turns.*150 tokens/);
-  assert.deepEqual(t.totals, [{ turns: 7, cost: null, tokens: 150 }]);
+  assert.deepEqual(t.totals, [{ turns: 7, cost: null, tokens: 150, cached: 0 }]);
 });
 
 test('the last snapshot is written at the end, before the worktree goes, so that its tasks stay readable', async () => {
@@ -518,6 +575,321 @@ test('a stop whose worktree cannot be removed says how to remove it', async () =
 test('Scenario: The dependencies are already there - the run goes on as before', async () => {
   const runner = fakeRunner();
   const r = await run(runner, { dependencies: () => ({ status: 'none', messages: [] }) });
+  assert.equal(r.status, 0);
+  assert.ok(runner.calls.some((c) => c.kind === 'stream'));
+});
+
+test('Scenario: --resume enters the kept worktree that holds stranded work - no second worktree, no install, no fetch', async () => {
+  const runner = fakeRunner({ porcelain: ' M src/App.vue\n' });
+  const dependencies = () => { throw new Error('the install must not run in a kept worktree'); };
+  const r = await run(runner, { resume: true, exists: () => true, reuse: ({ worktree }) => worktree.endsWith('shop-42'), dependencies });
+  assert.equal(r.status, 0);
+  const git = runner.calls.filter((c) => c.cmd === 'git').map((c) => c.args.join(' '));
+  assert.ok(!git.some((a) => a.startsWith('fetch') || a.startsWith('worktree add')));
+  const claude = runner.calls.find((c) => c.kind === 'stream');
+  assert.deepEqual(claude.args.slice(0, 2), ['-p', '/relevo:go 42 --resume']);
+  assert.equal(claude.cwd, '/home/me/code/.relevo-worktrees/shop-42');
+  assert.match(r.messages.join('\n'), /kept worktree .*stranded work is adopted/);
+  assert.equal(r.removed, false, 'the work is kept until it is committed');
+});
+
+test('a worktree that exists without stranded work, or without --resume, still stops the run', async () => {
+  assert.equal((await run(fakeRunner(), { resume: true, exists: () => true, reuse: () => false })).status, 2);
+  assert.equal((await run(fakeRunner(), { exists: () => true, reuse: () => true })).status, 2);
+});
+
+// ---------- the Build report on the issue (#259): a tracker that records what it is asked, injected into the run
+
+function reportTracker({ failCreate = false, comments = [] } = {}) {
+  const calls = [];
+  return {
+    calls,
+    commentCreate: (issue, body) => {
+      if (failCreate) throw new Error('HTTP 403: no permission');
+      calls.push({ verb: 'create', issue, body });
+      return { id: 900, url: `https://github.com/o/r/issues/${issue}#issuecomment-900` };
+    },
+    commentEdit: (issue, id, body) => { calls.push({ verb: 'edit', issue, id: String(id), body }); },
+    commentsList: () => comments,
+  };
+}
+const filesConfig = { ...config, tracker: 'files', git_provider: 'local' };
+
+test('Scenario: The build starts and ends - one Build report is created with the login and closed with the consumption', async () => {
+  const tracker = reportTracker();
+  const t = scripted([snap(), snap({ group: { group: 1, of: 2 } })], { stdout: ANSWER });
+  const r = await withTicks(t, { tracker });
+  assert.equal(r.status, 0);
+  assert.equal(tracker.calls[0].verb, 'create');
+  assert.equal(tracker.calls[0].issue, 42);
+  assert.match(tracker.calls[0].body, /Run by @ana\./);
+  assert.match(tracker.calls[0].body, /\[0 min\] development/);
+  assert.deepEqual([...new Set(tracker.calls.slice(1).map((c) => c.verb))], ['edit'], 'no other comment is added');
+  const last = tracker.calls.at(-1);
+  assert.match(last.body, /This run used 18 turns, about \$1\.23, 1,500 tokens\./);
+  assert.match(last.body, /local build run by @ana/);
+  assert.match(last.body, /<!-- relevo:usage /);
+});
+
+test('Scenario: the Build report marker carries the progress of the build (#260)', async () => {
+  const tracker = reportTracker();
+  const t = scripted([snap({ group: { group: 1, of: 2 }, tasks: { done: 3, total: 8 } })], { stdout: ANSWER });
+  await withTicks(t, { tracker });
+  const first = tracker.calls[0].body;
+  assert.match(first, /"progress":\{"phase":\{"phase":"development"[^\n]*"group":\{"group":1,"of":2\},"tasks":\{"done":3,"total":8\}/);
+});
+
+test('Scenario: the closing edit is made when the build fails, with no usage it says so and carries no marker', async () => {
+  const tracker = reportTracker();
+  const t = scripted([snap()], { streamStatus: 1 });
+  const r = await withTicks(t, { tracker });
+  assert.equal(r.status, 1);
+  const last = tracker.calls.at(-1);
+  assert.match(last.body, /The usage of this run is unknown/);
+  assert.doesNotMatch(last.body, /relevo:usage/);
+});
+
+test('Scenario: A files project - nothing is published', async () => {
+  const tracker = reportTracker();
+  const t = scripted([snap()], { stdout: ANSWER });
+  await run(t.runner, { config: filesConfig, tracker, state: t.state, sleep: t.sleep, now: t.now, print: t.print });
+  assert.deepEqual(tracker.calls, []);
+});
+
+test('Scenario: GitHub refuses - the terminal says so once and the build ends as it would without the report', async () => {
+  const tracker = reportTracker({ failCreate: true });
+  const t = scripted([snap(), snap({ group: { group: 1, of: 2 } }), snap({ group: { group: 2, of: 2 } })], { stdout: ANSWER });
+  const r = await withTicks(t, { tracker });
+  assert.equal(r.status, 0);
+  assert.equal(t.lines.filter((l) => /Build report could not be published/.test(l)).length, 1);
+});
+
+test('a tracker that throws everywhere never changes the status of the build', async () => {
+  const tracker = { commentCreate: () => { throw new Error('boom'); }, commentEdit: () => { throw new Error('boom'); }, commentsList: () => { throw new Error('boom'); } };
+  const t = scripted([snap()], { stdout: ANSWER, streamStatus: 1 });
+  const r = await withTicks(t, { tracker, retry: true });
+  assert.equal(r.status, 1);
+});
+
+test('Scenario: A retry - the same Build report is edited and lists both attempts', async () => {
+  const first = reportTracker();
+  const t1 = scripted([snap()], { stdout: ANSWER, streamStatus: 1 });
+  await withTicks(t1, { tracker: first });
+  const body = first.calls.at(-1).body;
+  const tracker = reportTracker({ comments: [{ author: { login: 'ana' }, url: 'https://github.com/o/r/issues/42#issuecomment-900', body }] });
+  const t2 = scripted([snap()], { stdout: ANSWER });
+  await withTicks(t2, { tracker, retry: true });
+  assert.ok(tracker.calls.every((c) => c.verb === 'edit' && c.id === '900'), 'no second comment');
+  assert.match(tracker.calls.at(-1).body, /Attempts: attempt 1: failed \(status 1\); attempt 2: finished\./);
+  assert.match(tracker.calls.at(-1).body, /All 2 attempts together: This run used 36 turns/);
+});
+
+// ---------- a local build cut by a limit keeps its work (#262)
+
+const NAMES = resolveLabelNames(config.labels);
+/** A tracker that holds the labels of the issue and records every `stateSet`. */
+function labelTracker(labels = [NAMES.building, NAMES.local]) {
+  const calls = [];
+  return { calls, issueGet: () => ({ labels: labels.map((name) => ({ name })) }), stateSet: (n, change) => calls.push({ n, ...change }) };
+}
+const recorder = (answer) => { const seen = []; const fn = (a) => { seen.push(a); return typeof answer === 'function' ? answer(a) : answer; }; fn.seen = seen; return fn; };
+const FAILED = { add: [NAMES['build-failed']], remove: [NAMES.building, NAMES.local] };
+
+test('Scenario: the runner ends with an error and the worktree has work - it is kept and the issue moves to build-failed with no comment', async () => {
+  const tracker = labelTracker();
+  const rescue = recorder({ state: 'kept', commit: 'abc', detail: 'committed 3 file(s) as abc' });
+  const r = await run(fakeRunner({ streamStatus: 1 }), { rescue, stateTracker: tracker });
+  assert.equal(rescue.seen.length, 1);
+  assert.equal(rescue.seen[0].worktree, '/home/me/code/.relevo-worktrees/shop-42');
+  assert.deepEqual(tracker.calls, [{ n: '42', ...FAILED }]);
+  assert.equal(r.removed, false, 'the worktree stays for inspection');
+  assert.match(r.messages.join('\n'), /build-failed; continue it with go-local\.mjs 42 --resume/);
+});
+
+test('Scenario: the runner ends with an error and the worktree is clean - nothing is committed and the issue still moves to build-failed', async () => {
+  const tracker = labelTracker();
+  const rescue = recorder({ state: 'nothing', detail: 'the working tree has nothing to keep' });
+  await run(fakeRunner({ streamStatus: 1 }), { rescue, stateTracker: tracker });
+  assert.deepEqual(tracker.calls, [{ n: '42', ...FAILED }]);
+});
+
+test('a rescue that is refused, behind the remote or fails to push changes no label and says why', async () => {
+  for (const state of ['unsafe', 'existing', 'not_pushed']) {
+    const tracker = labelTracker();
+    const r = await run(fakeRunner({ streamStatus: 1 }), { rescue: () => ({ state, commit: null, detail: `detail of ${state}` }), stateTracker: tracker });
+    assert.deepEqual(tracker.calls, [], state);
+    assert.match(r.messages.join('\n'), new RegExp(`NOT saved: detail of ${state}`));
+    assert.equal(r.removed, false);
+  }
+});
+
+test('an issue that was never claimed (the runner could not start) is not moved to build-failed', async () => {
+  const tracker = labelTracker([NAMES.ready]);
+  await run(fakeRunner({ streamStatus: 'ENOENT' }), { rescue: () => ({ state: 'nothing', detail: '' }), stateTracker: tracker });
+  assert.deepEqual(tracker.calls, []);
+});
+
+test('a run that ends well never rescues', async () => {
+  const rescue = recorder({ state: 'kept' });
+  await run(fakeRunner(), { rescue, stateTracker: labelTracker() });
+  assert.equal(rescue.seen.length, 0);
+});
+
+test('a files project: a commit made here with no remote is saved', async () => {
+  const tracker = labelTracker();
+  await runLocal({ issue: '42', config: filesConfig, runner: fakeRunner({ streamStatus: 1 }), rescue: () => ({ state: 'not_pushed', commit: 'abc', detail: 'no remote' }), stateTracker: tracker });
+  assert.deepEqual(tracker.calls, [{ n: '42', ...FAILED }]);
+});
+
+const removedYet = (runner) => () => !runner.calls.some((c) => c.cmd === 'git' && c.args[0] === 'worktree' && c.args[1] === 'remove');
+
+test('Scenario: --resume saves the work of an old worktree, removes it and continues', async () => {
+  const runner = fakeRunner({ porcelain: ' M src/a.js\n' });
+  const order = [];
+  const rescue = (a) => { order.push('rescue'); return { state: 'kept', commit: 'abc', detail: `committed 1 file(s) as abc in ${a.worktree}` }; };
+  const r = await run(runner, { resume: true, rescue, stateTracker: labelTracker([NAMES['build-failed']]), exists: removedYet(runner) });
+  const git = runner.calls.filter((c) => c.cmd === 'git').map((c) => c.args.join(' '));
+  const remove = git.indexOf('worktree remove --force /home/me/code/.relevo-worktrees/shop-42');
+  assert.deepEqual(order, ['rescue']);
+  assert.ok(remove >= 0 && remove < git.indexOf('worktree add --detach /home/me/code/.relevo-worktrees/shop-42 origin/dev'), 'removed before the new one is made');
+  assert.equal(runner.calls.find((c) => c.kind === 'stream').args[1], '/relevo:go 42 --resume');
+  assert.equal(r.status, 0);
+});
+
+test('Scenario: --resume with an old worktree that has no uncommitted changes removes it without a rescue', async () => {
+  const runner = fakeRunner();
+  const rescue = recorder({ state: 'kept' });
+  const r = await run(runner, { resume: true, rescue, stateTracker: labelTracker([NAMES['build-failed']]), exists: removedYet(runner) });
+  assert.equal(rescue.seen.length, 0);
+  assert.ok(runner.calls.some((c) => c.cmd === 'git' && c.args[0] === 'worktree' && c.args[1] === 'remove'), 'the old worktree is removed');
+  assert.equal(r.status, 0);
+});
+
+test('--resume touches no worktree when the labels cannot be read or the issue is neither build-failed nor a local build', async () => {
+  const unreadable = { issueGet: () => { throw new Error('gh failed'); }, stateSet: () => {} };
+  for (const tracker of [unreadable, labelTracker([NAMES.ready]), labelTracker([NAMES.building])]) {
+    const runner = fakeRunner({ porcelain: ' M src/a.js\n' });
+    const rescue = recorder({ state: 'kept' });
+    const r = await run(runner, { resume: true, rescue, stateTracker: tracker, exists: () => true });
+    assert.equal(r.status, 2);
+    assert.equal(rescue.seen.length, 0);
+    assert.ok(!runner.calls.some((c) => c.args?.[0] === 'worktree'), 'no worktree is removed or made');
+  }
+});
+
+test('Scenario: --resume stops and deletes nothing when the work cannot be saved', async () => {
+  for (const state of ['unsafe', 'existing', 'refused', 'not_pushed']) {
+    const runner = fakeRunner({ porcelain: ' M src/a.js\n' });
+    const r = await run(runner, { resume: true, rescue: () => ({ state, detail: `src/a.js:3 holds a possible credential (${state})` }), stateTracker: labelTracker([NAMES['build-failed']]), exists: () => true });
+    assert.equal(r.status, 2, state);
+    assert.match(r.messages.join('\n'), /src\/a\.js:3/);
+    assert.ok(!runner.calls.some((c) => c.args?.[0] === 'worktree'), `${state}: no worktree is removed or made`);
+    assert.ok(!runner.calls.some((c) => c.kind === 'stream'), `${state}: no agent starts`);
+  }
+});
+
+// The abandoned build: building and local, with ended.json or a quiet state folder
+const stateAt = (snapshot) => ({ ...NO_STATE, snapshot: () => snapshot });
+const NOW = 5_000_000_000;
+const resumeBuilding = (snapshot, tracker = labelTracker()) => run(fakeRunner(), { resume: true, rescue: () => ({ state: 'nothing' }), stateTracker: tracker, state: stateAt(snapshot), now: () => NOW });
+
+test('Scenario: --resume takes a building and local issue whose build ended, as a build-failed one', async () => {
+  const tracker = labelTracker();
+  const r = await resumeBuilding({ ended: { status: 1, at: NOW - 1000 }, lastChange: NOW - 1000 }, tracker);
+  assert.equal(r.status, 0);
+  assert.deepEqual(tracker.calls, [{ n: '42', ...FAILED }]);
+});
+
+test('Scenario: --resume takes a building and local issue quiet for more than 15 minutes', async () => {
+  const tracker = labelTracker();
+  const r = await resumeBuilding({ ended: null, lastChange: NOW - 16 * 60000 }, tracker);
+  assert.equal(r.status, 0);
+  assert.deepEqual(tracker.calls, [{ n: '42', ...FAILED }]);
+});
+
+test('Scenario: --resume refuses a build that seems to be running, 15 minutes included, and changes nothing', async () => {
+  for (const minutes of [0, 14, 15]) {
+    const tracker = labelTracker();
+    const runner = fakeRunner();
+    const r = await run(runner, { resume: true, rescue: () => ({ state: 'nothing' }), stateTracker: tracker, state: stateAt({ ended: null, lastChange: NOW - minutes * 60000 }), now: () => NOW });
+    assert.equal(r.status, 2, `${minutes} min`);
+    assert.match(r.messages.join('\n'), new RegExp(`seems to be running \\(its last change was ${minutes} min ago\\)`));
+    assert.deepEqual(tracker.calls, []);
+    assert.equal(runner.calls.length === 0 || !runner.calls.some((c) => c.kind === 'stream'), true);
+  }
+});
+
+test('--resume refuses a building and local issue that has no state on this machine', async () => {
+  const tracker = labelTracker();
+  const r = await resumeBuilding(null, tracker);
+  assert.equal(r.status, 2);
+  assert.match(r.messages.join('\n'), /no state on this machine/);
+  assert.deepEqual(tracker.calls, []);
+});
+
+test('Scenario: go-local without --resume and a worktree with uncommitted changes points to --resume and never to remove --force', async () => {
+  const r = await run(fakeRunner({ porcelain: ' M a.js\n' }), { exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker() });
+  assert.equal(r.status, 2);
+  assert.match(r.messages.join('\n'), /go-local\.mjs 42 --resume, which saves that work before it continues/);
+  assert.doesNotMatch(r.messages.join('\n'), /worktree remove --force/);
+});
+
+test('Scenario: the worktree exists with no uncommitted changes - the message is the one it always was', async () => {
+  const r = await run(fakeRunner(), { exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker() });
+  assert.equal(r.status, 2);
+  assert.match(r.messages.join('\n'), /already exists: finish or remove that run first \(git worktree remove --force/);
+});
+
+const rateEvent = (utilization) => JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization, resetsAt: 1900000000 } });
+const resultEntry = JSON.stringify({ type: 'result', result: 'All done.', num_turns: 7, total_cost_usd: 1.5, usage: { input_tokens: 10, output_tokens: 5 } });
+
+test('Scenario: The stream has rate-limit events - the answer is the final result and the usage keeps the quota', () => {
+  const stream = [JSON.stringify({ type: 'system', subtype: 'init' }), rateEvent(0.1), rateEvent(0.3), resultEntry].join('\n');
+  const answer = readAnswer(stream);
+  assert.equal(answer.text, 'All done.');
+  assert.equal(answer.usage.turns, 7);
+  assert.deepEqual(answer.usage.quota, [{ window: 'five_hour', before: 10, after: 30, resets: 1900000000000 }]);
+});
+
+test('Scenario: The stream has no rate-limit events - the totals are kept and no quota', () => {
+  const answer = readAnswer([JSON.stringify({ type: 'system' }), resultEntry].join('\n'));
+  assert.equal(answer.text, 'All done.');
+  assert.equal(answer.usage.turns, 7);
+  assert.equal(answer.usage.quota, undefined);
+});
+
+test('Scenario: The output is not a stream - one object and plain text are read as before', () => {
+  const object = readAnswer(resultEntry);
+  assert.equal(object.text, 'All done.');
+  assert.equal(object.usage.turns, 7);
+  assert.deepEqual(readAnswer('just words\n'), { text: 'just words', usage: null });
+});
+
+// What the install left changed is recorded once the state folder exists, so the preflight does not take it for work.
+test('Scenario: The install rewrote a lock file - the baseline is recorded after the state folder and before the agent', async () => {
+  const runner = fakeRunner();
+  const order = [];
+  const r = await run(runner, {
+    state: { ...NO_STATE, prepare: (d) => { order.push(`prepare ${d}`); return true; } },
+    dependencies: () => ({ status: 'installed', messages: [] }),
+    baseline: ({ worktree, dir }) => order.push(`baseline ${worktree} ${dir} agent-started=${runner.calls.some((c) => c.kind === 'stream')}`),
+  });
+  assert.equal(r.status, 0);
+  assert.equal(order.length, 2);
+  assert.match(order[0], /^prepare /);
+  assert.equal(order[1], `baseline /home/me/code/.relevo-worktrees/shop-42 ${order[0].slice(8)} agent-started=false`);
+});
+
+test('Scenario: Nothing was installed - no baseline is recorded', async () => {
+  const calls = [];
+  await run(fakeRunner(), { dependencies: () => ({ status: 'none', messages: [] }), baseline: (a) => calls.push(a) });
+  await run(fakeRunner(), { dependencies: () => ({ status: 'stop', messages: ['x'] }), baseline: (a) => calls.push(a) });
+  assert.deepEqual(calls, []);
+});
+
+test('Scenario: The baseline cannot be recorded - the build goes on', async () => {
+  const runner = fakeRunner();
+  const r = await run(runner, { dependencies: () => ({ status: 'installed', messages: [] }), baseline: () => { throw new Error('boom'); } });
   assert.equal(r.status, 0);
   assert.ok(runner.calls.some((c) => c.kind === 'stream'));
 });
