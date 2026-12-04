@@ -36,15 +36,19 @@ A skill SHALL be used only when its folder exists on the base branch (not only i
 - **THEN** it is used and `doctor` lists it as a skill with scripts that is allowed
 
 ### Requirement: Skill files are not changed by an unattended run
-The folders of skills and `skills-lock.json` SHALL be protected paths. `doctor` SHALL compare each skill folder with its hash in `skills-lock.json` when the file exists and report a difference.
+The folders of skills and `skills-lock.json` SHALL be protected paths. `doctor` SHALL NOT compare a skill folder with its hash in `skills-lock.json`, and SHALL report nothing about those hashes.
 
 #### Scenario: Lock file in the diff
 - **WHEN** the diff touches `skills-lock.json`
 - **THEN** the run ends in `build-failed` with the reason "protected path in the diff"
 
 #### Scenario: Altered skill
-- **WHEN** a skill folder does not match its hash in `skills-lock.json`
-- **THEN** `doctor` warns and names the skill
+- **WHEN** a skill folder does not match its hash in the `skills-lock.json` at the root
+- **THEN** `doctor` reports no `skills.lock.*` warning and no other message about the hash
+
+#### Scenario: Altered skill in the folder of a platform
+- **WHEN** `app/.claude/skills/dart-add-unit-test` does not match its hash in `app/skills-lock.json`
+- **THEN** `doctor` reports no `skills.lock.*` warning and no other message about the hash
 
 ### Requirement: Skills have a size budget
 `doctor` SHALL warn when the `SKILL.md` files resolved for one role together exceed 20 KB, because every byte is read by the agent at each run.
@@ -86,17 +90,6 @@ A skill that a profile lists under `skills_when_installed` and whose folder is n
 #### Scenario: Another platform's skills
 - **WHEN** the issue is for a platform whose stack has no such skill listed, and another platform's folder holds Flutter skills
 - **THEN** `go` gives that agent none of the Flutter skills
-
-### Requirement: The lock file next to the skills is the one checked
-`doctor` SHALL compare each skill folder with its hash in the `skills-lock.json` that sits in the folder that holds the skills: the folder of the platform, or the root.
-
-#### Scenario: Lock file in the folder of a platform
-- **WHEN** `app/.claude/skills/dart-add-unit-test` differs from its hash in `app/skills-lock.json`
-- **THEN** `doctor` warns and names the skill
-
-#### Scenario: Skills at the root
-- **WHEN** the skills are under the root and `skills-lock.json` is at the root
-- **THEN** `doctor` compares them as before
 
 ### Requirement: A default skill that is not installed is a note
 A skill listed by the plugin's profile, and not by the repository, that is not on the base branch SHALL be left out of the run with the reason "not on the base branch", and `doctor` SHALL report it once as a note with the command that installs it, never as a warning. For a stack whose recommended skills `doctor` already reports in a note of the stack, that note names the missing skills and `doctor` SHALL NOT report them a second time. A skill listed by the repository that is left out SHALL keep being reported as a warning.
