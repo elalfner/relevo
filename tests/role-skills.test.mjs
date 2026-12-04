@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { SIZE_BUDGET_BYTES, folderHash, hasScripts, lockDifferences, reservedForPerson, resolveRoleSkills, resolveSkill, skillBudget, skillDirsFor } from '../scripts/lib/role-skills.mjs';
+import { SIZE_BUDGET_BYTES, hasScripts, reservedForPerson, resolveRoleSkills, resolveSkill, skillBudget, skillDirsFor } from '../scripts/lib/role-skills.mjs';
 
 const CLI = new URL('../scripts/role-skills.mjs', import.meta.url).pathname;
 const PLUGIN_ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
@@ -161,21 +161,6 @@ test('Scenario: Large skill set - 30 KB is over the budget, 10 KB is not', () =>
   assert.deepEqual(skillBudget([10 * 1024, 20 * 1024]), { bytes: 30720, over: true });
   assert.equal(skillBudget([10 * 1024]).over, false);
   assert.equal(skillBudget([]).over, false);
-});
-
-test('the folder hash is the one the skills installer writes: path then content, sorted without regard to case', () => {
-  const files = [{ path: 'SKILL.md', content: 'S' }, { path: 'agents/openai.yaml', content: 'Y' }, { path: 'ADR-FORMAT.md', content: 'A' }];
-  const expected = ['ADR-FORMAT.md', 'agents/openai.yaml', 'SKILL.md'];
-  assert.equal(folderHash(files), folderHash([...files].reverse()));
-  assert.equal(folderHash(files), folderHash(expected.map((p) => files.find((f) => f.path === p))));
-  assert.notEqual(folderHash(files), folderHash([{ path: 'SKILL.md', content: 'S2' }, ...files.slice(1)]));
-});
-
-test('Scenario: Altered skill - a changed folder is named; a missing lock file or folder gives no difference', () => {
-  const lock = { version: 1, skills: { a: { computedHash: 'h1' }, b: { computedHash: 'h2' }, c: { computedHash: 'h3' } } };
-  assert.deepEqual(lockDifferences(lock, { a: 'h1', b: 'other', c: null }), ['b']);
-  assert.deepEqual(lockDifferences(null, { a: 'h1' }), []);
-  assert.deepEqual(lockDifferences({}, { a: 'h1' }), []);
 });
 
 // ---------- the command

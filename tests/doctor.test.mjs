@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { SHIP_APP_SECRETS, activeTools, buildTimeoutMinutes, defaultSkillDirs, RECOMMENDED, REQUIRED_SKILLS, boostInstallCommands, recommendedInstallCommand, WORKFLOW_FILES, recommendedSkillFacts, exitCode, gatherFacts, isVueWeb, reportHeader, playwrightFacts, pluginDeclaration, readOnlyGh, webHookDeclaration, webPluginHookDeclaration, pluginInstallScope, WEB_HOOK_COMMAND, WEB_PLUGIN_HOOK_COMMAND, refMatches, renderReport, runChecks, summarizeProtection, versionAtLeast } from '../scripts/lib/doctor.mjs';
 import { labelDefinitions } from '../scripts/lib/labels.mjs';
 import { loadConfig } from '../scripts/lib/config.mjs';
-import { folderHash } from '../scripts/lib/role-skills.mjs';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -29,7 +28,7 @@ const PROTECTED = { protected: true, pullRequestRequired: true, approvals: 1, di
 
 function healthy(over = {}) {
   return {
-    repo: 'o/r', node: '22.1.0', openspec: '1.14.1', git: true, gh: true, ghAuth: true, platformFacts: [flutterPlatform()], macos: false, roleSkills: null, skillLockDifferences: [],
+    repo: 'o/r', node: '22.1.0', openspec: '1.14.1', git: true, gh: true, ghAuth: true, platformFacts: [flutterPlatform()], macos: false, roleSkills: null,
     skills: Object.fromEntries(REQUIRED_SKILLS.map((n) => [n, true])),
     configText: CONFIG_TEXT, config, configErrors: [], rulesFileMissing: false,
     openspecRoot: true, openspecRootTracked: true, evidenceIgnored: true,
@@ -164,11 +163,6 @@ test('Scenario: Large skill set - 30 KB warns, 10 KB does not', () => {
   assert.equal(big.status, 'warn');
   assert.match(big.message, /30 KB/);
   assert.equal(byId(runChecks(healthy({ roleSkills: skills(10 * 1024) })), 'skills.size.app.dev'), undefined);
-});
-
-test('Scenario: Altered skill - doctor warns and names the skill', () => {
-  const r = byId(runChecks(healthy({ skillLockDifferences: ['laravel-best-practices'] })), 'skills.lock.laravel-best-practices');
-  assert.equal(r.status, 'warn');
 });
 
 test('Scenario: Missing file in the list - doctor warns and names it', () => {
@@ -588,12 +582,11 @@ test('a skill found in the second folder is read from that folder', () => {
   assert.deepEqual(f.manualOnlySkills, ['grill-with-docs']);
 });
 
-test('gatherFacts resolves the role skills from the base branch and compares the skills lock', () => {
+test('gatherFacts resolves the role skills from the base branch', () => {
   const files = {
     'relevo.yml': 'limits:\n  run_max_cost: 5\nplatforms:\n  app:\n    stack: flutter\n    targets: [android, web]\n',
     '.relevo/stacks/flutter.md': '---\nstack: flutter\nskills:\n  dev: [good, mine]\n---\nOur rule.\n',
     '.agents/skills/good/SKILL.md': '---\nname: good\n---\nbody of the skill\n',
-    'skills-lock.json': JSON.stringify({ version: 1, skills: { good: { computedHash: 'not-the-real-hash' } } }),
   };
   const tree = { '.agents/skills/good': '100644 blob abc\t.agents/skills/good/SKILL.md' };
   const f = gatherFacts({
@@ -607,7 +600,6 @@ test('gatherFacts resolves the role skills from the base branch and compares the
       if (args[0] === 'show') return files['.agents/skills/good/SKILL.md'];
       throw new Error(`unexpected ${args.join(' ')}`);
     },
-    readFolder: () => [{ path: 'SKILL.md', content: Buffer.from('body of the skill\n') }],
     repo: 'o/r',
   });
   assert.deepEqual(f.platformFacts[0].profile.layers, ['plugin', 'repository']);
@@ -617,7 +609,6 @@ test('gatherFacts resolves the role skills from the base branch and compares the
   assert.ok(dev.good.bytes > 0);
   assert.deepEqual(dev.mine, { name: 'mine', left_out: true, reason: 'not on the base branch' });
   assert.deepEqual(dev['dart-add-unit-test'], { name: 'dart-add-unit-test', left_out: true, reason: 'not on the base branch', default: true }, 'a default skill of the plugin that is not installed');
-  assert.deepEqual(f.skillLockDifferences, ['good']);
 });
 
 /** The facts of a repository whose Flutter platform lives in `app`, with `files` on disk and on the base branch. */
@@ -636,20 +627,23 @@ function platformFolderFacts(files) {
       if (args[0] === 'show') return all[args[1].split(':')[1]];
       throw new Error(`unexpected ${args.join(' ')}`);
     },
-    readFolder: () => [{ path: 'SKILL.md', content: Buffer.from('body\n') }],
     repo: 'o/r',
   });
 }
 
-test('Scenario: Lock file in the folder of a platform - a skill that differs from app/skills-lock.json is named with that file', () => {
+test('Scenario: Altered skill - hashes that differ in the lock at the root or of a platform are not reported', () => {
+  const lock = (name) => JSON.stringify({ version: 1, skills: { [name]: { computedHash: 'not-the-real-hash' } } });
   const f = platformFolderFacts({
+    '.claude/skills/mine/SKILL.md': 'body\n',
+    'skills-lock.json': lock('mine'),
     'app/.claude/skills/dart-add-unit-test/SKILL.md': 'body\n',
-    'app/skills-lock.json': JSON.stringify({ version: 1, skills: { 'dart-add-unit-test': { computedHash: 'not-the-real-hash' } } }),
+    'app/skills-lock.json': lock('dart-add-unit-test'),
   });
-  assert.deepEqual(f.skillLockDifferences, [{ name: 'dart-add-unit-test', folder: 'app', lock: 'app/skills-lock.json' }]);
-  const r = byId(runChecks(healthy({ skillLockDifferences: f.skillLockDifferences })), 'skills.lock.app.dart-add-unit-test');
-  assert.equal(r.status, 'warn');
-  assert.match(r.message, /dart-add-unit-test differs from the hash in app\/skills-lock\.json/);
+  const found = f.roleSkills.app.dev.find((s) => s.name === 'dart-add-unit-test');
+  assert.equal(found.path, 'app/.claude/skills/dart-add-unit-test/SKILL.md', 'doctor resolves the skills of a platform the way go does');
+  const results = runChecks(healthy({ ...f }));
+  assert.deepEqual(results.filter((r) => r.id.startsWith('skills.lock.')), []);
+  assert.deepEqual(results.filter((r) => /differs from the hash|hash in .*skills-lock/.test(`${r.message} ${r.fix ?? ''}`)), []);
 });
 
 const checksOf = (files, { stackNote = true } = {}) => {
@@ -740,17 +734,6 @@ test('the install command names each skill, runs from the platform folder, and c
   assert.equal(recommendedInstallCommand({ stack: 'flutter', skills: ['a', 'b'], path: 'app' }), 'cd app && npx skills add flutter/agent-plugins --skill a --skill b --agent claude-code --copy --yes');
   assert.equal(recommendedInstallCommand({ stack: 'flutter', skills: ['a'], path: '.' }), 'npx skills add flutter/agent-plugins --skill a --agent claude-code --copy --yes');
   assert.match(recommendedInstallCommand({ stack: 'flutter', skills: ['a'], agent: 'universal' }), /--agent universal --copy --yes$/);
-});
-
-test('Scenario: Skills at the root - the lock at the root is compared as before, and a lock of a platform that matches says nothing', () => {
-  const sameHash = folderHash([{ path: 'SKILL.md', content: Buffer.from('body\n') }]);
-  const f = platformFolderFacts({
-    'app/.claude/skills/dart-add-unit-test/SKILL.md': 'body\n',
-    'app/skills-lock.json': JSON.stringify({ version: 1, skills: { 'dart-add-unit-test': { computedHash: sameHash } } }),
-  });
-  assert.deepEqual(f.skillLockDifferences, []);
-  const found = f.roleSkills.app.dev.find((s) => s.name === 'dart-add-unit-test');
-  assert.equal(found.path, 'app/.claude/skills/dart-add-unit-test/SKILL.md', 'doctor resolves the skills of a platform the way go does');
 });
 
 test('gatherFacts reports an invalid target of the profile and skips the skills when the base branch is unknown', () => {
@@ -2813,7 +2796,7 @@ test('gatherFacts reads the published version only when a workflow pins one, and
     if (name === 'gh') return '1';
     throw new Error('none');
   };
-  const base = { repo: 'o/r', tool, gh, exists: () => false, read: () => '', listDir: () => [], skillDirs: [], git: () => '', readUser: () => null, readFolder: () => [], restrictedFiles: () => [], root: '.', adapters: () => [] };
+  const base = { repo: 'o/r', tool, gh, exists: () => false, read: () => '', listDir: () => [], skillDirs: [], git: () => '', readUser: () => null, restrictedFiles: () => [], root: '.', adapters: () => [] };
   const facts = gatherFacts(base);
   assert.equal(facts.publishedVersion, '0.14.4');
   assert.match(npmCalls[0].join(' '), /--fetch-timeout/);

@@ -4,6 +4,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **`/relevo:doctor` no longer warns that a skill differs from `skills-lock.json` (#270).** The hash the current skills CLI writes cannot be reproduced, so `doctor` reported freshly installed, untouched skills as changed. The comparison is removed and nothing replaces the `skills.lock.*` warning. The skill folders and `skills-lock.json` are still protected paths.
+
 ## [0.22.0] - 2026-12-03
 
 ### Added
