@@ -107,3 +107,7 @@ _Avoid_: busy folder, dirty tree
 **Open review**:
 A review that has started and has no pull request, recorded result or explicit close yet.
 _Avoid_: active session, pending review
+
+**Reservation**:
+The claim an open review has on something that cannot be shared, such as a device, a port or a local instance.
+_Avoid_: lock, lease

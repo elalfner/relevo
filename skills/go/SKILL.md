@@ -254,6 +254,8 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/role-skills.mjs --role qa --platform <platfor
 
 If `stack-profile.mjs` fails, take the failure path with the reason `profile not resolved` and its message: nothing is committed or pushed, so no branch is left on the remote for the issue, and the `branch_state` is `not_pushed`. `role-skills.mjs` prints each skill as a path or as left out with a reason: give the agent only the paths, and mention the skills left out in your final report.
 
+**A local instance in use.** `go` runs unattended, so it never stops for a reservation. From the folder of the platform run `node ${CLAUDE_PLUGIN_ROOT}/scripts/reservations.mjs check --kind instance --key <folder of the platform> --issue <n>`. On exit `1` (an open review of another issue holds the local instance of that platform) or `3` (the reservations cannot be read) go on with the build and add one line to the final report and the hand-off: that the instance was in use, and by which issue, or that the reservations could not be read. Never stop a server or a stack, and never touch the review that holds it.
+
 ### 3. Specification
 
 Announce the phase: `node ${CLAUDE_PLUGIN_ROOT}/scripts/progress.mjs phase specification`.

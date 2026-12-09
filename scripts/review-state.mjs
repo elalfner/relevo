@@ -11,6 +11,7 @@
 //   review-state.mjs runs-list                    print the "Test runs" section for the pull request body
 //   review-state.mjs init <change-dir> --target ios --process <executable>   an iOS review: reads the log of the booted simulator
 //   review-state.mjs reset-log                    an api review: take the log files as they are now (after a fix)
+//   review-state.mjs retest                       say that a reservation of this review was taken and it must be tested again (nothing otherwise)
 //   review-state.mjs set <id> <ok|fail|pending> [note ...]
 //   review-state.mjs owner <change-dir> [--adapter api | --target ios]   exit 0 when the state is for this change and kind, 1 when it is not or its owner is unknown
 //   review-state.mjs end <pr|passed|failed|closed>   the review is over: its pull request was opened, its result recorded or the person closed it
@@ -46,6 +47,7 @@ import { auditApi, auditLog, auditReport, filterByApp } from './lib/logaudit.mjs
 import { parseTap } from './lib/pgtap.mjs';
 import { moveAside } from './lib/review-evidence.mjs';
 import { applyWaivers, autoItem, endReview, isOpen, ownerOf, reopenReview, autoSection, confirmEnv, decidePr, markStackStarted, newState, precheckItem, qaPass, recordCapture, recordRun, runsSection, setItem, syncState, waivedSection, waiveFinding } from './lib/review-state.mjs';
+import { clearRetestWhenDone, retestNotice } from './lib/reservations.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
 
 const argv = process.argv.slice(2);
@@ -167,6 +169,7 @@ try {
       const was = isOpen(state) ? 'open' : 'ended';
       save(reopenReview(state));
       console.log(`the review is open (it was ${was})`);
+      if (retestNotice(state)) console.log(retestNotice(state));
       break;
     }
     case 'sync': {
@@ -181,9 +184,15 @@ try {
       console.log(`${state.items.length} checklist item(s), ${pending} to test again; the log audit and the agreement must be repeated`);
       break;
     }
+    case 'retest': {
+      // Said when the review is resumed and after each message of the person: nothing when no other review took a reservation.
+      const notice = retestNotice(load());
+      if (notice) console.log(notice);
+      break;
+    }
     case 'set': {
       const [id, status, ...note] = rest;
-      const state = setItem(load(), Number(id), status, note.join(' ') || null);
+      const state = clearRetestWhenDone(setItem(load(), Number(id), status, note.join(' ') || null));
       save(state);
       console.log(`item ${id}: ${status}`);
       break;
