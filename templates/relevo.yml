@@ -92,6 +92,9 @@ design:
   #   components: []               # folders with the reusable components that a new screen should use
   #   references: []               # folders with screenshots or sketches to look at, inside the repository
 
+# worktree:
+#   setup: ./scripts/prepare-worktree.sh   # optional: runs in every worktree Relevo creates, read from the base branch
+
 language: en                       # language of hand-off messages (en, es)
 trust: private-team                # private-team | public
 

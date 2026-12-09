@@ -122,22 +122,23 @@ test('the task list is checked before the developer and before the commit', () =
   assert.match(body, /\(device only\)/);
 });
 
-test('Scenario: A failed go left its worktree - fix asks who holds the branch before it switches, and changes nothing', () => {
-  const before = body.indexOf('scripts/branch-worktree.mjs --branch <branch>');
-  assert.ok(before > 0 && before < body.indexOf('`git switch <branch>`'), 'the check comes before the switch');
-  assert.match(body, /held by that worktree and its path/);
-  assert.match(body, /Change nothing until the person answers, say that the branch is held/);
+test('Scenario: The issue is already in a folder - fix chooses the folder before it switches, and changes nothing to make room', () => {
+  const choose = body.indexOf('issue-folder.mjs resolve --issue <issue> --branch <branch> --json');
+  assert.ok(choose > 0 && choose < body.indexOf('`git switch <branch>`'), 'the folder is chosen before the switch');
+  assert.match(body, /references\/issue-folder\.md/);
+  assert.match(body, /already holds the branch, in this checkout when it is not occupied, and otherwise in a worktree that Relevo makes/);
+  assert.match(body, /with no question/);
+  assert.doesNotMatch(body, /branch-worktree\.mjs/);
 });
 
-test('Scenario: A finished worktree that holds nothing that is not on the remote - fix offers to remove it, asks, and never forces', () => {
-  assert.match(body, /branch-worktree\.mjs --branch <branch> --base <base> --json/);
-  assert.match(body, /`removable` is true/);
-  assert.match(body, /holds nothing that is not on the remote/);
-  assert.match(body, /git worktree remove "<holder>"/);
-  assert.match(body, /never with `--force`/);
-  assert.match(body, /Only on a yes/);
-  assert.match(body, /name each of `reasons`, remove nothing/);
-  assert.match(body, /`holds` is `spec-only` or `empty`[^\n]*delete the remote branch and build the issue again/);
+test('Scenario: Antigravity - fix stops with the path of the new worktree, and a folder the session cannot enter changes nothing', () => {
+  assert.match(body, /Antigravity \(which stops with the path of a new worktree for the person to open there\)/);
+  assert.match(body, /stop with the path and change nothing/);
+});
+
+test('Scenario: Fix ends well in a worktree it created - the worktree is removed when nothing would be lost', () => {
+  assert.match(body, /leave it with `ExitWorktree` and `keep` and run `issue-folder\.mjs remove`/);
+  assert.match(body, /otherwise it stays, you say why in one line/);
 });
 
 test('Scenario: fix launches the developer with the model plan, as go does', () => {

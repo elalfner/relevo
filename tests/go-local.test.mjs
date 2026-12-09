@@ -564,6 +564,28 @@ test('Scenario: The installation fails - no agent starts, the worktree is remove
   assert.ok(r.messages.includes('`npm ci` failed: 404'));
 });
 
+test('Scenario: The setup command fails - no agent starts, the worktree is removed and nothing is claimed', async () => {
+  const runner = fakeRunner();
+  const r = await run(runner, { setup: () => ({ status: 'stop', messages: ['the setup command failed (./prepare.sh): port 5432 is taken'] }) });
+  assert.equal(r.status, 1);
+  assert.equal(r.removed, true);
+  assert.ok(!runner.calls.some((c) => c.kind === 'stream'));
+  assert.ok(runner.calls.some((c) => c.cmd === 'git' && c.args.join(' ') === 'worktree remove --force /home/me/code/.relevo-worktrees/shop-42'));
+  assert.ok(!runner.calls.some((c) => c.cmd === 'gh' && c.args[0] === 'issue'));
+  assert.match(r.messages.join('\n'), /port 5432 is taken/);
+});
+
+test('Scenario: The setup command runs after the install and before the agent', async () => {
+  const runner = fakeRunner();
+  const order = [];
+  const r = await run(runner, {
+    dependencies: () => { order.push('install'); return { status: 'installed', messages: [] }; },
+    setup: () => { order.push(`setup agent-started=${runner.calls.some((c) => c.kind === 'stream')}`); return { status: 'ok', messages: [] }; },
+  });
+  assert.equal(r.status, 0);
+  assert.deepEqual(order, ['install', 'setup agent-started=false']);
+});
+
 test('a stop whose worktree cannot be removed says how to remove it', async () => {
   const runner = fakeRunner({ fail: { 'git worktree remove': { stderr: 'busy' } } });
   const r = await run(runner, { dependencies: () => ({ status: 'stop', messages: ['no lock file'] }) });

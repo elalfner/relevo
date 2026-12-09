@@ -56,6 +56,8 @@ export const SETTINGS = [
   // Generated files and the one command that regenerates them when the base branch is merged into a build.
   { path: 'integration.generated', type: 'glob-list', default: [] },
   { path: 'integration.regenerate', type: 'string', default: null },
+  // The command that prepares a worktree that Relevo creates (environment files, ports). Read only from the base branch; optional.
+  { path: 'worktree.setup', type: 'string', default: null },
   { path: 'skills.allow_scripts', type: 'string[]', default: [] },
   { path: 'links', type: 'repo-list', default: [] },
   { path: 'evidence.policy', type: 'enum', allowed: ['attach_to_pr', 'local_only'], default: 'attach_to_pr' },

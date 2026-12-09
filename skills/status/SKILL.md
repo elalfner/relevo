@@ -1,18 +1,18 @@
 ---
 name: status
-description: Shows who is waiting on what in this repository. For the person asking, it lists the issues waiting on them with the command to run, the pull requests they must review and the ones approved for them to ship; for the spec writer it puts returned and blocked specs first. It also summarises the milestone, warns when the queued work exceeds what the team can review before the due date, and alerts on overdue reviews and stale branches. Read-only: it never changes an issue, label or branch.
+description: Shows who is waiting on what in this repository. For the person asking, it lists the issues waiting on them with the command to run, the pull requests they must review and the ones approved for them to ship; for the spec writer it puts returned and blocked specs first. It also summarises the milestone, warns when the queued work exceeds what the team can review before the due date, and alerts on overdue reviews and stale branches. Read-only for issues, labels and branches; it only removes, on this machine, the worktrees that Relevo made for closed issues when nothing in them would be lost.
 argument-hint: ""
 ---
 
 # Relevo status
 
-Show the state of the work. This command only reads; it never changes anything.
+Show the state of the work. This command reads; it never changes an issue, a label or a branch. The one thing it does is the cleanup of step 1b: it removes the worktrees that Relevo made on this machine for closed issues when nothing in them would be lost.
 
 Scripts live in `${CLAUDE_PLUGIN_ROOT}/scripts/`. Run them with `node`. They hold the rules (what counts as waiting, the capacity arithmetic, the alert thresholds); use them instead of working those out yourself.
 
 ## What you must never do
 
-- Never run `gh issue edit`, `gh issue comment`, `gh pr edit`, `gh label` or anything else that writes. Only the script below runs, and it only reads.
+- Never run `gh issue edit`, `gh issue comment`, `gh pr edit`, `gh label` or anything else that writes. Only the scripts below run: `status.mjs` only reads, and `worktree-cleanup.mjs` only removes worktrees of Relevo for closed issues, without `--force`.
 - Never invent a due date, a capacity or an age. Show what the script prints.
 
 ## Files project
@@ -22,6 +22,7 @@ When `tracker` in `relevo.yml` is `files`, there is one person, no GitHub and no
 ## Steps
 
 1. Preflight: `node ${CLAUDE_PLUGIN_ROOT}/scripts/validate-config.mjs relevo.yml` must exit 0. If not, show its output and stop. `node ${CLAUDE_PLUGIN_ROOT}/scripts/gh-web.mjs --access` must succeed (on a terminal it is `gh auth status`; in a session on the web, where GraphQL is blocked, it reads the repository over the REST API); if not, show its message, which names the cause.
+1b. Cleanup: `node ${CLAUDE_PLUGIN_ROOT}/scripts/worktree-cleanup.mjs`. Print what it says as it is: one line with the space freed, and why a worktree of a closed issue stays. It never stops the command; without network it keeps every worktree and prints nothing. In a files project it runs the same way.
 2. Find the repository (`$GITHUB_REPOSITORY`, or `node ${CLAUDE_PLUGIN_ROOT}/scripts/gh-web.mjs repo view --json nameWithOwner -q .nameWithOwner`).
 3. Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/status.mjs --repo <owner/name>`. It identifies the person from their GitHub login.
 4. Show the output as it is. If the person asks for more detail, run it again with `--json` and answer from that.

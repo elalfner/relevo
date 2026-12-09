@@ -33,6 +33,7 @@ The shipped template, with a comment on every line, is [templates/relevo.yml](..
 | `queue.append_only` | paths or globs, relative to the repository, of files that issues only add lines to (a navigation list, a translation file): naming one does not make two issues wait for each other | `[]` |
 | `integration.generated` | paths or globs of generated files (GraphQL types, a lockfile of a code generator): they never make issues wait, and a conflict in one is resolved by running `integration.regenerate` when the base branch is merged into a build | `[]` |
 | `integration.regenerate` | the command that regenerates the files of `integration.generated`, run from the folder of the platform; required when that list is not empty | none |
+| `worktree.setup` | optional command that Relevo runs in every worktree it creates (`go`, `review`, `fix`, `ship`), after the dependencies and before anything else; it covers what only the project knows, such as environment files and ports. It is always read from the base branch, never from the branch of an issue. Without it, Relevo only lists by name the files the main checkout has and the new worktree lacks | none |
 | `skills.allow_scripts` | names of the extra skills that have scripts and may be used; a skill with scripts that is not listed is left out, and `/relevo:doctor` says so | empty |
 | `limits.built_unreviewed_per_person` | built issues one person may have waiting; an issue with a valid `relevo:urgent` label starts anyway | 2 |
 | `limits.concurrent_agents` | unattended runs at the same time | 3 |

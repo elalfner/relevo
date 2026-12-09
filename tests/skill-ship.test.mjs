@@ -133,26 +133,26 @@ test('Scenario: Local ship meets the same state - the skill reruns ship-check be
   assert.match(body, /which commit's checks it relied on/);
 });
 
-test('Scenario: A failed go left its worktree - ship asks who holds the branch before it switches, and archives nothing', () => {
-  const check = body.indexOf('scripts/branch-worktree.mjs --branch <branch>');
-  assert.ok(check > 0 && check < body.indexOf('git switch <branch>'), 'the check comes before the switch');
-  assert.ok(check < body.indexOf('openspec archive "<change folder name>" -y'), 'and before anything is archived');
-  assert.match(body, /Stop before anything is archived, pushed or merged, say that the branch is held by that worktree and its path/);
+test('Scenario: The issue is already in a folder - ship works there instead of stopping, before it switches or archives anything', () => {
+  const choose = body.indexOf('scripts/issue-folder.mjs resolve --issue $ARGUMENTS --branch <branch>');
+  assert.ok(choose > 0 && choose < body.indexOf('git switch <branch>'), 'the folder is chosen before the switch');
+  assert.ok(choose < body.indexOf('openspec archive "<change folder name>" -y'), 'and before anything is archived');
+  assert.match(body, /Ship works in the folder that already holds the branch/);
+  assert.match(body, /with no question and with nothing archived, pushed or merged to make room/);
+  assert.match(body, /stop before anything is archived, pushed or merged, with its path for the person to open there/);
+  assert.doesNotMatch(body, /branch-worktree\.mjs/);
 });
 
-test('Scenario: A finished worktree that holds nothing that is not on the remote - ship offers to remove it and archives nothing before the answer', () => {
-  assert.match(body, /branch-worktree\.mjs --branch <branch> --base <base> --json/);
-  assert.match(body, /`removable` is true/);
-  assert.match(body, /holds nothing that is not on the remote/);
-  assert.match(body, /git worktree remove "<holder>"/);
-  assert.match(body, /never with `--force`/);
-  assert.match(body, /Only on a yes/);
-  assert.match(body, /name each of `reasons`, remove nothing/);
-  assert.match(body, /archive, push and merge nothing until the person answers/);
+test('Scenario: Ship after the merge - the worktree that Relevo made is removed, and a refusal is a note', () => {
+  const close = body.slice(body.indexOf('### 6. Close out'), body.indexOf('## Report'));
+  assert.match(close, /issue-folder\.mjs remove --issue \$ARGUMENTS --branch <branch>/);
+  assert.ok(close.indexOf('issue-folder.mjs remove') < close.indexOf('git branch -d'), 'the worktree goes before the branch is deleted');
+  assert.match(close, /A worktree that Relevo did not make is never removed/);
+  assert.match(body, /issue-folder\.mjs remove --issue \$ARGUMENTS --branch <branch>` from `<base>`/);
 });
 
 test('Scenario: Ship in a worktree - the tidy runs only under the condition review uses, and the branch is not deleted otherwise', () => {
-  const tidy = body.slice(body.indexOf('3. Tidy the local copy'), body.indexOf('## Report'));
+  const tidy = body.slice(body.indexOf('4. Tidy the local copy'), body.indexOf('## Report'));
   const review = readFileSync(root('skills/review/SKILL.md'), 'utf8');
   const guard = '[ "$(git rev-parse --git-dir)" = "$(git rev-parse --git-common-dir)" ] && ! git worktree list --porcelain | grep -qx "branch refs/heads/<base>"';
   assert.ok(tidy.includes(guard) && review.includes(guard), 'the same condition as review step 9');
@@ -161,7 +161,7 @@ test('Scenario: Ship in a worktree - the tidy runs only under the condition revi
 });
 
 test('Scenario: The tidy fails - it is a note, and the merge, the closed issue and the labels stand', () => {
-  const tidy = body.slice(body.indexOf('3. Tidy the local copy'), body.indexOf('## Report'));
+  const tidy = body.slice(body.indexOf('4. Tidy the local copy'), body.indexOf('## Report'));
   assert.match(tidy, /say so as a note: the pull request is already merged, so it never changes the outcome/);
 });
 

@@ -27,6 +27,7 @@ const ALLOWED = {
   'scripts/lib/branch-worktree.mjs': 6,
   'scripts/lib/go-local.mjs': 1,
   'scripts/lib/go-worktree.mjs': 1,
+  'scripts/lib/issue-folder.mjs': 1, // the fetch of the branch, skipped in a files project
   'scripts/lib/rescue-work.mjs': 5,
   'scripts/lib/stranded-work.mjs': 1,
   'scripts/lib/resume-check.mjs': 3,

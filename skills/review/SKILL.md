@@ -46,7 +46,7 @@ When `tracker` in `relevo.yml` is `files` there is one person, no remote, no pul
 Stop with a clear message, changing nothing, if any of these fails:
 
 - `node ${CLAUDE_PLUGIN_ROOT}/scripts/validate-config.mjs relevo.yml` exits non-zero. Show its output.
-- The checkout is occupied: `node ${CLAUDE_PLUGIN_ROOT}/scripts/checkout-check.mjs --issue $ARGUMENTS --branch <the branch of the issue>` exits 1 (find the branch as below, `git branch --list "feature/$ARGUMENTS-*"` when it is not on the remote yet). It prints what occupies this folder (uncommitted changes to tracked files, new files inside a platform folder or `openspec/`, an open review of another issue, images of another review still to attach) and either the `git worktree add` command to review in another folder or the worktree that already holds the branch. Show it as it is and stop before anything else, changing nothing: stash nothing, remove nothing and switch nothing, and run the command only if the person asks. An open review of another issue is closed with `/relevo:review <n> --close`. An exit 2 is not a stop: show what it printed. Run it first so that nobody is asked to connect a device for a review that cannot start here.
+- The folder of the issue (do this first, so that nobody is asked to connect a device for a review that cannot start): follow `${CLAUDE_PLUGIN_ROOT}/skills/review/references/issue-folder.md`. Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/worktree-cleanup.mjs` and print what it says, then `issue-folder.mjs resolve --issue $ARGUMENTS --branch <the branch of the issue>` (find the branch as below, `git branch --list "feature/$ARGUMENTS-*"` when it is not on the remote yet). The review works in the folder where the issue already is, in this checkout when it is not occupied, and otherwise in a worktree that Relevo makes, with no question and with nothing stashed, removed or switched to make room. If a check below stops the review after Relevo made a worktree, leave it and remove it as section 4 of that reference says. An exit 2 of the script is not a stop of the review: show what it printed.
 - `git check-ignore -q evidence/` fails: the evidence folder is not ignored by git. Tell the person to add `evidence/` to `.gitignore`.
 - The issue is not `built` (or `in-review`, to resume). Say which state it is in and what to do (`/relevo:go`, `/relevo:fix`).
 - `node ${CLAUDE_PLUGIN_ROOT}/scripts/review-adapter.mjs --platform <platform>` (the platform of the issue, from `platform-of.mjs`) exits 1: no review is possible for that platform and target; show the `reason` and stop, changing nothing. If it prints `needs_autopilot: true` and `review.autopilot` is `off`, stop and show its `advice` as it is: it recommends `verify`, names `precheck` as the cautious option, and is already in the language of `relevo.yml`.
@@ -71,20 +71,11 @@ If it exits 1 it names both people: ask the person for a written confirmation th
 
 The person must never review a stale base.
 
-Before switching, ask whether another worktree holds the branch (`git switch` refuses it with an error that names nothing):
-
-```bash
-node ${CLAUDE_PLUGIN_ROOT}/scripts/branch-worktree.mjs --branch <branch> --base <base> --json
-```
-
-If it exits 1 it prints JSON with `holder` (the path of that worktree; a run of `go` that failed keeps its worktree, for example), `removable`, `reasons` and `holds`. Leave the issue as `built` and change nothing until the person answers, say that the branch is held by that worktree and its path, and then:
-- when `holds` is `spec-only` or `empty`, there is nothing to review in it: say that the way out is to delete the remote branch and build the issue again, and stop;
-- when `removable` is true, say that the worktree holds nothing that is not on the remote, give `git worktree remove "<holder>"` and ask the person whether to remove it. Only on a yes run that command (never with `--force`, which would discard what git refuses to) and go on from the start of this step. On any other answer stop;
-- otherwise name each of `reasons`, remove nothing, say that the person can review there or save that work first and run the review again, and stop.
+The folder of the issue was chosen in step 0, and the session is in it. When the branch is already checked out there (the folder `holder` or a worktree that Relevo made), do not run `git switch`: it is on the branch, and the rest of this step goes on. A branch that is checked out in a folder that the session cannot enter ends in the stop of step 0, with that path.
 
 ```bash
 git fetch origin <base> <branch>
-git switch <branch>
+git switch <branch>   # only when the branch is not already checked out in this folder
 git pull --ff-only origin <branch>
 ```
 
@@ -169,7 +160,7 @@ It prints JSON and exits by what is missing. Tell the person in their language:
 
 ### 3. Brief the person, then stop
 
-Tell the person to start the app on the device themselves (for example `flutter run -d <serial>` in another terminal). In an iOS review they run it in the simulator (Xcode, or `flutter run -d <udid>`); you start and install nothing. For a `browser` adapter, tell them the exact command to start it in their own terminal: the `start` of the preflight, with the variable names of its `env` and the address under review. Then show:
+Tell the person to start the app on the device themselves (for example `flutter run -d <serial>` in another terminal; when the review runs in a worktree, the command starts with `cd "<full path of that folder>" &&`). In an iOS review they run it in the simulator (Xcode, or `flutter run -d <udid>`); you start and install nothing. For a `browser` adapter, tell them the exact command to start it in their own terminal, starting with a change to the full path of the folder of the issue when it is not the main checkout: the `start` of the preflight, with the variable names of its `env` and the address under review. Then show:
 
 0. The **brief**, computed and not written by you: save the issue body and the `built` comment outside the working tree (`node ${CLAUDE_PLUGIN_ROOT}/scripts/tracker.mjs issue-get $ARGUMENTS --fields title,body,comments`), then `node ${CLAUDE_PLUGIN_ROOT}/scripts/review-brief.mjs --issue $ARGUMENTS --title "<title>" --body-file <body> --built-file <the built comment> --language <language> --autopilot <review.autopilot> --kind <the kind of the adapter>`. It prints about five lines: what was asked, the outcome, what to check first and how many lines there are to check, and, with `precheck` or `verify`, a fixed note that the person confirms every line. Show them as they are.
 1. A **shot list**, except in an `api` review, which takes no capture and has none: two or three screenshots worth taking, named like `01_initial`, `02_action`, `03_result`, taken from the scenarios. For a change with nothing visible, say there are no screenshots to take and the log will be audited anyway. In a browser review, each shot also names what proves the page shows that state and no other shot's (the text of the alert, the heading, the URL): it becomes the check of its capture.
@@ -304,6 +295,8 @@ Switch only when the guard exits 0. On 1 a server runs from the working tree; on
 ```
 
 If the condition does not hold (a separate worktree, or the base branch is checked out elsewhere), do not switch: say which branch the working tree stays on. If `git switch` fails, say so; it never changes the verdict or the state of the issue, because the pull request already exists.
+
+When the folder is a worktree that Relevo made for this review, and the review ended well (the pull request is opened and its evidence is attached or deleted), leave it with `ExitWorktree` and `keep` and run `issue-folder.mjs remove` from the folder you came from, as section 4 of `${CLAUDE_PLUGIN_ROOT}/skills/review/references/issue-folder.md` says. It removes the worktree only when nothing in it would be lost; otherwise it stays, you say why in one line, and `ship` or the next cleanup removes it. In a rejected, inconclusive or closed review the worktree stays.
 
 ## Closing a review (`--close`)
 

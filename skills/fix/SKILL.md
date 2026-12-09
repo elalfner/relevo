@@ -38,17 +38,16 @@ Stop with a clear message, changing nothing, if any of these fails:
 
 - `node ${CLAUDE_PLUGIN_ROOT}/scripts/validate-config.mjs relevo.yml` exits non-zero. Show its output.
 - `openspec --version` does not run. Tell the person to run `/relevo:doctor`.
-- The working tree has uncommitted changes.
+- The folder of the issue has uncommitted changes. This is checked in the folder chosen below, not in a checkout that another issue occupies: that one is left as it is and the fix works elsewhere.
 - `node ${CLAUDE_PLUGIN_ROOT}/scripts/fix-state.mjs --current "<the issue's labels, comma separated>"` exits 1. It prints why a fix cannot run in the issue's state. Keep its output: it tells you the state the issue returns to (`to`) and whom to notify.
 
 Find the repository (`$GITHUB_REPOSITORY`, or `gh repo view --json nameWithOwner -q .nameWithOwner`), the issue's branch (`git branch -r --list "origin/feature/<issue>-*"`) and its change folder (`openspec/changes/<issue>-*`). If the branch is not on the remote, stop and say so: there is nothing to correct yet.
 
-Before switching, ask whether another worktree holds the branch: `node ${CLAUDE_PLUGIN_ROOT}/scripts/branch-worktree.mjs --branch <branch> --base <base> --json`. If it exits 1 it prints JSON with `holder` (the path of that worktree; a run of `go` that failed keeps its worktree, for example), `removable`, `reasons` and `holds`. Change nothing until the person answers, say that the branch is held by that worktree and its path, and then:
-- when `holds` is `spec-only` or `empty`, there is no code to correct: say that the way out is to delete the remote branch and build the issue again, and stop;
-- when `removable` is true, say that the worktree holds nothing that is not on the remote, give `git worktree remove "<holder>"` and ask the person whether to remove it. Only on a yes run that command (never with `--force`, which would discard what git refuses to) and go on from the start of this step. On any other answer stop;
-- otherwise name each of `reasons`, remove nothing, say that the person can fix there or save that work first and run the fix again, and stop.
+Choose the folder of the issue before you change anything, as `${CLAUDE_PLUGIN_ROOT}/skills/review/references/issue-folder.md` says: print what `node ${CLAUDE_PLUGIN_ROOT}/scripts/worktree-cleanup.mjs` says, then `issue-folder.mjs resolve --issue <issue> --branch <branch> --json`. The fix works in the folder that already holds the branch, in this checkout when it is not occupied, and otherwise in a worktree that Relevo makes with its dependencies installed, with no question. Say which folder in one line when it is not this one. When the session cannot enter that folder, or it runs in Antigravity (which stops with the path of a new worktree for the person to open there), stop with the path and change nothing. When a check of this step stops the fix after Relevo made a worktree, leave it and remove it as section 4 of that reference says.
 
-Switch to the branch: `git fetch origin <branch>`, `git switch <branch>`, `git pull --ff-only origin <branch>`.
+Then check the folder of the issue: if it has uncommitted changes, stop and say so, changing nothing.
+
+Switch to the branch only when it is not already checked out in that folder: `git fetch origin <branch>`, `git switch <branch>`, `git pull --ff-only origin <branch>`.
 
 Then check two things before reading the defect:
 
@@ -146,6 +145,8 @@ Use what `fix-state.mjs` printed in step 0.
    - otherwise: mention nobody.
 3. Post one comment built by `node ${CLAUDE_PLUGIN_ROOT}/scripts/render-message.mjs fix_done` with: `issue`, `title`, `iteration` (the number from step 2), `summary` (one line of what changed), `qa` (`QA PASSED`), `commit` (the short hash), `qa_commit` (the full hash of the commit of step 5, `git rev-parse HEAD`; the script adds the hidden marker that `review` reads to know which commits never passed QA; the lenses read the whole diff of the branch against the base, so this commit also covers earlier commits made by hand, and when a run gave the lenses less than that diff, leave `qa_commit` out so that no commit is recorded that leaves earlier ones unread), `kind` (the kind of step 1: `defect`, `spec-gap`, `change`, `integration` or `unfinished`), `qa_log` (the path of the QA record of step 4; the script reads it and adds a hidden marker, so never open or retype it), `state` (the `to` that `fix-state.mjs` printed), and `recipient`, and `ask` for a reviewer, when someone is told. The message ends with the next step of that state, from the table: never write one yourself.
 4. If `evidence/review-state.json` exists (a review is in progress), reconcile it with the new specification: `node ${CLAUDE_PLUGIN_ROOT}/scripts/review-state.mjs sync openspec/changes/<change>`. Lines already confirmed stay confirmed, lines that failed are tested again, new scenarios are added, and the log audit and the agreement are repeated. Tell the person to restart the app and resume with `/relevo:review <issue>`, and that they can write `retest <numbers>` for any confirmed line the fix may have affected, because QA only audited this correction.
+
+When the folder is a worktree that Relevo made for this fix and the fix ended well (QA passed, the commit is pushed and the issue is updated), leave it with `ExitWorktree` and `keep` and run `issue-folder.mjs remove` from the folder you came from, as section 4 of the reference says. It removes the worktree only when nothing in it would be lost; otherwise it stays, you say why in one line, and `ship` or the next cleanup removes it. If the fix stopped, or QA rejected it, the worktree stays.
 
 ## Report
 

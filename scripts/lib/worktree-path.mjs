@@ -11,6 +11,13 @@ export function worktreePath(repoRoot, issue) {
   return join(dirname(repoRoot), WORKTREES_FOLDER, `${basename(repoRoot)}-${issue}`);
 }
 
+export const CREATED_FOLDER = '.created';
+
+/** The marker of a worktree that Relevo created for an issue: `<parent>/.relevo-worktrees/.created/<repository>-<issue>.json`. Outside the state folder, which a new build empties. Pure. */
+export function createdPath(repoRoot, issue) {
+  return join(dirname(repoRoot), WORKTREES_FOLDER, CREATED_FOLDER, `${basename(repoRoot)}-${issue}.json`);
+}
+
 export const STATE_FOLDER = '.state';
 
 /** The state folder of the build of an issue: `<parent of the repository>/.relevo-worktrees/.state/<repository>-<issue>`. Pure. */

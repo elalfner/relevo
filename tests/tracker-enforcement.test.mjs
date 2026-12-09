@@ -21,6 +21,7 @@ const ALLOWED = {
   'scripts/lib/ship-github.mjs': 2,
   'scripts/lib/ship-unattended.mjs': 9,
   'scripts/lib/sla.mjs': 2,
+  'scripts/lib/worktree-removal-deps.mjs': 1, // the merged pull requests of a branch; a files project has no remote and never asks
   'scripts/needs-reviewer.mjs': 2,
   'scripts/review-event.mjs': 2,
   'scripts/can-edit-issue.mjs': 1,

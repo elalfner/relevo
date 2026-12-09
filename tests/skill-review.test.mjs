@@ -392,24 +392,28 @@ test('Scenario: Autopilot off / Capture asked for - the api review names its pre
   ['ran', 'runs-list', 'reset-log'].forEach((c) => assert.ok(source.includes(`case '${c}'`), `review-state has no "${c}" command`));
 });
 
-test('Scenario: A failed go left its worktree - review asks who holds the branch before it switches, and leaves the issue built', () => {
-  const step1 = body.slice(body.indexOf('### 1. Synchronise with the base branch'), body.indexOf('git switch <branch>'));
-  assert.match(step1, /scripts\/branch-worktree\.mjs --branch <branch>/);
-  assert.match(step1, /If it exits 1 it prints JSON with `holder`/);
-  assert.match(step1, /Leave the issue as `built` and change nothing until the person answers/);
+test('Scenario: The issue is already in a folder - review works there and does not switch a branch that is checked out', () => {
+  const step1 = body.slice(body.indexOf('### 1. Synchronise with the base branch'), body.indexOf('git pull --ff-only origin <branch>'));
+  assert.match(step1, /The folder of the issue was chosen in step 0/);
+  assert.match(step1, /do not run `git switch`/);
+  assert.match(step1, /git switch <branch>   # only when the branch is not already checked out in this folder/);
+  assert.doesNotMatch(body, /branch-worktree\.mjs/);
 });
 
-test('Scenario: A finished worktree that holds nothing that is not on the remote - review offers to remove it, asks, and never forces', () => {
-  const step1 = body.slice(body.indexOf('### 1. Synchronise with the base branch'), body.indexOf('git switch <branch>'));
-  assert.match(step1, /branch-worktree\.mjs --branch <branch> --base <base> --json/);
-  assert.match(step1, /`removable` is true/);
-  assert.match(step1, /holds nothing that is not on the remote/);
-  assert.match(step1, /git worktree remove "<holder>"/);
-  assert.match(step1, /never with `--force`/);
-  assert.match(step1, /Only on a yes/);
-  assert.match(step1, /name each of `reasons`, remove nothing/);
-  assert.match(step1, /`holds` is `spec-only` or `empty`[^\n]*delete the remote branch and build the issue again/);
-  assert.match(step1, /Leave the issue as `built`/);
+test('Scenario: Occupied checkout - review makes a worktree with no question, and removes it when it ends well', () => {
+  const step0 = body.slice(body.indexOf('### 0. Preflight'), body.indexOf('### 1. Synchronise'));
+  assert.match(step0, /references\/issue-folder\.md/);
+  assert.match(step0, /worktree-cleanup\.mjs/);
+  assert.match(step0, /issue-folder\.mjs resolve --issue \$ARGUMENTS --branch/);
+  assert.match(step0, /with no question and with nothing stashed, removed or switched to make room/);
+  const step9 = body.slice(body.indexOf('### 9. Return to base branch'), body.indexOf('## Closing a review'));
+  assert.match(step9, /issue-folder\.mjs remove/);
+  assert.match(step9, /In a rejected, inconclusive or closed review the worktree stays/);
+});
+
+test('Scenario: The command to start the app of an issue in a worktree carries the full path of the folder', () => {
+  assert.match(body, /starts with `cd "<full path of that folder>" &&`/);
+  assert.match(body, /starting with a change to the full path of the folder of the issue/);
 });
 
 // --- a conflict with the base branch (spec: review, "Synchronise with the base branch first")
@@ -616,12 +620,11 @@ test('Scenario: Project with tracker files - the approved commit is kept with th
 test('the checkout is checked in step 0, before anything is switched, deleted or asked of a device', () => {
   const steps = body.slice(body.indexOf('### 0. Preflight'));
   const at = (re) => steps.search(re);
-  const check = at(/checkout-check\.mjs --issue \$ARGUMENTS/);
+  const check = at(/issue-folder\.mjs resolve --issue \$ARGUMENTS/);
   assert.ok(check > 0);
   assert.ok(check < at(/device\.mjs --target ios/), 'before the device preflight');
-  assert.ok(check < at(/branch-worktree\.mjs --branch/), 'before the worktree check');
   assert.ok(check < at(/git switch <branch>/), 'before the switch');
-  assert.match(body, /stash nothing, remove nothing and switch nothing/);
+  assert.match(body, /nothing stashed, removed or switched to make room/);
 });
 
 test('--close is documented, needs no device and uses only commands that exist', () => {

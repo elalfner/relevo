@@ -9,7 +9,7 @@ import { baseRef, localRefs } from './base-ref.mjs';
 import { stateDir, worktreePath } from './worktree-path.mjs';
 
 /** Exit codes of `go-worktree.mjs`. `exists` and `linked` are answers, not failures: the skill reads them. `install` is a stop before the developer: its messages say why. */
-export const EXIT = { ok: 0, failed: 1, usage: 2, exists: 3, linked: 4, install: 5 };
+export const EXIT = { ok: 0, failed: 1, usage: 2, exists: 3, linked: 4, install: 5, setup: 6 };
 
 const fail = (status, message) => ({ status, worktree: null, messages: [message] });
 // git prints progress ("Preparing worktree ...") before the reason, so the reason is the `fatal:` or `error:` line, or the last one.
@@ -38,11 +38,12 @@ function context(issue, runner) {
  * `prepareState(dir) -> boolean` empties and creates the state folder of the build; `state` is its path, or null when it could not be made.
  * `dependencies({ issue, worktree }) -> { status: 'none' | 'installed' | 'stop', messages }` installs what the platform of the issue needs
  * (install-deps.mjs); on `stop` the worktree is removed, because nothing was built in it, and the exit is `install`.
+ * `setup({ worktree, mainPath }) -> { status: 'none' | 'ok' | 'stop', messages }` runs the setup command of the project (worktree-setup.mjs); on `stop` the worktree is removed and the exit is `setup`.
  * `baseline({ worktree, dir })` records what the install left changed in the state folder (tree-baseline.mjs); it never stops the build.
  * `reuse({ worktree }) -> boolean` says that the worktree that exists holds stranded work that `--resume` adopts: it is then entered as it is (nothing is made,
  * installed or emptied, and its state folder is kept, since the baseline of the install is there) and the answer carries `reused: true`.
  */
-export function createWorktree({ issue, config, runner, exists = () => false, reuse = () => false, prepareState = () => true, dependencies = () => ({ status: 'none', messages: [] }), baseline = null }) {
+export function createWorktree({ issue, config, runner, exists = () => false, reuse = () => false, prepareState = () => true, dependencies = () => ({ status: 'none', messages: [] }), setup = () => ({ status: 'none', messages: [] }), baseline = null }) {
   const ctx = context(issue, runner);
   if (ctx.early) return ctx.early;
   if (ctx.linked) {
@@ -78,6 +79,16 @@ export function createWorktree({ issue, config, runner, exists = () => false, re
     }
     return { status: EXIT.install, worktree: null, messages: deps.messages };
   }
+  // The optional setup command of the project runs after the dependencies and before anything else; a failure leaves nothing behind.
+  const prepared = setup({ worktree, mainPath: ctx.repoRoot });
+  if (prepared.status === 'stop') {
+    try {
+      runner.capture('git', ['worktree', 'remove', '--force', worktree], { cwd: ctx.repoRoot });
+    } catch (err) {
+      return { status: EXIT.setup, worktree, messages: [...prepared.messages, `could not remove ${worktree}: ${firstLine(err)}; run git worktree remove --force "${worktree}"`] };
+    }
+    return { status: EXIT.setup, worktree: null, messages: prepared.messages };
+  }
   const state = stateDir(ctx.repoRoot, issue);
   const ready = prepareState(state) ? state : null;
   if (ready && deps.status === 'installed' && baseline) {
@@ -87,7 +98,7 @@ export function createWorktree({ issue, config, runner, exists = () => false, re
       // best effort: an empty baseline leaves every change in, as before
     }
   }
-  return { status: EXIT.ok, worktree, base, state: ready, messages: deps.messages };
+  return { status: EXIT.ok, worktree, base, state: ready, messages: [...deps.messages, ...prepared.messages] };
 }
 
 /** Remove the worktree of an issue, after a clean end. Run it from the main working tree, not from inside. The state folder stays. */

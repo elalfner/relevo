@@ -4,6 +4,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **`review`, `fix` and `ship` find the folder of the issue and clean up after themselves (#272).** They work in the folder of the clone where the branch or the open review of the issue already is, in the current checkout when it is not occupied, and otherwise in a worktree that Relevo makes without asking, with the dependencies of the platform installed. The stop for a branch held by another worktree is gone. A new optional `worktree.setup` key of `relevo.yml` is a command that runs in every worktree Relevo makes (`go` too), read only from the base branch; without it Relevo names the files the main checkout has and the worktree lacks. A worktree that Relevo made is removed when `review` or `fix` ends well, by `ship` after the merge, and by `status`, `go` and `review` when its issue is closed, only when nothing in it would be lost, and never one that Relevo did not make. In Antigravity, `review` and `fix` make the worktree and stop with its path. New `scripts/issue-folder.mjs` and `scripts/worktree-cleanup.mjs`.
+
 ### Fixed
 
 - **`review` never changes the branch of an occupied checkout (#271).** Before it changes anything, `review` stops when the folder has uncommitted changes to tracked files, new files in a platform folder or `openspec/`, or an open review of another issue, and gives the `git worktree add` command to review elsewhere (`checkout-check.mjs`). A review is open until its pull request is opened, its result is recorded or `/relevo:review <n> --close` closes it, which returns the issue to `built` and deletes nothing; the evidence of a review that is over is kept in `evidence/previous/` when another starts. `GLOSSARY.md` defines **Occupied checkout** and **Open review**.
