@@ -17,4 +17,4 @@
 
 ## 4. Integration
 
-- [ ] 4.1 Run the repository's test suite and `openspec validate reserve-review-resources --strict`; with one emulator start two app reviews and confirm that the second stops before clearing the log
+- [x] 4.1 Run the repository's test suite and `openspec validate reserve-review-resources --strict`; with one emulator start two app reviews and confirm that the second stops before clearing the log
