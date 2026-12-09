@@ -88,13 +88,15 @@ Use the session when you want to watch and step in; use `--local` to leave it ru
 
 **One conversation per command.** Every turn of a conversation sends again everything said before it, so the longer a conversation is, the more tokens each step costs. Run each Relevo command in a new conversation: the issue, its branch and its comments hold what the next command needs. The one step that depends on the conversation is `think` followed by `issue`: save the agreement when `think` offers it, then run `/relevo:issue <path>`.
 
-### `/relevo:review [issue-number]`
+### `/relevo:review [issue-number] [--close]`
 
 The number of a `built` issue. It starts the review on the device, in a browser or, for a backend such as Laravel or Supabase, with the project's tests, shows a short brief, the shot list (none for a backend) and the checklist, and waits for you. You write `ok 1 2`, `fail 3 <what happened>`, `capture <name>`, `waive <n> <reason>` or `done`.
 
 ```text
 /relevo:review 42
 ```
+
+`review` never changes the branch of a folder that is occupied: one with uncommitted changes to tracked files, new files in a platform folder or `openspec/`, or an open review of another issue, when it is not on the branch of this issue. It stops before it changes anything, lists what occupies the folder and gives the `git worktree add` command to review in another one. A change only to `relevo.yml`, or a note outside those folders, does not occupy it. A review is open from the moment it takes the issue until its pull request is opened, its result is recorded (`tracker: files`) or you close it; it never expires. `/relevo:review 42 --close` closes it, in whichever folder of the clone it is, puts the issue back to `built` and deletes nothing. The evidence of a review that is over is kept in `evidence/previous/` when another review starts there, and `review` never deletes it.
 
 ### `/relevo:fix [issue-number] [what is wrong]`
 

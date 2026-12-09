@@ -99,3 +99,11 @@ _Avoid_: lost work, dirty worktree, rescue
 **Build report**:
 The one comment of an issue that says how a local build is going and, when it ends, what it consumed. It is edited in place.
 _Avoid_: progress comment, status comment, usage comment
+
+**Occupied checkout**:
+A working folder that holds work or an open review that another issue must not disturb.
+_Avoid_: busy folder, dirty tree
+
+**Open review**:
+A review that has started and has no pull request, recorded result or explicit close yet.
+_Avoid_: active session, pending review

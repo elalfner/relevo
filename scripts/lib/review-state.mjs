@@ -24,6 +24,7 @@ export function newState(items, { autopilot = 'off', kind = 'device', log = null
   return {
     autopilot,
     kind,
+    openedAt: new Date().toISOString(),
     ...(change ? { change } : {}),
     ...(kind === 'api' ? { log, runs: [], ...(stack ? { stack } : {}), ...(declared ? { declared: true } : {}), ...(declared && expectedErrors.length > 0 ? { expectedErrors } : {}), ...(declared && expectedFatals.length > 0 ? { expectedFatals } : {}) } : {}),
     envConfirmed: false,
@@ -51,7 +52,7 @@ export function ownerOf(state, { change, kind, titles = null }) {
   const differs = [];
   if (state.change && state.change !== change) differs.push(`it is for the change ${state.change}, not ${change}`);
   if (reviewKind(state) !== kind) differs.push(`it is for ${describeKind(reviewKind(state))}, not ${describeKind(kind)}`);
-  if (differs.length > 0) return { ok: false, reason: differs.join(' and ') };
+  if (differs.length > 0) return { ok: false, ...(state.ended ? { ended: true } : {}), reason: differs.join(' and ') };
   if (state.change) return { ok: true };
   const lines = (state.items ?? []).length;
   if (titles && lines > 0) {
@@ -61,6 +62,25 @@ export function ownerOf(state, { change, kind, titles = null }) {
     }
   }
   return { ok: false, unknown: true, reason: 'it records no change, so its owner is unknown' };
+}
+
+export const END_REASONS = ['pr', 'passed', 'failed', 'closed'];
+
+/** A review is open until it ends: a state with no `ended`, including one written before this field existed, is open. */
+export const isOpen = (state) => !state.ended;
+
+/** The review ended: its pull request was opened, its result recorded (a files project) or the person closed it. Keeps everything else. */
+export function endReview(state, how, now = new Date()) {
+  if (!END_REASONS.includes(how)) throw new Error(`a review ends as one of ${END_REASONS.join(', ')}`);
+  state.ended = { how, at: now.toISOString() };
+  return state;
+}
+
+/** Resuming a review that ended opens it again. */
+export function reopenReview(state, now = new Date()) {
+  delete state.ended;
+  state.openedAt = now.toISOString();
+  return state;
 }
 
 /**

@@ -6,6 +6,7 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ### Fixed
 
+- **`review` never changes the branch of an occupied checkout (#271).** Before it changes anything, `review` stops when the folder has uncommitted changes to tracked files, new files in a platform folder or `openspec/`, or an open review of another issue, and gives the `git worktree add` command to review elsewhere (`checkout-check.mjs`). A review is open until its pull request is opened, its result is recorded or `/relevo:review <n> --close` closes it, which returns the issue to `built` and deletes nothing; the evidence of a review that is over is kept in `evidence/previous/` when another starts. `GLOSSARY.md` defines **Occupied checkout** and **Open review**.
 - **`/relevo:doctor` no longer warns that a skill differs from `skills-lock.json` (#270).** The hash the current skills CLI writes cannot be reproduced, so `doctor` reported freshly installed, untouched skills as changed. The comparison is removed and nothing replaces the `skills.lock.*` warning. The skill folders and `skills-lock.json` are still protected paths.
 
 ## [0.22.0] - 2026-12-03

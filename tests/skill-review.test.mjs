@@ -16,7 +16,7 @@ const KNOWN = new Set(['name', 'description', 'when_to_use', 'argument-hint', 'a
 test('frontmatter uses only documented fields; the hint is quoted so YAML reads it as text', () => {
   Object.keys(meta).forEach((k) => assert.ok(KNOWN.has(k), `unknown skill field "${k}"`));
   assert.equal(meta.name, 'review');
-  assert.equal(meta['argument-hint'], '[issue-number]');
+  assert.equal(meta['argument-hint'], '[issue-number] [--close]');
   assert.equal(meta['disable-model-invocation'], true);
   assert.ok(String(meta.description).length <= 1536);
 });
@@ -75,7 +75,7 @@ test('the pull request opens only when the script allows it, ready for review, w
 
 test('it admits it cannot attach images (spec: Screenshots attached by the person)', () => {
   assert.match(body, /GitHub has no API for attaching images, so you cannot upload them/);
-  assert.match(body, /`evidence\.policy: local_only`: delete the `evidence\/` folder now/);
+  assert.match(body, /`evidence\.policy: local_only`: delete the files of this review in `evidence\/` now/);
 });
 
 test('it synchronises with the base branch and re-runs QA when the merge changed something', () => {
@@ -366,8 +366,8 @@ test('Scenario: A command rewrites a file - project commands leave tracked files
 
 test('Scenario: No screenshots / Screenshots attached by the person - only PNGs are offered', () => {
   const step8 = body.slice(body.indexOf('### 8. Evidence'), body.indexOf('### 9.'));
-  assert.match(step8, /List only the images, in every run folder \(`find evidence -name '\*\.png'`\)/);
-  assert.match(step8, /When there is no image, delete the folder without asking/);
+  assert.match(step8, /List only the images, in every run folder \(`find evidence -name '\*\.png' -not -path 'evidence\/previous\/\*'`\)/);
+  assert.match(step8, /When there is no image, delete the files of this review without asking/);
 });
 
 test('Scenario: The person\'s dev server runs from the working tree - the guard comes before the switch', () => {
@@ -609,4 +609,41 @@ test('Scenario: The lenses pass or reject on unreviewed commits - the commit is 
 test('Scenario: Project with tracker files - the approved commit is kept with the local data of the issue', () => {
   assert.match(body, /unreviewed-commits\.mjs --issue \$ARGUMENTS/);
   assert.match(sync, /ship-local\.mjs record-qa --issue \$ARGUMENTS/);
+});
+
+// ---------- keep-occupied-checkout-in-review
+
+test('the checkout is checked in step 0, before anything is switched, deleted or asked of a device', () => {
+  const steps = body.slice(body.indexOf('### 0. Preflight'));
+  const at = (re) => steps.search(re);
+  const check = at(/checkout-check\.mjs --issue \$ARGUMENTS/);
+  assert.ok(check > 0);
+  assert.ok(check < at(/device\.mjs --target ios/), 'before the device preflight');
+  assert.ok(check < at(/branch-worktree\.mjs --branch/), 'before the worktree check');
+  assert.ok(check < at(/git switch <branch>/), 'before the switch');
+  assert.match(body, /stash nothing, remove nothing and switch nothing/);
+});
+
+test('--close is documented, needs no device and uses only commands that exist', () => {
+  const close = body.slice(body.indexOf('## Closing a review'), body.indexOf('## Report'));
+  assert.match(close, /needs no device/);
+  assert.match(close, /checkout-check\.mjs --open --issue <n> --json/);
+  assert.match(close, /label-change\.mjs --to built/);
+  assert.match(close, /review-state\.mjs end closed --state/);
+  assert.ok(close.indexOf('--to built') < close.indexOf('end closed'), 'the label first, so that a failure can be run again');
+  const source = readFileSync(root('scripts/review-state.mjs'), 'utf8');
+  ['end', 'reopen'].forEach((c) => assert.ok(source.includes(`case '${c}'`), `review-state has no "${c}"`));
+});
+
+test('a review ends when its pull request is opened or its result is recorded, and resuming reopens it', () => {
+  assert.match(body, /review-state\.mjs end pr/);
+  assert.match(body, /review-state\.mjs end passed/);
+  assert.match(body, /review-state\.mjs reopen/);
+  assert.match(body, /Exit `3` is not a stop/);
+});
+
+test('evidence/previous is never deleted or listed for attaching', () => {
+  assert.match(body, /Never touch `evidence\/previous\/`/);
+  assert.match(body, /-not -path 'evidence\/previous\/\*'/);
+  assert.doesNotMatch(body, /delete the `evidence\/` folder/);
 });

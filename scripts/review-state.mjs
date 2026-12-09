@@ -13,6 +13,8 @@
 //   review-state.mjs reset-log                    an api review: take the log files as they are now (after a fix)
 //   review-state.mjs set <id> <ok|fail|pending> [note ...]
 //   review-state.mjs owner <change-dir> [--adapter api | --target ios]   exit 0 when the state is for this change and kind, 1 when it is not or its owner is unknown
+//   review-state.mjs end <pr|passed|failed|closed>   the review is over: its pull request was opened, its result recorded or the person closed it
+//   review-state.mjs reopen                       resuming a review that ended opens it again
 //   review-state.mjs sync <change-dir>            after a fix: keep confirmed lines, retest failed ones, add new scenarios
 //   review-state.mjs capture <path>               record a screenshot that was taken (refused after "agree")
 //   review-state.mjs qa-pass <script>             QA passed this browser review script; the runner runs only this exact content
@@ -42,7 +44,8 @@ import { auditSimulatorSource } from './lib/logaudit-ios.mjs';
 import { expectedErrorProblem, expectedFatalProblem } from './lib/stack-profile.mjs';
 import { auditApi, auditLog, auditReport, filterByApp } from './lib/logaudit.mjs';
 import { parseTap } from './lib/pgtap.mjs';
-import { applyWaivers, autoItem, ownerOf, autoSection, confirmEnv, decidePr, markStackStarted, newState, precheckItem, qaPass, recordCapture, recordRun, runsSection, setItem, syncState, waivedSection, waiveFinding } from './lib/review-state.mjs';
+import { moveAside } from './lib/review-evidence.mjs';
+import { applyWaivers, autoItem, endReview, isOpen, ownerOf, reopenReview, autoSection, confirmEnv, decidePr, markStackStarted, newState, precheckItem, qaPass, recordCapture, recordRun, runsSection, setItem, syncState, waivedSection, waiveFinding } from './lib/review-state.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
 
 const argv = process.argv.slice(2);
@@ -116,7 +119,10 @@ try {
       const change = basename(resolve(rest[0]));
       if (existsSync(statePath)) {
         const owner = ownerOf(JSON.parse(readFileSync(statePath, 'utf8')), { change, kind: api ? 'api' : ios ? 'ios' : 'device', titles: titlesOf(rest[0]) });
-        if (!owner.ok && !owner.unknown) fail(`${statePath} already holds a review that is not this one: ${owner.reason}. Nothing was changed; remove the file if that review is over`);
+        if (!owner.ok && owner.ended) {
+          const moved = moveAside(dirname(statePath), JSON.parse(readFileSync(statePath, 'utf8')).change ?? 'review');
+          console.log(`the review that ended (${owner.reason}) was kept apart in ${moved}`);
+        } else if (!owner.ok && !owner.unknown) fail(`${statePath} already holds a review that is not this one: ${owner.reason}. Nothing was changed; remove the file if that review is over`);
       }
       const log = api ? snapshotLog(flag('log') ?? DEFAULT_LOG[stack] ?? 'storage/logs/*.log', { cwd: flag('cwd') ?? '.' }) : null;
       const state = newState(checklistFromChange(rest[0]), { autopilot: ai === -1 ? 'off' : rest[ai + 1], kind: api ? 'api' : 'device', log, stack, declared, expectedErrors, expectedFatals, change });
@@ -143,8 +149,25 @@ try {
         console.log(`${statePath} is the ${kind} review of ${change}`);
         break;
       }
+      if (owner.ended) {
+        console.log(`${statePath} is a review that ended and is not the ${kind} review of ${change}: ${owner.reason}; "init" keeps its evidence apart in ${join(dirname(statePath), 'previous')}`);
+        process.exit(3);
+      }
       console.log(owner.unknown ? `the owner of ${statePath} is unknown: ${owner.reason}; ask the person whether it is theirs before resuming it` : `${statePath} is not the ${kind} review of ${change}: ${owner.reason}`);
       process.exit(1);
+    }
+    case 'end': {
+      const state = endReview(load(), rest[0]);
+      save(state);
+      console.log(`the review ended (${rest[0]})`);
+      break;
+    }
+    case 'reopen': {
+      const state = load();
+      const was = isOpen(state) ? 'open' : 'ended';
+      save(reopenReview(state));
+      console.log(`the review is open (it was ${was})`);
+      break;
     }
     case 'sync': {
       if (!rest[0] || !existsSync(rest[0])) fail('usage: review-state.mjs sync <change-directory>');
@@ -318,7 +341,7 @@ try {
       break;
     }
     default:
-      fail('usage: review-state.mjs <init|set|sync|capture|qa-pass|drain|audit|ran|started-stack|runs-list|reset-log|waive|waived|confirm-env|precheck|auto|auto-list|agree|show|decide> [...]');
+      fail('usage: review-state.mjs <init|set|end|reopen|sync|capture|qa-pass|drain|audit|ran|started-stack|runs-list|reset-log|waive|waived|confirm-env|precheck|auto|auto-list|agree|show|decide> [...]');
   }
 } catch (err) {
   fail(err.message);
