@@ -126,17 +126,6 @@ When the last commit of the branch is the work-in-progress commit that `go` make
 - **WHEN** the last commit of the branch is not that commit
 - **THEN** `fix` behaves as before and asks the person what is wrong
 
-### Requirement: A branch held by another worktree stops fix before it changes anything
-Before it switches to the branch of the issue, `fix` SHALL check whether another worktree holds that branch. If one does, `fix` SHALL stop without changing any file or label, and SHALL name the worktree and its path and how to continue, instead of showing the error of git.
-
-#### Scenario: A failed go left its worktree
-- **WHEN** `fix` runs for an issue whose branch is checked out in a worktree that a failed `go` kept
-- **THEN** `fix` stops, says that the branch is held by that worktree and gives its path, and nothing is changed
-
-#### Scenario: Fix in a worktree of its own
-- **WHEN** the person runs `fix` in a worktree where the branch of the issue is free
-- **THEN** `fix` switches to the branch there and goes on as in the main checkout
-
 ### Requirement: Fix runs the gate and the lenses on the iteration's diff
 After the developer agent has done the correction tasks, `fix` SHALL run the validation gate and the active lenses on the iteration's diff against the new scenarios, with `qa.retries` retries, as `go` does, and SHALL use the same aggregation.
 
@@ -166,21 +155,6 @@ The check for a branch without implementation SHALL accept the change as the nam
 #### Scenario: A value that names no folder
 - **WHEN** the change is given as an empty value or as a path that does not end in a folder of `openspec/changes/`
 - **THEN** the check exits with the usage error and prints no verdict
-
-### Requirement: A held branch says whether its worktree can be removed
-When another worktree holds the branch of the issue, `fix` SHALL say whether that worktree can be removed, on the same terms as `review`: its tree is clean and every commit of its branch is on the remote branch. When it can, `fix` SHALL give the command, ask the person, and only on a yes remove it with `git worktree remove` without `--force` and go on from the start of the step. When it cannot, `fix` SHALL name what prevents it and change nothing. A branch that holds only the specification SHALL be said to hold nothing to correct.
-
-#### Scenario: A finished worktree that holds nothing that is not on the remote
-- **WHEN** the worktree that holds the branch is clean and its `HEAD` is on `origin/<branch>`
-- **THEN** `fix` says so, gives `git worktree remove "<path>"`, asks, and changes no file or label until the person answers
-
-#### Scenario: The worktree has unsaved work
-- **WHEN** the worktree has an uncommitted change or a commit that is not on the remote
-- **THEN** `fix` names it and removes nothing
-
-#### Scenario: Only the specification
-- **WHEN** the branch differs from the base branch only inside the change folder
-- **THEN** `fix` says there is no code to correct and that the way out is to delete the remote branch and build the issue again
 
 ### Requirement: Saving unfinished work tolerates files marked for the diff
 When `fix` saves the working tree in a stash and some new files are marked with intent-to-add (the mark that makes them visible to the diff without staging their content), saving SHALL succeed. It SHALL remove the mark from those files only, so the stash holds their content as untracked files and restoring it gives the files back. A file whose content is really staged SHALL NOT be touched by that step.
@@ -225,3 +199,14 @@ When the last commit of the branch is `wip: stopped by limit (#N)` or a checkpoi
 #### Scenario: The branch ends at a QA rejection
 - **WHEN** the last commit is `wip: rejected by QA`
 - **THEN** `fix` reads the finding as before and does not mention `--resume`
+
+### Requirement: Fix works in the folder of the issue
+`fix` SHALL work in the folder that `issue-folder` chooses for the issue: the one that holds its branch or open review, the current checkout when it is not occupied, or a worktree it creates. It SHALL say which folder in one line when it is not the current one. A worktree it created and in which nothing would be lost SHALL be removed when it ends well.
+
+#### Scenario: A failed go left its worktree
+- **WHEN** `fix` runs for an issue whose branch is checked out in a worktree that a failed `go` kept
+- **THEN** `fix` works in that worktree, with no stop and no question
+
+#### Scenario: Worktree cannot be entered
+- **WHEN** the session cannot enter the folder of the issue
+- **THEN** `fix` stops with the path, changing no file or label

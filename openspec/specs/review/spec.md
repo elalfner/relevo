@@ -828,17 +828,6 @@ When the profile's `review` block names a `serve` command, the agent MAY, with `
 - **WHEN** a stop is asked for a server the agent did not start
 - **THEN** nothing is stopped
 
-### Requirement: A branch held by another worktree stops review before it changes anything
-Before it switches to the branch of the issue, `review` SHALL check whether another worktree holds that branch. If one does, `review` SHALL stop with the issue left as `built`, without changing any file, label or comment, and SHALL name the worktree and its path and how to continue, instead of showing the error of git.
-
-#### Scenario: A failed go left its worktree
-- **WHEN** `review` runs for an issue whose branch is checked out in a worktree that a failed `go` kept
-- **THEN** `review` stops, says that the branch is held by that worktree and gives its path, and the issue stays `built`
-
-#### Scenario: Review in a worktree of its own
-- **WHEN** the person runs `review` in a worktree where the branch of the issue is free
-- **THEN** `review` switches to the branch there and goes on as in the main checkout
-
 ### Requirement: A Supabase review only touches the local database
 For the `supabase` stack the review SHALL run `supabase test db` and `supabase db lint` only against the local containers. A command of the review SHALL NOT carry `--linked` or `--db-url`, SHALL NOT run `supabase link`, `supabase db push`, `supabase db pull`, `supabase db reset --linked` or any command that reaches a remote project, and SHALL NOT read `.env` files or `supabase/.temp`. A `review.test` that names one of those flags SHALL be refused.
 
@@ -1161,29 +1150,6 @@ A line that carries a `FATAL` or `PANIC` level, a deadlock, an out-of-memory mes
 #### Scenario: Server error
 - **WHEN** the slice holds a response with status 500
 - **THEN** the verdict is `REVIEW REJECTED` whatever either list holds
-
-### Requirement: A held branch says whether its worktree can be removed
-When another worktree holds the branch of the issue, `review` SHALL say whether that worktree can be removed. It can be removed when its tree is clean (no change and no untracked file) and every commit of its branch is on the remote branch. `review` SHALL name what prevents the removal when it cannot be done. When it can, `review` SHALL give the command, ask the person, and only on a yes remove the worktree with `git worktree remove` without `--force` and go on from the start of the step. `review` SHALL NOT remove a worktree that the person has not agreed to remove, the main working tree, or the working tree it runs in.
-
-#### Scenario: A finished worktree that holds nothing that is not on the remote
-- **WHEN** the worktree that holds the branch is clean and its `HEAD` is on `origin/<branch>`
-- **THEN** `review` says it holds nothing that is not on the remote, gives `git worktree remove "<path>"` and asks before it removes it, leaving the issue `built` until then
-
-#### Scenario: The person agrees
-- **WHEN** the person answers yes
-- **THEN** `review` removes the worktree without `--force` and goes on to switch to the branch
-
-#### Scenario: The worktree has something of its own
-- **WHEN** the worktree has an uncommitted change, an untracked file or a commit that is not on the remote
-- **THEN** `review` names it, removes nothing, changes no file, label or comment, and says the person can review there or save that work first
-
-#### Scenario: The branch holds only the specification
-- **WHEN** the branch differs from the base branch only inside the change folder
-- **THEN** `review` says there is nothing to review in it and that the way out is to delete the remote branch and build the issue again
-
-#### Scenario: The output the skill already read
-- **WHEN** the check runs
-- **THEN** it still exits 1 and prints the path of the holder on its own line, and exits 0 when the branch is free or held only by the working tree it runs in
 
 ### Requirement: The Compose project in use is compared with the checkout under review
 For a declared adapter with a `compose:` log, `init` and the preflight SHALL read, without changing anything, the working directory that Docker Compose recorded for the running project, and SHALL warn when it is not the folder of the platform being reviewed, naming both folders and the branch of each when it is known. A warning SHALL NOT stop the review. When the running project cannot be found or the working directory is not recorded, the review SHALL say so and go on.
@@ -1551,3 +1517,14 @@ When a review starts in a folder whose `evidence/` holds an ended review of anot
 #### Scenario: Same name twice
 - **WHEN** `evidence/previous/` already holds a folder for that change
 - **THEN** the files go to a new folder and the existing one is untouched
+
+### Requirement: Review works in the folder of the issue
+`review` SHALL work in the folder that `issue-folder` chooses for the issue: the one that holds its branch or open review, the current checkout when it is not occupied, or a worktree it creates. It SHALL say which folder in one line when it is not the current one. A worktree it created and in which nothing would be lost SHALL be removed when it ends well.
+
+#### Scenario: A failed go left its worktree
+- **WHEN** `review` runs for an issue whose branch is checked out in a worktree that a failed `go` kept
+- **THEN** `review` works in that worktree, with no stop and no question
+
+#### Scenario: Worktree cannot be entered
+- **WHEN** the session cannot enter the folder of the issue
+- **THEN** `review` stops with the path, changing no file, label or comment
