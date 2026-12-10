@@ -23,6 +23,7 @@ import { loadConfig } from './lib/config.mjs';
 import { realState } from './lib/build-state.mjs';
 import { runLocal } from './lib/go-local.mjs';
 import { prepareDependencies } from './lib/install-deps.mjs';
+import { setupWorktree } from './lib/worktree-setup.mjs';
 import { recordTreeBaseline } from './lib/tree-baseline.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { localStatus } from './lib/local-status.mjs';
@@ -108,6 +109,7 @@ const result = await runLocal({
     capture: (cmd, cmdArgs, options) => execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: options.cwd, maxBuffer: 64 * 1024 * 1024 }),
     unlink: unlinkSync,
   }),
+  setup: ({ worktree, mainPath }) => setupWorktree({ config: loaded.config, worktree, mainPath, runner: { capture }, exists: existsSync }),
   baseline: recordTreeBaseline,
   removeSettings: (p) => rmSync(p, { force: true }),
   exists: existsSync,

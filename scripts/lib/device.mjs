@@ -37,6 +37,11 @@ export function pickDevice(devices, preferred = null) {
   throw new Error(`several devices are connected (${ready.map((d) => d.serial).join(', ')}): set ANDROID_SERIAL to the one to use`);
 }
 
+/** An Android device is an emulator only when its adb serial starts with `emulator-`; any other is treated as a physical phone. */
+export function isEmulator(serial) {
+  return typeof serial === 'string' && serial.startsWith('emulator-');
+}
+
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,60}$/;
 
 /** Capture names come from a person: only plain file names are accepted, never paths. */

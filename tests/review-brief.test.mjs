@@ -74,13 +74,18 @@ test('Scenario: Plan shown up front - with precheck or verify a fixed note says 
   assert.equal(reviewBrief({ issue, built: BUILT, autopilot: 'off' }), plain);
   const en = reviewBrief({ issue, built: BUILT, autopilot: 'precheck' });
   assert.equal(en, `${plain}\nThe agent walks the lines below first; you confirm every line, and lines about appearance are never marked automatically.`);
+  const esPre = reviewBrief({ issue, built: BUILT, autopilot: 'precheck', language: 'es' }).split('\n').pop();
+  assert.match(esPre, /tú confirmas cada línea, y las líneas sobre apariencia nunca se marcan automáticamente/);
+  const enVerify = reviewBrief({ issue, built: BUILT, autopilot: 'verify' }).split('\n').pop();
+  assert.equal(enVerify, 'The agent walks the lines below first and marks one automatically only when something proved it; you confirm the rest, and lines about appearance are never marked automatically.');
+  assert.doesNotMatch(enVerify, /confirm every line/);
   const es = reviewBrief({ issue, built: BUILT, autopilot: 'verify', language: 'es' }).split('\n').pop();
-  assert.match(es, /tú confirmas cada línea, y las líneas sobre apariencia nunca se marcan automáticamente/);
-  assert.ok(es.length <= MAX_LINE);
+  assert.match(es, /marca una automáticamente solo si algo la comprobó; tú confirmas el resto, y las líneas sobre apariencia nunca se marcan automáticamente/);
+  assert.doesNotMatch(es, /cada línea/);
   const dir = mkdtempSync(join(tmpdir(), 'relevo-brief-'));
   writeFileSync(join(dir, 'body.md'), BODY);
   const cli = spawnSync('node', [new URL('../scripts/review-brief.mjs', import.meta.url).pathname, '--issue', '42', '--title', 'Birthday list', '--body-file', join(dir, 'body.md'), '--autopilot', 'verify'], { encoding: 'utf8' });
-  assert.match(cli.stdout, /you confirm every line/);
+  assert.match(cli.stdout, /you confirm the rest/);
 });
 
 test('Scenario: Autopilot off - an api review has no screen, so the brief says to run the tests and tell the exit code', () => {

@@ -16,11 +16,10 @@ import { parse as parseYaml } from './yaml-lite.mjs';
 import { labelDefinitions, resolveLabelNames } from './labels.mjs';
 import { githubAccess } from './gh-web.mjs';
 import { activeCredentialLine, credentialMode, cloudBuilds, CLOUD_VARIABLE } from './execution-mode.mjs';
-import { platformFolders } from './protected-paths.mjs';
 import { restrictedListFromText } from './restricted-paths.mjs';
 import { restrictedBlockState } from './agent-workflow.mjs';
 import { restrictedFacts } from './restricted-settings.mjs';
-import { SKILL_DIRS, SIZE_BUDGET_BYTES, folderHash, lockDifferences, resolveRoleSkills, skillBudget, skillDirsFor } from './role-skills.mjs';
+import { SIZE_BUDGET_BYTES, resolveRoleSkills, skillBudget, skillDirsFor } from './role-skills.mjs';
 import { adapterFor, targetOf } from './review-adapters.mjs';
 import { onPath } from './on-path.mjs';
 import { OPENSPEC_MINIMUM, OPENSPEC_UPGRADE, openspecTooOld } from './openspec-version.mjs';
@@ -264,7 +263,7 @@ export function recommendedSkillFacts({ stack, platforms, exists, tool, repoTop 
  *   exists(path) -> boolean       read(path) -> string
  *   skillDirs -> directories that may hold skills
  *   repo
- *   git(args) -> stdout (optional)   readFolder(dir) -> [{ path, content }] (optional)   os, pluginRoot (optional)
+ *   git(args) -> stdout (optional)   os, pluginRoot (optional)
  */
 /**
  * Which tools a repository uses, from what is present or declared:
@@ -676,7 +675,6 @@ function gatherPlatforms(f, p, tryRun) {
   f.macos = (p.os ?? process.platform) === 'darwin';
   f.autopilot = null;
   f.roleSkills = null;
-  f.skillLockDifferences = [];
   if (!f.config) return;
 
   const pluginRoot = p.pluginRoot ?? PLUGIN_ROOT;
@@ -854,21 +852,6 @@ function gatherPlatforms(f, p, tryRun) {
         });
       });
     }
-  }
-
-  // The skills lock: each skill folder must still have the hash it was installed with, in the lock file of the folder
-  // that holds it (the root, or a platform: the installer writes the lock where it runs).
-  if (p.readFolder) {
-    const locks = [{ folder: '', lock: 'skills-lock.json', dirs: SKILL_DIRS }, ...platformFolders(f.config.platforms).map((folder) => ({ folder, lock: `${folder}/skills-lock.json`, dirs: SKILL_DIRS.map((d) => `${folder}/${d}`) }))];
-    locks.filter((l) => p.exists(l.lock)).forEach((l) => {
-      const lock = tryRun(() => JSON.parse(p.read(l.lock)), null);
-      const hashes = {};
-      Object.keys(lock?.skills ?? {}).forEach((name) => {
-        const dir = l.dirs.find((d) => p.exists(`${d}/${name}`));
-        hashes[name] = dir ? tryRun(() => folderHash(p.readFolder(`${dir}/${name}`)), null) : null;
-      });
-      lockDifferences(lock, hashes).forEach((name) => f.skillLockDifferences.push(l.folder === '' ? name : { name, folder: l.folder, lock: l.lock }));
-    });
   }
 }
 
@@ -1142,11 +1125,6 @@ function platformChecks(f) {
     } else {
       r.push(warn(`autopilot.${e.name}.adapter`, `review.autopilot is ${f.autopilot.mode}, but a driven review of the stack ${e.stack} (platform ${e.name}) is not available`, 'set review.autopilot to off, or review that platform by hand'));
     }
-  });
-  (f.skillLockDifferences ?? []).forEach((d) => {
-    const name = typeof d === 'string' ? d : d.name;
-    const lock = typeof d === 'string' ? 'skills-lock.json' : d.lock;
-    r.push(warn(typeof d === 'string' ? `skills.lock.${name}` : `skills.lock.${d.folder}.${name}`, `the skill ${name} differs from the hash in ${lock}`, 'review the change to the skill, then run `npx skills` to refresh the lock, or restore the skill'));
   });
   return r;
 }

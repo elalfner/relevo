@@ -42,13 +42,6 @@ if (!localConfig && !repo) {
   }
 }
 
-// Files of a skill folder, for the comparison with skills-lock.json.
-const readFolder = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-  const path = `${dir}/${e.name}`;
-  if (e.isDirectory()) return readFolder(path).map((f) => ({ ...f, path: `${e.name}/${f.path}` }));
-  return e.isFile() ? [{ path: e.name, content: readFileSync(path) }] : [];
-});
-
 const repoTop = (() => {
   try {
     return tool('git', ['rev-parse', '--show-toplevel']).trim() || null;
@@ -73,7 +66,6 @@ const facts = gatherFacts({
   root: process.cwd(),
   restrictedFiles: (list) => findRestrictedFiles(process.cwd(), list),
   readUser: (path) => (existsSync(`${homedir()}/${path}`) ? readFileSync(`${homedir()}/${path}`, 'utf8') : null),
-  readFolder,
   repo,
 });
 const base = localConfig?.branches.base ?? null;

@@ -3,7 +3,7 @@
 //
 // A line is dropped when any of its {{placeholders}} has no value, so optional
 // parts (riskiest area, due time, log link) simply disappear when unknown.
-// Long values are shortened: long logs are linked, never embedded.
+// Long values are shortened: long logs are linked, never embedded. What is missing and the next step line are never cut.
 
 import { shortHash } from './issue-hash.mjs';
 import { stalledMarker } from './stalled-marker.mjs';
@@ -140,7 +140,9 @@ export const CATALOG = {
     needs_spec: [
       '@{{spec_writer}} #{{issue}} "{{title}}" is back with you: the spec needs work',
       '',
-      'What is missing: {{missing}}',
+      'What is missing:',
+      '{{missing}}',
+      '',
       '{{next_line}}',
     ],
     changes_requested: [
@@ -412,7 +414,9 @@ export const CATALOG = {
     needs_spec: [
       '@{{spec_writer}} #{{issue}} "{{title}}" regresa contigo: la spec necesita trabajo',
       '',
-      'Qué falta: {{missing}}',
+      'Qué falta:',
+      '{{missing}}',
+      '',
       '{{next_line}}',
     ],
     changes_requested: [
@@ -1143,6 +1147,11 @@ export function renderMessage(kind, data = {}, language = 'en') {
   if (kind === 'run_no_outcome') values.body = runNoOutcome(values, es);
   if (kind === 'usage_limit_retry') values.body = usageLimitRetry(values, es);
 
+  // What is missing is a list, one point per line, never cut: it is the input of /relevo:issue and /relevo:think.
+  if (kind === 'needs_spec' && present(values.missing)) {
+    values.missing = String(values.missing).split(/\r?\n/).map((l) => l.trim().replace(/^[-*+]\s+/, '')).filter((l) => l !== '').map((l) => `- ${l}`).join('\n');
+  }
+
   // The next step comes from one table. needs-spec depends on why the issue came back, build-failed on what the branch holds.
   if (STATE_OF[kind]) {
     const reason = kind === 'needs_spec' ? values.reason ?? 'missing' : kind === 'build_failed' ? values.recovery ?? (partialPush(values) ? 'partial' : null) ?? (strandedPush(values) ? strandedReason(values) : null) ?? classReason(values) ?? policyStop(values)?.next ?? buildFailedReason(values) : kind === 'toolchain_missing' ? 'toolchain' : kind === 'installed_missing' ? 'installed' : null;
@@ -1235,7 +1244,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
     const names = [...template.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
     const optionalEmpty = names.some((n) => !present(values[n]) && !n.endsWith('_suffix'));
     if (names.length > 0 && optionalEmpty) return;
-    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' || n === 'qa_record_marker' || n === 'qa_commit_marker' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
+    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' || n === 'qa_record_marker' || n === 'qa_commit_marker' || n === 'missing' || n === 'next_line' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
   });
 
   // Collapse repeated blank lines and trim the ends.

@@ -99,3 +99,23 @@ _Avoid_: lost work, dirty worktree, rescue
 **Build report**:
 The one comment of an issue that says how a local build is going and, when it ends, what it consumed. It is edited in place.
 _Avoid_: progress comment, status comment, usage comment
+
+**Occupied checkout**:
+A working folder that holds work or an open review that another issue must not disturb.
+_Avoid_: busy folder, dirty tree
+
+**Open review**:
+A review that has started and has no pull request, recorded result or explicit close yet.
+_Avoid_: active session, pending review
+
+**Reservation**:
+The claim an open review has on something that cannot be shared, such as a device, a port or a local instance.
+_Avoid_: lock, lease
+
+**Capture**:
+An image of the app under review, saved as evidence.
+_Avoid_: screenshot
+
+**Screen reading**:
+The agent looking at the screen to act or to judge. It never proves a checklist line.
+_Avoid_: capture, screenshot

@@ -3,7 +3,6 @@
 //
 // `git(args) -> stdout` is injected (it throws when the command fails) so the logic is tested without a repository.
 
-import { createHash } from 'node:crypto';
 import { ROLES } from './stack-profile.mjs';
 
 export const SKILL_DIRS = ['.agents/skills', '.claude/skills'];
@@ -107,26 +106,4 @@ export function resolveRoleSkills({ role, profile, git, baseRef, allowScripts = 
 export function skillBudget(sizes) {
   const bytes = sizes.reduce((a, b) => a + b, 0);
   return { bytes, over: bytes > SIZE_BUDGET_BYTES };
-}
-
-/**
- * The hash `skills-lock.json` keeps for a skill folder: SHA-256 over its files, sorted by path without regard to
- * case, each contributing its relative path and then its content. `files` is [{ path, content }].
- * (Found by reproducing the `computedHash` of a lock file written by the skills installer.)
- */
-export function folderHash(files) {
-  const h = createHash('sha256');
-  [...files].sort((a, b) => (a.path.toLowerCase() < b.path.toLowerCase() ? -1 : a.path.toLowerCase() > b.path.toLowerCase() ? 1 : 0)).forEach((f) => {
-    h.update(f.path);
-    h.update(f.content);
-  });
-  return h.digest('hex');
-}
-
-/** Names of the skills whose folder hash differs from the one in the lock file. `hashes` maps name to hash (or null when the folder is absent). */
-export function lockDifferences(lock, hashes) {
-  const skills = lock && typeof lock === 'object' && lock.skills && typeof lock.skills === 'object' ? lock.skills : {};
-  return Object.entries(skills)
-    .filter(([name, entry]) => hashes[name] !== undefined && hashes[name] !== null && entry?.computedHash && hashes[name] !== entry.computedHash)
-    .map(([name]) => name);
 }

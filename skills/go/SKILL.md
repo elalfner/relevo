@@ -117,6 +117,7 @@ When `$ARGUMENTS` has `--resume`, add `--resume` to that command: if the kept wo
 - Exit 0: it prints `{"worktree": "<path>", "base": "<base>", "state": "<path>"}`. Enter it with `EnterWorktree` and its `path` (never its `name`, which would branch from the default branch and not from the base of the project). From then on every step, command and agent works in that folder.
 - Exit 4: the session is already in a linked worktree (a run of `go-local.mjs`, or one the person made). Build where you are, make no worktree, and skip the exit below. This worktree is not yours to remove, but after a hand-off (the outcome `built`) free its branch for the review: run `git switch --detach` there, once the branch is pushed and the final report is ready, so `review` can check the branch out elsewhere; not after a failure, which keeps the branch checked out where the work is.
 - Exit 5: the dependencies of the platform of the issue could not be installed (the install failed, its tool is missing, or the folder has no lock file). Relevo installs them itself in a new worktree, from the lock file and with install scripts disabled, before anything runs; here it removed the worktree and nothing was built or claimed. Show its message, which says how to build the issue again, record no failure on the issue, and stop.
+- Exit 6: the setup command of the project (`worktree.setup` in `relevo.yml`, read from the base branch) failed in the new worktree. Relevo removed the worktree and nothing was built or claimed. Show its message, which holds the output of the command, record no failure on the issue, and stop. When the project declares no setup command, the exit-0 message may list, by name, files that the main checkout has and the worktree lacks: pass that line on to the person.
 - Any other exit (for example 3, the worktree of this issue already exists because another run is building it or a failed one left it): show its message and stop without changing anything.
 
 The `state` folder beside the worktrees holds the progress of this build: the scripts that record the progress and the budget find it from the worktree, so you set no variable and prefix no command. The person can read it from another terminal with `node ${CLAUDE_PLUGIN_ROOT}/scripts/go-local.mjs status <issue>`, and the budget guard of "The budget of the run" works as in an unattended run. What an interactive build does not have is a limit for you: there is no turn or cost limit of Relevo on the main agent, because a session cannot set one for itself, and it runs on the model and the context of the session. A build with hard limits is `--local`.
@@ -173,6 +174,8 @@ It checks the configuration, that OpenSpec runs and finds a root for this reposi
 When the failed check is `openspec` (the command line does not run), stop there. Show the install command it gives and do not go on from memory or from reading the code: never write anything under `openspec/changes/` by hand, and never imitate what `openspec` would have produced.
 
 Find the repository name: `$GITHUB_REPOSITORY`, or `gh repo view --json nameWithOwner -q .nameWithOwner` (a files project has none: skip it).
+
+Then run `node ${CLAUDE_PLUGIN_ROOT}/scripts/worktree-cleanup.mjs` and print what it says as it is (it removes the worktrees that Relevo made for closed issues when nothing in them would be lost, and says how much space it freed). It never stops this command: without network it keeps every worktree, and a worktree it cannot remove is named with the reason. It never touches the worktree of this build, which `go` keeps and removes by itself.
 
 ### 1. Plan and claim
 
@@ -250,6 +253,8 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/role-skills.mjs --role qa --platform <platfor
 ```
 
 If `stack-profile.mjs` fails, take the failure path with the reason `profile not resolved` and its message: nothing is committed or pushed, so no branch is left on the remote for the issue, and the `branch_state` is `not_pushed`. `role-skills.mjs` prints each skill as a path or as left out with a reason: give the agent only the paths, and mention the skills left out in your final report.
+
+**A local instance in use.** `go` runs unattended, so it never stops for a reservation. From the folder of the platform run `node ${CLAUDE_PLUGIN_ROOT}/scripts/reservations.mjs check --kind instance --key <folder of the platform> --issue <n>`. On exit `1` (an open review of another issue holds the local instance of that platform) or `3` (the reservations cannot be read) go on with the build and add one line to the final report and the hand-off: that the instance was in use, and by which issue, or that the reservations could not be read. Never stop a server or a stack, and never touch the review that holds it.
 
 ### 3. Specification
 

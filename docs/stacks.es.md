@@ -301,7 +301,7 @@ El agente y QA ejecutan los comandos del perfil, y necesitan que existan las dep
 - Un perfil puede listar skills para los roles `dev`, `qa`, `issue` y `review`. `fix` usa las de `dev` y `qa`.
 - El agente lee el `SKILL.md` de cada una y solo las partes que aplican. Las reglas de Relevo y de tu proyecto mandan sobre cualquier skill.
 - Una skill se usa solo si está en la rama base, si la persona no la reservó para sí con `disable-model-invocation` y si no tiene scripts. Una skill con scripts debe nombrarse una por una en `skills.allow_scripts`.
-- `/relevo:doctor` lista las skills que se dejaron fuera y por qué, avisa cuando las skills de un rol pesan más de 20 KB y avisa cuando una skill ya no coincide con `skills-lock.json`.
+- `/relevo:doctor` lista las skills que se dejaron fuera y por qué, y avisa cuando las skills de un rol pesan más de 20 KB.
 - Una skill que un perfil lista en `requires_skills` es exigida: `/relevo:doctor` falla cuando no está instalada. Una skill en `skills` se le da a ese rol. Un stack puede usar las dos para la misma skill: `supabase` exige `supabase` y `supabase-postgres-best-practices` y se las da a `dev`, `qa` e `issue`. Una skill recomendada es la que el perfil del plugin le da a un rol sin exigirla (las dos de `flutter`): si falta, `/relevo:doctor` informa una nota y la ejecución sigue sin ella.
 - Para apagar una skill del plugin, nómbrala en `skills.disable` de `.relevo/stacks/<stack>.md`; una exigida no se puede apagar.
 - Un perfil también puede listar skills bajo `skills_when_installed`: se le dan al rol cuando su carpeta está en la rama base, y no se informa nada cuando no está. `laravel` y `vue` lo usan, porque las skills que usan dependen de lo que el proyecto instaló.

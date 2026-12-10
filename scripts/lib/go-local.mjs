@@ -159,6 +159,7 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
  * tasks or the newest lens or agent record changes, from the state folder and not from the agent. `dryRun` returns the plan.
  * `dependencies({ issue, worktree }) -> { status: 'none' | 'installed' | 'stop', messages }` installs the dependencies of the platform of the issue
  * (install-deps.mjs) once the worktree exists; on `stop` no agent starts, the worktree is removed and nothing was spent.
+ * `setup({ worktree, mainPath }) -> { status: 'none' | 'ok' | 'stop', messages }` runs the setup command of the project (worktree-setup.mjs) after the install; on `stop` the worktree is removed.
  * `baseline({ worktree, dir })` records the files that the install left changed (tree-baseline.mjs) once the state folder exists, so the preflight and the
  * rescue do not take them for work; a failure of it never stops the build.
  * `rescue({ issue, worktree }) -> { state, commit, detail }` keeps the uncommitted work of a worktree (rescue-local.mjs); `stateTracker` moves the labels of the
@@ -167,7 +168,7 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
  */
 export async function runLocal({
   issue, config, runner, dryRun = false, retry = false, resume = false, agent = null, env: runtimeEnv = {}, exists = () => false, reuse = () => false,
-  prepareSettings = null, removeSettings = null, rescue = null, stateTracker = null,
+  prepareSettings = null, removeSettings = null, rescue = null, stateTracker = null, setup = () => ({ status: 'none', messages: [] }),
   dependencies = () => ({ status: 'none', messages: [] }), baseline = null, tracker = null,
   state = NO_STATE, now = Date.now, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), intervalMs = PRINT_INTERVAL_MS, print = noop,
 }) {
@@ -306,6 +307,20 @@ export async function runLocal({
   const deps = reused ? { status: 'none', messages: [] } : dependencies({ issue: String(issue), worktree: plan.worktree });
   deps.messages.forEach(say);
   if (deps.status === 'stop') {
+    let removed = true;
+    try {
+      runner.capture('git', ['worktree', 'remove', '--force', plan.worktree], { cwd: repoRoot });
+    } catch {
+      removed = false;
+      say(`could not remove the worktree: git worktree remove --force "${plan.worktree}"`);
+    }
+    return { status: 1, worktree: plan.worktree, removed, messages };
+  }
+
+  // The setup command of the project (worktree.setup, read from the base branch) runs before anything else; a failure leaves nothing behind and spends no model.
+  const prepared = reused ? { status: 'none', messages: [] } : setup({ worktree: plan.worktree, mainPath: repoRoot });
+  prepared.messages.forEach(say);
+  if (prepared.status === 'stop') {
     let removed = true;
     try {
       runner.capture('git', ['worktree', 'remove', '--force', plan.worktree], { cwd: repoRoot });

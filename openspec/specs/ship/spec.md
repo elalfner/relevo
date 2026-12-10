@@ -317,17 +317,6 @@ After the merge, `ship` SHALL switch to the base branch, bring it up to date and
 - **WHEN** a command of the tidy fails after the merge
 - **THEN** the failure is reported as a note, the merge, the closed issue and the removed labels are not undone, and the ship is not reported as failed
 
-### Requirement: A branch held by another worktree stops ship before it changes anything
-Before it switches to the branch of the issue, `ship` SHALL check whether another worktree holds that branch. If one does, `ship` SHALL stop without archiving, pushing or merging, and SHALL name the worktree and its path and how to continue, instead of showing the error of git.
-
-#### Scenario: A failed go left its worktree
-- **WHEN** `ship` runs for an issue whose branch is checked out in a worktree that a failed `go` kept
-- **THEN** `ship` stops, says that the branch is held by that worktree and gives its path, and nothing is archived, pushed or merged
-
-#### Scenario: The branch is free
-- **WHEN** no other worktree holds the branch, or only the working tree `ship` runs in does
-- **THEN** `ship` goes on as before
-
 ### Requirement: A transient mergeability state is retried
 When GitHub reports the mergeability of the pull request as not computed yet, the unattended ship SHALL wait and look again, a bounded number of times, before it decides, and SHALL leave the `ship` label on the issue while it waits. A pull request that GitHub reports as conflicting SHALL NOT be waited for. The wait SHALL run inside the existing workflow, with no other permission. When the state is still not computed after the last try, the run SHALL stop like any other stop: it removes the label and comments that GitHub never settled the state and that applying the label again retries.
 
@@ -361,17 +350,6 @@ The comment of a merged unattended ship SHALL name the commit whose checks it re
 #### Scenario: No check at all
 - **WHEN** no check ran on the code and `review.ship_without_ci` is `true`
 - **THEN** the comment says that no check vouched for the code
-
-### Requirement: A held branch says whether its worktree can be removed
-When another worktree holds the branch of the issue, `ship` SHALL say whether that worktree can be removed, on the same terms as `review`: its tree is clean and every commit of its branch is on the remote branch. When it can, `ship` SHALL give the command, ask the person, and only on a yes remove it with `git worktree remove` without `--force` and go on. When it cannot, `ship` SHALL name what prevents it. Until the person answers, and whenever it cannot be removed, nothing SHALL be archived, pushed or merged.
-
-#### Scenario: A finished worktree that holds nothing that is not on the remote
-- **WHEN** the worktree that holds the branch is clean and its `HEAD` is on `origin/<branch>`
-- **THEN** `ship` says so, gives `git worktree remove "<path>"`, asks, and archives, pushes and merges nothing until the person answers
-
-#### Scenario: The worktree has unsaved work
-- **WHEN** the worktree has an uncommitted change or a commit that is not on the remote
-- **THEN** `ship` names it, removes nothing, and archives, pushes and merges nothing
 
 ### Requirement: Checks that are still running are waited for
 When the only reason an unattended ship would stop is that the checks of the approved head have not finished, the run SHALL keep the `ship` label, look again at a regular interval and go on once they have finished and pass. It SHALL NOT wait for a pull request that has any other reason to stop, and SHALL stop at once when a check has failed.
@@ -483,3 +461,14 @@ The check SHALL NOT report a REMOVED name that is absent, an ADDED requirement w
 #### Scenario: Added requirement already synced with the same text
 - **WHEN** an ADDED requirement has exactly the text of the existing one
 - **THEN** the check passes for it
+
+### Requirement: Ship works in the folder of the issue
+`ship` SHALL work in the folder that `issue-folder` chooses for the issue: the one that holds its branch or open review, the current checkout when it is not occupied, or a worktree it creates. It SHALL say which folder in one line when it is not the current one. A worktree it created and in which nothing would be lost SHALL be removed when it ends well.
+
+#### Scenario: A failed go left its worktree
+- **WHEN** `ship` runs for an issue whose branch is checked out in a worktree that a failed `go` kept
+- **THEN** `ship` works in that worktree, with no stop and no question
+
+#### Scenario: Worktree cannot be entered
+- **WHEN** the session cannot enter the folder of the issue
+- **THEN** `ship` stops with the path, archiving, pushing or merging nothing

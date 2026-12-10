@@ -4,6 +4,28 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-10
+
+### Added
+
+- **`review` checks the UI from captures when the agent may drive (#275).** With `review.autopilot` `precheck` or `verify` and the data confirmed as not production, the shot list gets a capture for each checklist line about appearance, and the agent opens those captures on iOS, the web and an Android emulator; on a physical Android phone it judges only the image of the Flutter driver `screenshot` command. What contradicts a line is recorded as a failed precheck with a note; a defect that belongs to no line goes in the final report and blocks nothing; a line only seen on the screen is never marked automatically. On an emulator, after a finder fails twice, the agent may read the screen and tap by coordinates. These limits are instructions to the agent; `docs/security.md` says what it now sees. With `off` nothing is opened or read. `GLOSSARY.md` defines **Capture** and **Screen reading**.
+- **An open review reserves the device, ports and local instance it uses (#273).** Every worktree of the clone reads the reservations. A second review that needs a reserved device stops before it installs, launches or clears anything, names the issue and since when, and offers another device or taking this one, which marks the other review to be tested again. A held port asks for another port; a held local backend instance stops a backend review and asks. `go` goes on and says so in its report. A review that stops being open frees what it reserved. Reservations do not cross clones or machines. New `scripts/reservations.mjs`; `GLOSSARY.md` defines **Reservation**.
+- **`review`, `fix` and `ship` find the folder of the issue and clean up after themselves (#272).** They work in the folder of the clone where the branch or the open review of the issue already is, in the current checkout when it is not occupied, and otherwise in a worktree that Relevo makes without asking, with the dependencies of the platform installed. The stop for a branch held by another worktree is gone. A new optional `worktree.setup` key of `relevo.yml` is a command that runs in every worktree Relevo makes (`go` too), read only from the base branch; without it Relevo names the files the main checkout has and the worktree lacks. A worktree that Relevo made is removed when `review` or `fix` ends well, by `ship` after the merge, and by `status`, `go` and `review` when its issue is closed, only when nothing in it would be lost, and never one that Relevo did not make. In Antigravity, `review` and `fix` make the worktree and stop with its path. New `scripts/issue-folder.mjs` and `scripts/worktree-cleanup.mjs`.
+
+### Fixed
+
+- **A `needs-spec` comment shows what is missing and the next step in full (#276).** "What is missing" is no longer cut at 400 characters and is a list with one point per line; every open question is listed whole instead of the first one cut at 120; the next step line is never cut, in any message. The detail of a finding or a rescue keeps its cap. A `files` project is unchanged.
+- **`review` can drive a Flutter app on Android again (#274).** The autopilot named tools that the Dart and Flutter MCP server does not offer by default. Now the person starts the app with `lib/main_driver.dart` and the agent connects to it, and the audit reads `adb logcat` as a manual review does. In `verify`, the note of the brief now says that the person confirms only the lines that no proof marked automatically.
+- **`review` never changes the branch of an occupied checkout (#271).** Before it changes anything, `review` stops when the folder has uncommitted changes to tracked files, new files in a platform folder or `openspec/`, or an open review of another issue, and gives the `git worktree add` command to review elsewhere (`checkout-check.mjs`). A review is open until its pull request is opened, its result is recorded or `/relevo:review <n> --close` closes it, which returns the issue to `built` and deletes nothing; the evidence of a review that is over is kept in `evidence/previous/` when another starts. `GLOSSARY.md` defines **Occupied checkout** and **Open review**.
+- **`/relevo:doctor` no longer warns that a skill differs from `skills-lock.json` (#270).** The hash the current skills CLI writes cannot be reproduced, so `doctor` reported freshly installed, untouched skills as changed. The comparison is removed and nothing replaces the `skills.lock.*` warning. The skill folders and `skills-lock.json` are still protected paths.
+
+### Known limits
+
+- What the agent may open and read while it drives an app is limited by instructions to the agent, not by a guard.
+- Reservations do not cross clones or machines, and a second review is not queued; there is no separate backend instance per issue.
+- The `needs-spec` comment of a `files` project is still cut as before.
+- In Antigravity, `review` and `fix` make the worktree and stop with its path.
+
 ## [0.22.0] - 2026-12-03
 
 ### Added

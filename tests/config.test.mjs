@@ -811,3 +811,15 @@ test('Scenario: A value outside the closed set - validation names restricted_pat
   });
   assert.equal(loadConfig(`${MINIMAL}restricted_paths_allow: .env\n`).ok, false);
 });
+
+test('Scenario: The worktree setup command is optional - a string, missing, or not a string', () => {
+  const set = loadConfig(`${MINIMAL}worktree:\n  setup: ./prepare.sh\n`);
+  assert.equal(set.ok, true);
+  assert.equal(set.config.worktree.setup, './prepare.sh');
+  const none = loadConfig(MINIMAL);
+  assert.equal(none.ok, true);
+  assert.equal(none.config.worktree.setup, null);
+  const bad = loadConfig(`${MINIMAL}worktree:\n  setup:\n    - one\n    - two\n`);
+  assert.equal(bad.ok, false);
+  assert.ok(bad.errors.some((e) => e.path === 'worktree.setup'));
+});

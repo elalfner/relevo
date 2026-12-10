@@ -472,7 +472,14 @@ test('NEEDS CLARIFICATION in the issue is ambiguous too, and a body with no ques
 test('an ambiguity together with missing parts is still ambiguous, and names both', () => {
   const d = one([issue({ body: '## Open questions\n- which order?\n' })]);
   assert.equal(d.comment.data.reason, 'ambiguous');
-  assert.match(d.comment.data.missing, /WHEN\/THEN.*open question/);
+  assert.match(d.comment.data.missing, /WHEN\/THEN[\s\S]*\n[^\n]*open question/);
+});
+
+test('Scenario: Several open questions - every question is a point, whole, with the clarification marker as its own point', () => {
+  const long = `Which of the ${'very '.repeat(40)}long options should the list use?`;
+  const d = one([issue({ body: `${BODY}\nNEEDS CLARIFICATION: the order\n\n## Open questions\n\n- ${long}\n- Should it be sorted; or not?\n` })]);
+  const points = d.comment.data.missing.split('\n');
+  assert.deepEqual(points.slice(-3), [`an answer to the open question "${long}"`, 'an answer to the open question "Should it be sorted; or not?"', 'the text NEEDS CLARIFICATION resolved']);
 });
 
 // --- Retry of a build-failed issue without a branch (go-retry-build-failed) ---

@@ -4,6 +4,7 @@
 //   node scripts/go-worktree.mjs remove <issue>
 //   exit 0: done   1: git failed   2: bad usage   3: the worktree of the issue already exists   4: already in a linked worktree
 //   exit 5: the dependencies of the platform could not be installed (the worktree was removed; the message says why)
+//   exit 6: the setup command of the project (`worktree.setup`) failed (the worktree was removed; the message shows its output)
 // The skill reads exit 3 and 5 as "stop" and exit 4 as "build where you are".
 // A new worktree gets the dependencies of the platform of the issue before anything else runs in it (lib/install-deps.mjs).
 
@@ -15,6 +16,7 @@ import { loadConfig } from './lib/config.mjs';
 import { createWorktree, EXIT, removeWorktree } from './lib/go-worktree.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
 import { prepareDependencies } from './lib/install-deps.mjs';
+import { setupWorktree } from './lib/worktree-setup.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { recordTreeBaseline } from './lib/tree-baseline.mjs';
 import { resetStateDir } from './lib/worktree-path.mjs';
@@ -31,6 +33,10 @@ const fail = (message, code = EXIT.usage) => {
 
 const runner = {
   capture: (cmd, cmdArgs, options) => execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: options.cwd }),
+};
+
+const setupRunner = {
+  capture: (cmd, cmdArgs, options) => execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: options.cwd, maxBuffer: 64 * 1024 * 1024 }),
 };
 
 let result;
@@ -53,6 +59,7 @@ if (command === 'create') {
       readFile: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
       capture: (cmd, cmdArgs, options) => execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: options.cwd, maxBuffer: 64 * 1024 * 1024 }), unlink: unlinkSync,
     }),
+    setup: ({ worktree, mainPath }) => setupWorktree({ config: loaded.config, worktree, mainPath, runner: setupRunner, exists: existsSync }),
     baseline: recordTreeBaseline,
     // The state folder of an interactive build starts here, with its issue and its start, as a local build's does.
     prepareState: (dir) => resetStateDir(dir) && writeBuildStart(dir, { issue }) });

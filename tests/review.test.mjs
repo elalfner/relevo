@@ -8,7 +8,7 @@ import { checklistFromChange, checklistMarkdown, scenariosFromSpec } from '../sc
 import { auditLog, auditReport, ERROR_CLASSES, filterByApp, linePid, pidsForPackage } from '../scripts/lib/logaudit.mjs';
 import { decidePr, newState, setItem, syncState } from '../scripts/lib/review-state.mjs';
 import { pickReviewer } from '../scripts/lib/reviewers.mjs';
-import { capture, parseDevices, pickDevice, safeCaptureName } from '../scripts/lib/device.mjs';
+import { capture, isEmulator, parseDevices, pickDevice, safeCaptureName } from '../scripts/lib/device.mjs';
 import { openReviewCounts } from '../scripts/lib/github.mjs';
 
 const CLI = (n) => new URL(`../scripts/${n}`, import.meta.url).pathname;
@@ -262,6 +262,14 @@ const ADB_OK = 'List of devices attached\nemulator-5554\tdevice\n\n';
 test('adb devices output is parsed', () => {
   assert.deepEqual(parseDevices(ADB_OK), [{ serial: 'emulator-5554', state: 'device' }]);
   assert.deepEqual(parseDevices('List of devices attached\n* daemon started *\n\n'), []);
+});
+
+test('Scenario: Which kind - only an emulator- serial is an emulator', () => {
+  assert.equal(isEmulator('emulator-5554'), true);
+  assert.equal(isEmulator('R58M123ABC'), false);
+  assert.equal(isEmulator('192.168.1.5:5555'), false);
+  assert.equal(isEmulator(''), false);
+  assert.equal(isEmulator(undefined), false);
 });
 
 test('Scenario: No device - the message tells the person what to do', () => {

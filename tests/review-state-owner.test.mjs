@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decidePr, ownerOf } from '../scripts/lib/review-state.mjs';
@@ -160,4 +160,72 @@ test('owner and decide do not fail on a folder whose specification cannot be rea
   assert.equal(owner.status, 1);
   assert.match(owner.stdout, /it is for the change issue-a, not no-specs/);
   assert.equal(w.run('decide', nospec).status, 1);
+});
+
+// ---------- a review ends, and its evidence is kept apart (keep-occupied-checkout-in-review)
+
+test('Scenario: a state with no `ended`, even one an earlier version wrote, is open', async () => {
+  const { isOpen, endReview, reopenReview } = await import('../scripts/lib/review-state.mjs');
+  assert.equal(isOpen({ kind: 'device', items: [] }), true);
+  const s = endReview({ kind: 'device', items: [] }, 'pr', new Date('2026-12-08T10:00:00Z'));
+  assert.deepEqual(s.ended, { how: 'pr', at: '2026-12-08T10:00:00.000Z' });
+  assert.equal(isOpen(s), false);
+  assert.equal(isOpen(reopenReview(s)), true);
+  assert.throws(() => endReview({}, 'expired'), /ends as one of pr, passed, failed, closed/);
+});
+
+test('Scenario: Ended state of another issue - owner exits 3, init keeps the old evidence apart and starts the new state', () => {
+  const w = world();
+  const a = w.change('issue-a', 'Alpha one');
+  const b = w.change('issue-b', 'Beta one');
+  assert.equal(w.run('init', a).status, 0);
+  writeFileSync(join(w.dir, 'evidence', '01_initial.png'), 'old image');
+  mkdirSync(join(w.dir, 'evidence', 'servers'), { recursive: true });
+  writeFileSync(join(w.dir, 'evidence', 'servers.json'), '{}');
+  assert.equal(w.run('end', 'closed').status, 0);
+  assert.equal(w.run('owner', b).status, 3);
+  const init = w.run('init', b);
+  assert.equal(init.status, 0, init.stderr);
+  assert.match(init.stdout, /kept apart in .*previous.issue-a/);
+  assert.equal(readFileSync(join(w.dir, 'evidence', 'previous', 'issue-a', '01_initial.png'), 'utf8'), 'old image');
+  assert.equal(JSON.parse(readFileSync(join(w.dir, 'evidence', 'previous', 'issue-a', 'review-state.json'), 'utf8')).ended.how, 'closed');
+  assert.equal(JSON.parse(w.read()).change, 'issue-b');
+  assert.equal(existsSync(join(w.dir, 'evidence', 'servers.json')), true, 'the record of the servers stays');
+  assert.equal(existsSync(join(w.dir, 'evidence', '01_initial.png')), false);
+});
+
+test('Scenario: Same name twice - the files go to a new folder and the existing one is untouched', () => {
+  const w = world();
+  const a = w.change('issue-a', 'Alpha one');
+  const b = w.change('issue-b', 'Beta one');
+  const c = w.change('issue-c', 'Gamma one');
+  mkdirSync(join(w.dir, 'evidence', 'previous', 'issue-a'), { recursive: true });
+  writeFileSync(join(w.dir, 'evidence', 'previous', 'issue-a', 'keep.txt'), 'kept');
+  w.run('init', a);
+  w.run('end', 'pr');
+  assert.equal(w.run('init', b).status, 0);
+  assert.equal(existsSync(join(w.dir, 'evidence', 'previous', 'issue-a-2', 'review-state.json')), true);
+  assert.equal(readFileSync(join(w.dir, 'evidence', 'previous', 'issue-a', 'keep.txt'), 'utf8'), 'kept');
+  w.run('end', 'closed');
+  assert.equal(w.run('init', c).status, 0);
+  assert.equal(existsSync(join(w.dir, 'evidence', 'previous', 'issue-b', 'review-state.json')), true);
+});
+
+test('Scenario: State of another issue - an open review is still refused and left as it is', () => {
+  const w = world();
+  const a = w.change('issue-a', 'Alpha one');
+  const b = w.change('issue-b', 'Beta one');
+  w.run('init', a);
+  const before = w.read();
+  assert.equal(w.run('init', b).status, 2);
+  assert.equal(w.run('owner', b).status, 1);
+  assert.equal(w.read(), before);
+});
+
+test('Scenario: Reviewing again after a fix - reopen makes an ended review open', () => {
+  const w = world();
+  w.run('init', w.change('issue-a', 'Alpha one'));
+  w.run('end', 'pr');
+  assert.equal(w.run('reopen').status, 0);
+  assert.equal(JSON.parse(w.read()).ended, undefined);
 });
