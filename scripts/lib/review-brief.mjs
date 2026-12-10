@@ -11,6 +11,7 @@ const LABELS = {
   en: {
     asked: 'Asked', outcome: 'Outcome', first: 'Check first', count: (s, e) => `To check: ${s} scenario(s), ${e} edge case(s)`,
     autopilot: 'The agent walks the lines below first; you confirm every line, and lines about appearance are never marked automatically.',
+    autopilotVerify: 'The agent walks the lines below first and marks one automatically only when something proved it; you confirm the rest, and lines about appearance are never marked automatically.',
     apiOff: 'There is nothing to see on a screen here: run the project\'s tests yourself, tell me the exit code (ran <exit code>), and confirm each line.',
     apiAuto: 'The agent runs the existing test of each line it finds and never writes one; you confirm every line, and a line with no test stays for you.',
     dbOff: 'There is nothing to see on a screen here: run `supabase test db` yourself against the local stack, tell me the exit code (ran <exit code>), and confirm each line.',
@@ -19,6 +20,7 @@ const LABELS = {
   es: {
     asked: 'Se pidió', outcome: 'Resultado', first: 'Revisa primero', count: (s, e) => `Por revisar: ${s} escenario(s), ${e} caso(s) borde`,
     autopilot: 'El agente recorre primero las líneas de abajo; tú confirmas cada línea, y las líneas sobre apariencia nunca se marcan automáticamente.',
+    autopilotVerify: 'El agente recorre primero las líneas de abajo y marca una automáticamente solo si algo la comprobó; tú confirmas el resto, y las líneas sobre apariencia nunca se marcan automáticamente.',
     apiOff: 'Aquí no hay nada que ver en una pantalla: corre tú los tests del proyecto, dime el código de salida (ran <código>) y confirma cada línea.',
     apiAuto: 'El agente corre el test que ya existe para cada línea que encuentre y nunca escribe uno; tú confirmas cada línea, y una línea sin test se queda para ti.',
     dbOff: 'Aquí no hay nada que ver en una pantalla: corre tú `supabase test db` contra el stack local, dime el código de salida (ran <código>) y confirma cada línea.',
@@ -60,7 +62,7 @@ export function firstSentences(text, max = MAX_SENTENCES) {
 /**
  * issue  { number, title, body }
  * built  the text of the `built` comment, when there is one (the risk line is taken from it)
- * autopilot  review.autopilot; with precheck or verify a fixed note says the person still confirms every line
+ * autopilot  review.autopilot; with precheck a fixed note says the person confirms every line; with verify the note says the person confirms the lines no proof marked
  * kind  the kind of the review adapter; an api review has no screen, so its note says what the person and the agent do instead
  * stack  the stack of the platform; for an api review of `supabase` the note speaks of pgTAP files and the local stack
  * Returns the brief as a string of about five lines.
@@ -80,7 +82,7 @@ export function reviewBrief({ issue, built = '', language = 'en', autopilot = 'o
   if (notes.length) lines.push(language === 'es' ? `QA dejó ${notes.length} nota(s) pendientes en el checklist` : `QA left ${notes.length} note(s) pending in the checklist`);
   const driving = ['precheck', 'verify'].includes(autopilot);
   const db = stack === 'supabase';
-  const noteText = kind === 'api' ? (db ? (driving ? L.dbAuto : L.dbOff) : (driving ? L.apiAuto : L.apiOff)) : (driving ? L.autopilot : '');
+  const noteText = kind === 'api' ? (db ? (driving ? L.dbAuto : L.dbOff) : (driving ? L.apiAuto : L.apiOff)) : (driving ? (autopilot === 'verify' ? L.autopilotVerify : L.autopilot) : '');
   const note = noteText ? `\n${noteText}` : '';
   return `${lines.map(cap).join('\n')}${note}`;
 }

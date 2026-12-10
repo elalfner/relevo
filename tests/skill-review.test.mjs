@@ -253,11 +253,14 @@ test('Scenario: Precheck / Verify - the person confirms every line in precheck, 
 });
 
 test('the Flutter driver rules are written down', () => {
-  ['launch_app', 'connect_dart_tooling_daemon', 'flutter_driver', 'get_runtime_errors', 'get_app_logs', 'hot_reload', 'enableFlutterDriverExtension'].forEach((t) => assert.match(autopilot, new RegExp(t)));
-  assert.match(autopilot, /never pass `timeout` to `flutter_driver`/);
+  ['dtd', 'flutter_driver_command', 'get_runtime_errors', 'hot_reload', 'enableFlutterDriverExtension', 'lib/main_driver.dart', 'adb logcat'].forEach((t) => assert.match(autopilot, new RegExp(t)));
+  ['connect_dart_tooling_daemon', 'get_app_logs'].forEach((t) => assert.doesNotMatch(autopilot, new RegExp(t)));
+  assert.match(autopilot, /never call `launch_app`/);
+  assert.match(autopilot, /if `dtd` finds no running app, ask them to start it again and drive nothing/);
+  assert.match(autopilot, /never pass `timeout` to `flutter_driver_command`/);
   assert.match(autopilot, /never by coordinates/);
   assert.match(autopilot, /if a finder fails twice, stop driving and go back to manual for that line/);
-  assert.match(autopilot, /if it does not answer or is empty the audit is inconclusive/);
+  assert.match(autopilot, /if it is empty the audit is inconclusive/);
 });
 
 test('Scenario: Origin not allowed / Script reaches the file system - QA reads the script before the runner, the runner is the only way to run it', () => {
