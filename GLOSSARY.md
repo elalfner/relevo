@@ -111,3 +111,11 @@ _Avoid_: active session, pending review
 **Reservation**:
 The claim an open review has on something that cannot be shared, such as a device, a port or a local instance.
 _Avoid_: lock, lease
+
+**Capture**:
+An image of the app under review, saved as evidence.
+_Avoid_: screenshot
+
+**Screen reading**:
+The agent looking at the screen to act or to judge. It never proves a checklist line.
+_Avoid_: capture, screenshot
