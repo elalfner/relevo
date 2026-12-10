@@ -264,7 +264,7 @@ test('build_failed rejects an unknown branch state and an existing branch withou
 
 test('Scenario: Spec returned with a reason - missing gives /relevo:issue', () => {
   const text = renderMessage('needs_spec', BACK);
-  assert.match(text, /What is missing:\n- edge cases\n/);
+  assert.match(text, /What is missing:\n- edge cases\n\nYour next step/);
   assert.match(text, /Your next step: \/relevo:issue 31: complete what is missing, then approve it with ready again and request the build: relevo:go, or \/relevo:go 31 on your machine\./);
   assert.equal(renderMessage('needs_spec', { ...BACK, reason: 'missing' }), text, 'missing is the default');
 });
@@ -320,7 +320,7 @@ test('Scenario: pushed, kept and existing keep their next step', () => {
 test('the platform message of the previous change no longer exists: a missing platform is a missing part of the spec', () => {
   assert.throws(() => renderMessage('platform', { issue: 1, actor: 'a', platforms: 'x' }), /unknown message kind "platform"/);
   const text = renderMessage('needs_spec', { spec_writer: 'a', issue: 3, title: 'T', missing: 'Platform: line naming one of the platforms of relevo.yml (web, api)', reason: 'missing' });
-  assert.match(text, /What is missing:\n- Platform: line naming one of the platforms of relevo\.yml \(web, api\)\n/);
+  assert.match(text, /What is missing:\n- Platform: line naming one of the platforms of relevo\.yml \(web, api\)\n\nYour next step/);
 });
 
 test('Scenario: No credential - the cloud_not_configured message names the local command and both secrets, in both languages', () => {
@@ -1059,7 +1059,7 @@ test('without the stranded mark (a cloud run) the comment stays as it is, and a 
 test('Scenario: What is missing is a list - one point per line, in both languages, with a ";" inside a point kept whole', () => {
   const missing = 'task "1.1 A" changes CLAUDE.md, a protected path; Allow-paths: never allows it, so a person makes that edit\nan answer to the open question "Which one?"';
   const en = renderMessage('needs_spec', { ...BACK, missing });
-  assert.match(en, /What is missing:\n- task "1\.1 A" changes CLAUDE\.md, a protected path; Allow-paths: never allows it, so a person makes that edit\n- an answer to the open question "Which one\?"\nYour next step/);
+  assert.match(en, /What is missing:\n- task "1\.1 A" changes CLAUDE\.md, a protected path; Allow-paths: never allows it, so a person makes that edit\n- an answer to the open question "Which one\?"\n\nYour next step/);
   assert.match(renderMessage('needs_spec', { ...BACK, missing }, 'es'), /Qué falta:\n- task "1\.1 A".*\n- an answer to the open question/);
 });
 
@@ -1073,7 +1073,7 @@ test('Scenario: What is missing is long - every point whole, no truncation note'
 test('missing with no line break, or a single point, is one whole line of the list', () => {
   const one = 'y'.repeat(900);
   const text = renderMessage('needs_spec', { ...BACK, missing: one });
-  assert.ok(text.includes(`What is missing:\n- ${one}\n`));
+  assert.ok(text.includes(`What is missing:\n- ${one}\n\nYour next step`));
   assert.doesNotMatch(text, /truncated/);
 });
 

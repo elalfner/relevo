@@ -142,6 +142,7 @@ export const CATALOG = {
       '',
       'What is missing:',
       '{{missing}}',
+      '',
       '{{next_line}}',
     ],
     changes_requested: [
@@ -415,6 +416,7 @@ export const CATALOG = {
       '',
       'Qué falta:',
       '{{missing}}',
+      '',
       '{{next_line}}',
     ],
     changes_requested: [
