@@ -414,3 +414,11 @@ test('the pattern as template needs the Pattern: line of the issue', () => {
   assert.equal(checkSpecStage({ tasksText: tasks }).decision, 'needs-spec');
   assert.equal(checkSpecStage({ tasksText: tasks, hasPattern: true }).decision, 'ok');
 });
+
+test('missingText gives one finding per line, and a point with a semicolon stays on one line', () => {
+  const r = specStage(['Declarar el error en .relevo/stacks/nhost.md', 'Declarar el error en .relevo/stacks/other.md'], { allow: ['.relevo/stacks/nhost.md'] });
+  const lines = missingText(r).split('\n');
+  assert.equal(lines.length, r.findings.length);
+  assert.ok(lines.length >= 2);
+  assert.ok(lines.some((l) => /; Allow-paths: never allows it, so a person makes that edit/.test(l)));
+});

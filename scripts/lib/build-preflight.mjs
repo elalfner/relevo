@@ -167,7 +167,7 @@ export function checkSpecStage({ tasksText, allow = [], rulesFile = null, platfo
 
 // ---------------------------------------------------------------- text for the comment
 
-/** The "what is missing" text of the needs-spec comment: one line per finding, in English, with the reason of each. */
+/** The "what is missing" text of the needs-spec comment: one line per finding, separated by line breaks, in English, with the reason of each. */
 export function missingText(result) {
   const lines = result.findings.map((f) => {
     if (f.kind === 'reference') return `${f.name}: ${f.detail}`;
@@ -179,7 +179,7 @@ export function missingText(result) {
     const note = f.allowed ? '; Allow-paths: never allows it, so a person makes that edit and the task leaves it out' : '';
     return `task "${f.task}" changes ${f.path}, ${why}${note}`;
   });
-  return lines.join('; ');
+  return lines.join('\n');
 }
 
 /** The part of an issue that a stage needs, for callers that have only the body. */

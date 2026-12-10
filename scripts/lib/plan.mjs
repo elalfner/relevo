@@ -345,9 +345,9 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
         .map((r) => `a Depends-on that names ${r}, which is not in links of relevo.yml (${linked.length ? linked.join(', ') : 'no repository is linked'})`),
     ];
     // A question left open in the issue is an ambiguity, not a missing part: the writer has to decide, not just add text.
-    const openQuestion = parsed.openQuestions[0]?.replace(/^[-*+]\s+/, '').slice(0, 120);
+    const openQuestions = parsed.openQuestions.map((q) => q.replace(/^[-*+]\s+/, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
     const ambiguity = [
-      ...(openQuestion ? [`an answer to the open question "${openQuestion}"`] : []),
+      ...openQuestions.map((q) => `an answer to the open question "${q}"`),
       ...(parsed.needsClarification ? ['the text NEEDS CLARIFICATION resolved'] : []),
     ];
     const missing = [...parsed.missing, ...(platform.ok ? [] : [platform.message]), ...linkProblems, ...ambiguity];
@@ -358,7 +358,7 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
         assign: [specWriter],
         comment: {
           kind: 'needs_spec',
-          data: { spec_writer: specWriter, issue: issue.number, title: issue.title, missing: missing.join('; '), reason: ambiguity.length > 0 ? 'ambiguous' : 'missing' },
+          data: { spec_writer: specWriter, issue: issue.number, title: issue.title, missing: missing.join('\n'), reason: ambiguity.length > 0 ? 'ambiguous' : 'missing' },
         },
       });
     };
