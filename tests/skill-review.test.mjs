@@ -256,6 +256,7 @@ test('the Flutter driver rules are written down', () => {
   ['dtd', 'flutter_driver_command', 'get_runtime_errors', 'hot_reload', 'enableFlutterDriverExtension', 'lib/main_driver.dart', 'adb logcat'].forEach((t) => assert.match(autopilot, new RegExp(t)));
   ['connect_dart_tooling_daemon', 'get_app_logs'].forEach((t) => assert.doesNotMatch(autopilot, new RegExp(t)));
   assert.match(autopilot, /never call `launch_app`/);
+  assert.match(autopilot, /whose workspace root is the folder of the platform; never to another project's/);
   assert.match(autopilot, /if `dtd` finds no running app, ask them to start it again and drive nothing/);
   assert.match(autopilot, /never pass `timeout` to `flutter_driver_command`/);
   assert.match(autopilot, /never by coordinates/);
