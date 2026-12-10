@@ -15,4 +15,4 @@
 ## 4. Integration
 
 - [x] 4.1 Run the repository's test suite and `openspec validate fix-android-autopilot-tools --strict`
-- [ ] 4.2 On an Android device or emulator with a Flutter app, run a review with `precheck` and check that the agent connects to and drives the app that you started
+- [x] 4.2 On an Android device or emulator with a Flutter app, run a review with `precheck` and check that the agent connects to and drives the app that you started
