@@ -11,13 +11,15 @@ const OUTPUT_TOKENS = 1500; // assumed size of one lens report, for the estimate
 const tokensOf = (text) => Math.ceil(text.length / 4);
 
 export function parseArgs(argv) {
-  const o = { lenses: LENSES, cases: null, dryRun: false, yes: false, withoutRule: null, withSkill: null, out: null, model: null, priceIn: null, priceOut: null, maxBudgetUsd: 1 };
+  const o = { lenses: LENSES, cases: null, dryRun: false, yes: false, withoutRule: null, withSkill: null, out: null, model: null, priceIn: null, priceOut: null, maxBudgetUsd: 1, singleAgent: false };
+  let lensGiven = false;
   const val = (i, name) => { if (i + 1 >= argv.length) throw new Error(`${name} needs a value`); return argv[i + 1]; };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--dry-run') o.dryRun = true;
     else if (a === '--yes') o.yes = true;
-    else if (a === '--lens') { o.lenses = val(i, a).split(',').map((s) => s.trim()); i++; }
+    else if (a === '--single-agent') o.singleAgent = true;
+    else if (a === '--lens') { lensGiven = true; o.lenses = val(i, a).split(',').map((s) => s.trim()); i++; }
     else if (a === '--cases') { o.cases = val(i, a); i++; }
     else if (a === '--without-rule') { o.withoutRule = val(i, a); i++; }
     else if (a === '--with-skill') { o.withSkill = val(i, a); i++; }
@@ -29,6 +31,8 @@ export function parseArgs(argv) {
     else throw new Error(`unknown option ${a}`);
   }
   for (const l of o.lenses) if (!LENSES.includes(l)) throw new Error(`unknown lens ${l}`);
+  if (o.singleAgent && lensGiven) throw new Error('--lens cannot be used with --single-agent: the single agent always reviews the five categories');
+  if (o.singleAgent && o.model) throw new Error('--model cannot be used with --single-agent: the lenses use the model of their agent files and the single agent runs with sonnet and with opus');
   if (!(o.maxBudgetUsd > 0)) throw new Error('--max-budget-usd must be a number greater than zero');
   return o;
 }
@@ -135,10 +139,80 @@ export function selectCases(all, opts) {
   return cs;
 }
 
+
+// ---- single-agent mode: one QA agent against the lenses, on the same cases
+
+export const SINGLE_MODELS = ['sonnet', 'opus'];
+export const SINGLE_EFFORT = 'high';
+export const SINGLE_CAPS = { maxTurns: 60, maxBudgetUsd: 5 };
+
+export const SINGLE_PREAMBLE = `You are the QA reviewer of this change: one reviewer that does the work of five lenses (spec, security, code, interface and bugs). Below are the instructions of each lens, exactly as the lenses receive them. Apply all of them to the change. Where a lens says that something belongs to another lens and is not yours to review, that line does not apply to you: you are every lens. Your first line is QA PASSED or QA REJECTED. Every finding carries a line \`Lens: <category>\`, where <category> is spec, security, code, interface or bugs: the lens whose instructions the finding comes from.`;
+
+/** Whether the stack has an interface, read from its profile (`interface: none` means it has none). */
+export function stackHasInterface(stack, root = process.cwd()) {
+  try {
+    const m = readFileSync(join(root, 'stacks', `${stack}.md`), 'utf8').match(/^interface:\s*(\S+)/m);
+    return Boolean(m) && m[1] !== 'none';
+  } catch {
+    return false;
+  }
+}
+
+/** The lenses that a build would activate for a case. */
+export const lensesFor = (c, root = process.cwd()) => LENSES.filter((l) => l !== 'interface' || stackHasInterface(c.meta.stack, root));
+
+/** The prompt of the single agent, composed from the lens files as they are now; nothing is copied. */
+export function singleAgentPrompt(opts, root = process.cwd()) {
+  const parts = [SINGLE_PREAMBLE];
+  const disallowed = new Set();
+  for (const lens of LENSES) {
+    const info = readLens(lens, root);
+    info.disallowedTools.forEach((t) => disallowed.add(t));
+    parts.push(`# Instructions of the ${lens} lens\n\n${lensPrompt(info.body, opts, root)}`);
+  }
+  return { text: parts.join('\n\n---\n\n'), disallowedTools: [...disallowed] };
+}
+
+const FINDING_START = /^\s*\d+[.)]\s/;
+const LENS_TAG = /^\s*(?:[-*+]\s+)?(?:\*\*)?Lens(?:\*\*)?\s*[:=]\s*(?:\*\*)?\s*`?([A-Za-z]+)/im;
+
+/** Judges the report of the single agent: found only when the finding that matches carries the category of the case. */
+export function judgeSingle(report, expected, category) {
+  const lines = report.trimStart().split('\n');
+  const rejected = lines[0].trim() === 'QA REJECTED';
+  const none = { rejected, matched: false, wrongCategory: false, category: null, confirmed: false };
+  if (!rejected) return none;
+  const blocks = [];
+  for (const line of lines.slice(1)) {
+    if (FINDING_START.test(line) || blocks.length === 0) blocks.push(line);
+    else blocks[blocks.length - 1] += `\n${line}`;
+  }
+  const re = new RegExp(expected.finding, 'i');
+  const hits = blocks.filter((b) => re.test(b));
+  if (hits.length === 0) return none;
+  const tagOf = (b) => LENS_TAG.exec(b)?.[1].toLowerCase() ?? null;
+  const right = hits.find((b) => tagOf(b) === category);
+  if (right) return { rejected, matched: true, wrongCategory: false, category, confirmed: LABEL_LINE.exec(right)?.[1].toUpperCase() === 'CONFIRMED' };
+  return { rejected, matched: false, wrongCategory: true, category: tagOf(hits[0]), confirmed: false };
+}
+
 export function estimate(cases, opts, root = process.cwd()) {
   const bodies = {};
   let inTok = 0;
   let runs = 0;
+  if (opts.singleAgent) {
+    const single = singleAgentPrompt(opts, root).text;
+    for (const l of LENSES) bodies[l] = lensPrompt(readLens(l, root).body, opts, root);
+    for (const c of cases) {
+      for (const files of [c.bad, c.good]) {
+        for (const l of lensesFor(c, root)) { inTok += tokensOf(casePrompt(bodies[l], files)); runs++; }
+        for (let i = 0; i < SINGLE_MODELS.length; i++) { inTok += tokensOf(casePrompt(single, files)); runs++; }
+      }
+    }
+    const outTok = runs * OUTPUT_TOKENS;
+    const usd = opts.priceIn != null && opts.priceOut != null ? (inTok * opts.priceIn + outTok * opts.priceOut) / 1e6 : null;
+    return { runs, inTok, outTok, usd, repeatsMayAdd: true };
+  }
   for (const c of cases) {
     bodies[c.meta.lens] ??= lensPrompt(readLens(c.meta.lens, root).body, opts, root);
     for (const files of [c.bad, c.good]) {
@@ -183,34 +257,160 @@ export async function evaluate(cases, opts, runner, root = process.cwd(), now = 
   return { rows, per, total: sum('cost'), totalSeconds: sum('seconds') };
 }
 
+const sumOf = (xs, f) => xs.reduce((s, x) => s + f(x), 0);
+
+// Runs one thing; when its first result is unexpected it runs twice more and the majority of the three counts.
+async function runUnit(call, runner, now, outcomeOf) {
+  const runs = [];
+  const once = async () => {
+    const started = now();
+    const r = await runner(call);
+    const seconds = Math.max(0, (now() - started) / 1000);
+    runs.push({ ...outcomeOf(r), cost: r.cost ?? 0, seconds, turns: r.turns ?? null, report: r.report ?? '' });
+  };
+  await once();
+  const repeated = runs[0].unexpected;
+  if (repeated) { await once(); await once(); }
+  const counts = {};
+  for (const r of runs) counts[r.key] = (counts[r.key] ?? 0) + 1;
+  const chosen = repeated ? runs.find((r) => counts[r.key] >= 2) ?? runs[0] : runs[0];
+  return { ...chosen, cost: sumOf(runs, (r) => r.cost), seconds: sumOf(runs, (r) => r.seconds), turns: runs.map((r) => r.turns), repeated };
+}
+
+/**
+ * The single-agent mode: on every case, every lens that a build would activate and one QA agent per model. The lenses are
+ * judged as before (their own lens finds the defect; any lens that rejects a good variant flags it). The single agent finds the
+ * defect only with the category of the case. A case-side with an unexpected result runs twice more and the majority counts.
+ */
+export async function evaluateSingle(cases, opts, runner, root = process.cwd(), now = Date.now) {
+  const lensInfo = Object.fromEntries(LENSES.map((l) => { const i = readLens(l, root); return [l, { ...i, text: lensPrompt(i.body, opts, root) }]; }));
+  const single = singleAgentPrompt(opts, root);
+  const rows = [];
+  for (const c of cases) {
+    const hasInterface = stackHasInterface(c.meta.stack, root);
+    const row = { id: c.id, lens: c.meta.lens, lenses: { bad: {}, good: {} }, single: {} };
+    for (const variant of ['bad', 'good']) {
+      for (const lens of lensesFor(c, root)) {
+        const own = lens === c.meta.lens;
+        const info = lensInfo[lens];
+        row.lenses[variant][lens] = await runUnit(
+          { lens, model: info.model, effort: info.effort, disallowedTools: info.disallowedTools, caseId: c.id, variant, prompt: casePrompt(info.text, c[variant]), lensText: info.text, stack: c.meta.stack, files: c[variant] },
+          runner, now,
+          (r) => {
+            const j = judge(r.report ?? '', c.meta.expected);
+            if (variant === 'good') return { ...j, key: j.rejected ? 'flagged' : 'passed', unexpected: j.rejected };
+            return { ...j, confirmed: own && confirmedOf(r.report ?? '', j), own, key: j.matched ? 'found' : 'missed', unexpected: own && !j.matched };
+          },
+        );
+      }
+      for (const model of SINGLE_MODELS) {
+        row.single[model] ??= {};
+        row.single[model][variant] = await runUnit(
+          { lens: 'single', single: true, model, effort: SINGLE_EFFORT, disallowedTools: single.disallowedTools, caseId: c.id, variant, prompt: casePrompt(single.text, c[variant]), lensText: single.text, stack: c.meta.stack, files: c[variant], wantsRules: hasInterface, category: c.meta.lens, ...SINGLE_CAPS },
+          runner, now,
+          (r) => {
+            if (r.cut) return { rejected: false, matched: false, wrongCategory: false, confirmed: false, cut: true, key: 'cut', unexpected: false };
+            if (variant === 'good') { const rejected = (r.report ?? '').trimStart().split('\n')[0].trim() === 'QA REJECTED'; return { rejected, matched: false, wrongCategory: false, confirmed: false, key: rejected ? 'flagged' : 'passed', unexpected: rejected }; }
+            const j = judgeSingle(r.report ?? '', c.meta.expected, c.meta.lens);
+            return { ...j, key: j.matched ? 'found' : j.wrongCategory ? 'wrong' : 'missed', unexpected: !j.matched };
+          },
+        );
+      }
+    }
+    rows.push(row);
+  }
+  return { mode: 'single', rows, ...aggregateSingle(rows) };
+}
+
+function aggregateSingle(rows) {
+  const sideNames = ['lenses', ...SINGLE_MODELS.map((m) => `single-${m}`)];
+  const sides = Object.fromEntries(sideNames.map((n) => [n, { found: 0, wrong: 0, flagged: 0, cut: 0, confirmed: 0, cost: 0, seconds: 0, per: {} }]));
+  const lists = { wrongCategory: [], flagged: [], cut: [], turns: [], repeated: [] };
+  const bump = (side, cat, key, n = 1) => { sides[side][key] += n; const p = (sides[side].per[cat] ??= { cases: 0, found: 0, wrong: 0, flagged: 0, cut: 0, confirmed: 0, cost: 0, seconds: 0 }); p[key] += n; };
+  for (const r of rows) {
+    for (const side of sideNames) (sides[side].per[r.lens] ??= { cases: 0, found: 0, wrong: 0, flagged: 0, cut: 0, confirmed: 0, cost: 0, seconds: 0 }).cases++;
+    // The lenses side: the slowest lens of each case and variant, since a build runs them together.
+    for (const variant of ['bad', 'good']) {
+      const units = Object.entries(r.lenses[variant]);
+      bump('lenses', r.lens, 'cost', sumOf(units, ([, u]) => u.cost));
+      bump('lenses', r.lens, 'seconds', Math.max(...units.map(([, u]) => u.seconds)));
+      for (const [lens, u] of units) {
+        if (u.repeated) lists.repeated.push({ side: 'lenses', caseId: r.id, variant, lens });
+        if (variant === 'good' && u.key === 'flagged') lists.flagged.push({ side: 'lenses', caseId: r.id, by: lens, report: u.report });
+      }
+      if (variant === 'bad') {
+        const own = r.lenses.bad[r.lens];
+        if (own.matched) bump('lenses', r.lens, 'found');
+        if (own.confirmed) bump('lenses', r.lens, 'confirmed');
+      } else if (units.some(([, u]) => u.key === 'flagged')) bump('lenses', r.lens, 'flagged');
+    }
+    for (const model of SINGLE_MODELS) {
+      const side = `single-${model}`;
+      for (const variant of ['bad', 'good']) {
+        const u = r.single[model][variant];
+        bump(side, r.lens, 'cost', u.cost);
+        bump(side, r.lens, 'seconds', u.seconds);
+        lists.turns.push({ side, caseId: r.id, variant, turns: u.turns, cut: u.key === 'cut' });
+        if (u.repeated) lists.repeated.push({ side, caseId: r.id, variant });
+        if (u.key === 'cut') { bump(side, r.lens, 'cut'); lists.cut.push({ side, caseId: r.id, variant, turns: u.turns }); continue; }
+        if (variant === 'bad') {
+          if (u.key === 'found') { bump(side, r.lens, 'found'); if (u.confirmed) bump(side, r.lens, 'confirmed'); }
+          if (u.key === 'wrong') { bump(side, r.lens, 'wrong'); lists.wrongCategory.push({ side, caseId: r.id, tagged: u.category, report: u.report }); }
+        } else if (u.key === 'flagged') { bump(side, r.lens, 'flagged'); lists.flagged.push({ side, caseId: r.id, by: model, report: u.report }); }
+      }
+    }
+  }
+  for (const n of sideNames) sides[n].costDiffPct = n === 'lenses' || sides.lenses.cost === 0 ? null : ((sides[n].cost - sides.lenses.cost) / sides.lenses.cost) * 100;
+  return { sides, ...lists, total: sumOf(sideNames, (n) => sides[n].cost) };
+}
+
 // Stub that spends nothing: rejects every bad variant with the expected text, passes every good one.
 // `miss` lists case ids whose bad variant it passes; `falsePositive` lists case ids whose good variant it rejects.
-export function stubRunner({ miss = [], falsePositive = [], cases }) {
+export function stubRunner({ miss = [], falsePositive = [], wrongCategory = [], cut = [], crossFalsePositive = [], cases }) {
   const byId = Object.fromEntries(cases.map((c) => [c.id, c]));
-  return async ({ caseId, variant }) => {
+  const finding = (c) => `${c.meta.description} (${c.meta.expected.finding.split('|')[0].replace(/\\/g, '')})`;
+  return async ({ caseId, variant, lens, single, model }) => {
     const c = byId[caseId];
+    if (single) {
+      if (cut.includes(caseId)) return { report: '', cost: 0, turns: 60, cut: true };
+      const reject = variant === 'bad' ? !miss.includes(caseId) : falsePositive.includes(caseId);
+      const tag = wrongCategory.includes(caseId) ? (c.meta.lens === 'spec' ? 'code' : 'spec') : c.meta.lens;
+      const label = c.meta.lens === 'bugs' ? '   Label: CONFIRMED\n' : '';
+      return { report: reject ? `QA REJECTED\n1. ${finding(c)}\n   Lens: ${tag}\n${label}` : 'QA PASSED\n', cost: 0, turns: model === 'opus' ? 9 : 7 };
+    }
+    // A lens on the case of another lens: it passes unless the test says that it flags the good variant.
+    if (lens && lens !== c.meta.lens) return { report: variant === 'good' && crossFalsePositive.includes(`${lens}>${caseId}`) ? `QA REJECTED\n1. not in this change (${lens})\n` : 'QA PASSED\n', cost: 0 };
     const reject = variant === 'bad' ? !miss.includes(caseId) : falsePositive.includes(caseId);
     const label = c.meta.lens === 'bugs' ? '   Label: CONFIRMED\n' : '';
-    return { report: reject ? `QA REJECTED\n1. ${c.meta.description} (${c.meta.expected.finding.split('|')[0].replace(/\\/g, '')})\n${label}` : 'QA PASSED\n', cost: 0 };
+    return { report: reject ? `QA REJECTED\n1. ${finding(c)}\n${label}` : 'QA PASSED\n', cost: 0 };
   };
 }
 
 export function claudeRunner(spawn, { maxTurns = 12, maxBudgetUsd = 1, make = materialize, rulesFor = interfaceRules } = {}) {
-  return async ({ lens, stack, lensText, files, model, disallowedTools = [] }) => {
-    const args = ['-p', '--output-format', 'json', '--max-turns', String(maxTurns), '--max-budget-usd', String(maxBudgetUsd), '--allowedTools', 'Read,Grep,Glob,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(git show:*)'];
+  return async ({ lens, stack, lensText, files, model, effort, disallowedTools = [], wantsRules, maxTurns: callTurns, maxBudgetUsd: callBudget }) => {
+    const args = ['-p', '--output-format', 'json', '--max-turns', String(callTurns ?? maxTurns), '--max-budget-usd', String(callBudget ?? maxBudgetUsd), '--allowedTools', 'Read,Grep,Glob,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(git show:*)'];
     if (model) args.push('--model', model);
+    if (effort) args.push('--effort', effort);
     // --allowedTools only grants permissions: this is what takes the tools of the agent file away, as a real launch does.
     if (disallowedTools.length) args.push('--disallowedTools', disallowedTools.join(','));
     const cwd = make(files);
-    const prompt = `${lensText}\n\n${orchestratorNote(files, lens === 'interface' ? rulesFor(stack, files) : '')}`;
+    const prompt = `${lensText}\n\n${orchestratorNote(files, (wantsRules ?? lens === 'interface') ? rulesFor(stack, files) : '')}`;
     const r = spawn('claude', args, { input: prompt, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, cwd });
-    if (r.status !== 0) throw new Error(`claude failed: ${(r.stderr || '').slice(0, 300)}`);
-    const out = JSON.parse(r.stdout);
-    return { report: out.result ?? '', cost: out.total_cost_usd ?? 0 };
+    let out = null;
+    try { out = JSON.parse(r.stdout); } catch { /* not JSON: handled below */ }
+    // A call that stops at its caps is a cut, not a failure of the run.
+    const cut = /^error_max_(turns|budget)/.test(out?.subtype ?? '');
+    if (r.status !== 0 && !cut) throw new Error(`claude failed: ${(r.stderr || '').slice(0, 300)}`);
+    if (!out) throw new Error('claude gave no JSON');
+    const res = { report: out.result ?? '', cost: out.total_cost_usd ?? 0 };
+    if (out.num_turns != null) res.turns = out.num_turns;
+    if (cut) res.cut = true;
+    return res;
   };
 }
 
 export function renderReport(result, opts, est, date) {
+  if (result.mode === 'single') return renderSingleReport(result, opts, est, date);
   const lines = [`# Lens evaluation ${date}`, '', `- Mode: ${opts.dryRun ? 'dry run (stub, no model)' : 'real'}`, `- Model: ${opts.model ?? 'the one of each lens file'}`,
     `- Rule removed: ${opts.withoutRule ?? 'none'}`, `- Skill added: ${opts.withSkill ?? 'none'}`,
     `- Estimated cost: ${est.usd == null ? `${est.inTok} input tokens, ${est.outTok} output tokens (no prices given)` : `${est.usd.toFixed(2)} USD`}`, '',
@@ -229,6 +429,37 @@ export function renderReport(result, opts, est, date) {
     lines.push('', '## What the lens said where the result was not the expected one', '');
     for (const [title, text] of odd) lines.push(`### ${title}`, '', '```', cut(text), '```', '');
   }
+  return `${lines.join('\n')}\n`;
+}
+
+const SIDE_LABEL = { lenses: 'The lenses', 'single-sonnet': 'Single agent, sonnet (high)', 'single-opus': 'Single agent, opus (high)' };
+const pct = (v) => (v == null ? 'n/a' : `${v >= 0 ? '+' : ''}${v.toFixed(1)} %`);
+
+function renderSingleReport(result, opts, est, date) {
+  const names = Object.keys(result.sides);
+  const cut = (t) => String(t ?? '').trim().slice(0, 1500);
+  const lines = [`# Lens evaluation, single-agent mode, ${date}`, '', `- Mode: ${opts.dryRun ? 'dry run (stub, no model)' : 'real'}`,
+    '- Lenses: every lens a build would activate, with the model and effort of its agent file',
+    '- Single agent: `sonnet` at `high` effort and `opus` at `high` effort, caps of 60 turns and 5 USD per call',
+    `- Estimated cost: ${est.usd == null ? `${est.inTok} input tokens, ${est.outTok} output tokens (no prices given)` : `${est.usd.toFixed(2)} USD`}; repeated cases may have added runs`, '',
+    '| Side | Defects found | Found with the wrong category | Good variants flagged | Cut calls | Total cost (USD) | Cost vs the lenses | Time (s) |', '| --- | --- | --- | --- | --- | --- | --- | --- |'];
+  const cases = result.rows.length;
+  for (const n of names) { const s = result.sides[n]; lines.push(`| ${SIDE_LABEL[n]} | ${s.found}/${cases} | ${s.wrong} | ${s.flagged} | ${s.cut} | ${s.cost.toFixed(2)} | ${pct(s.costDiffPct)} | ${s.seconds.toFixed(1)} |`); }
+  lines.push('', 'Time of the lenses: the slowest lens of each case, since a build runs them together. Time of the single agent: the sum of its calls.', '', '## Per category', '',
+    '| Category | Side | Defects found | Wrong category | Good variants flagged | Cut calls | Cost (USD) | Time (s) |', '| --- | --- | --- | --- | --- | --- | --- | --- |');
+  for (const cat of [...new Set(result.rows.map((r) => r.lens))]) for (const n of names) { const p = result.sides[n].per[cat]; lines.push(`| ${cat} | ${SIDE_LABEL[n]} | ${p.found}/${p.cases} | ${p.wrong} | ${p.flagged} | ${p.cut} | ${p.cost.toFixed(2)} | ${p.seconds.toFixed(1)} |`); }
+  const bugs = names.map((n) => [n, result.sides[n].per.bugs]).filter(([, p]) => p);
+  if (bugs.length) lines.push('', ...bugs.map(([n, p]) => `${SIDE_LABEL[n]}: ${p.confirmed} of the ${p.found} bugs defects found were labelled CONFIRMED (this stays outside the figures above).`));
+  lines.push('', '## Found with the wrong category', '');
+  lines.push(...(result.wrongCategory.length ? result.wrongCategory.flatMap((w) => [`### ${w.caseId} (${SIDE_LABEL[w.side]}, tagged ${w.tagged ?? 'with no category'})`, '', '```', cut(w.report), '```', '']) : ['None.', '']));
+  lines.push('## Good variants flagged', '');
+  lines.push(...(result.flagged.length ? result.flagged.flatMap((f) => [`### ${f.caseId} (${SIDE_LABEL[f.side]}, by ${f.by})`, '', '```', cut(f.report), '```', '']) : ['None.', '']));
+  lines.push('## Cut calls', '');
+  lines.push(...(result.cut.length ? result.cut.map((c) => `- ${c.caseId} (${SIDE_LABEL[c.side]}, ${c.variant}): cut after ${c.turns.join(', ')} turns`) : ['None.']), '', '## Turns of each call of the single agent', '', '| Case | Variant | Side | Turns |', '| --- | --- | --- | --- |');
+  for (const t of result.turns) lines.push(`| ${t.caseId} | ${t.variant} | ${SIDE_LABEL[t.side]} | ${t.turns.map((x) => x ?? 'n/a').join(', ')}${t.cut ? ' (cut)' : ''} |`);
+  lines.push('', '## Cases repeated', '');
+  lines.push(...(result.repeated.length ? result.repeated.map((r) => `- ${r.caseId} (${SIDE_LABEL[r.side]}, ${r.variant}${r.lens ? `, lens ${r.lens}` : ''}): ran twice more, the majority of three counts`) : ['None.']), '',
+    'These are figures only. A person classifies each good variant flagged as a fault of the agent or of the case before anything is decided.', '');
   return `${lines.join('\n')}\n`;
 }
 

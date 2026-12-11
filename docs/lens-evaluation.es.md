@@ -95,3 +95,20 @@ Cumple el umbral de más abajo (todos los defectos encontrados, ninguna variante
 ## Volver a ejecutarla
 
 `node scripts/eval-lenses.mjs --lens code,security --cases "state-update|unescaped" --max-budget-usd 0.25` imprime una estimación y pregunta antes de gastar uso de modelo. `--dry-run` usa un stub y no gasta nada. `--without-rule <texto>` quita las líneas de la lente que contienen el texto, y `--with-skill <archivo>` añade una skill, para ver cuánto vale una regla o una skill. El informe recoge lo que dijo una lente donde el resultado no fue el esperado.
+
+## Comparar un solo agente de QA con las cinco lentes
+
+Las lentes nunca se midieron contra el agente de QA único que las precedió. `--single-agent` añade esa comparación a esta evaluación, sin cambiar cómo `go`, `fix` o `review` ejecutan QA. No registra ningún resultado: una persona la ejecuta, lee el informe y decide.
+
+`node scripts/eval-lenses.mjs --single-agent --dry-run` ejecuta el modo con el stub y no gasta nada. Sin `--dry-run` imprime una estimación que cuenta las ejecuciones de ambos lados, avisa de que los casos repetidos pueden añadir ejecuciones y pregunta antes de gastar.
+
+- **Las lentes.** En cada caso se ejecuta cada lente que una construcción activaría, con el modelo y el esfuerzo de su archivo de agente; la lente de interfaz solo se ejecuta cuando el stack del caso tiene interfaz.
+- **El agente único.** Se ejecuta en cada caso una vez con `sonnet` y otra con `opus`, ambos con esfuerzo `high`, con topes de 60 turnos y 5 USD por llamada. Su prompt es el texto de los cinco archivos `agents/qa-*.md` tal cual, tras un preámbulo que dice que son un solo revisor, que las líneas que dejan trabajo a otra lente no se aplican y que cada hallazgo lleva `Lens: <categoría>`. Se ejecuta sin las herramientas que las lentes no permiten y recibe las reglas de interfaz cuando el stack del caso tiene interfaz. El prompt se compone en el momento de ejecutar, así que sigue cada cambio de una lente.
+- **Encontrado.** Un defecto cuenta como encontrado solo cuando su hallazgo lleva la categoría del caso. Un defecto encontrado con otra categoría cuenta como no encontrado y el informe lo lista como "encontrado con la categoría equivocada". La etiqueta `CONFIRMED` de la lente `bugs` se informa como antes, fuera de este recuento.
+- **Variantes buenas marcadas.** Cada rechazo de una variante buena cuenta en ambos lados, también el de una lente que rechaza el caso de otra, y el informe lo lista con el texto del informe que lo marcó. Una persona clasifica cada uno como fallo del agente o del caso antes de usar las cifras.
+- **Llamadas cortadas.** Una llamada del agente único que se detiene en sus topes se informa como "cortada", no como no encontrada, y el informe da los turnos que usó cada llamada.
+- **Repeticiones.** Un caso con un resultado inesperado en cualquiera de los lados (un defecto no encontrado o una variante buena marcada) se ejecuta dos veces más en ese lado, cuenta la mayoría de los tres resultados y el informe nombra los casos repetidos.
+- **El informe.** Para las lentes y para cada modelo del agente único: defectos encontrados, defectos encontrados con la categoría equivocada, variantes buenas marcadas, coste total, la diferencia de coste frente a las lentes en porcentaje y los segundos (para las lentes, la lente más lenta de cada caso). No da veredicto.
+- **Opciones.** `--cases` selecciona los mismos casos para ambos lados. `--lens` y `--model` se rechazan con este modo: el agente único siempre revisa las cinco categorías y cada lado conserva sus modelos.
+
+Los casos son sembrados y aislados, así que son más fáciles que un diff real: aprobar es una señal, no una prueba.

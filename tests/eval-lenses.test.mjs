@@ -237,3 +237,188 @@ test('the label line is read with a bullet or bold markers, as a lens writes it 
   assert.equal(confirmedOf('QA REJECTED\n1. a valid zero is replaced\n   **Label:** CONFIRMED\n', j), true);
   assert.equal(confirmedOf('QA REJECTED\n1. a valid zero is replaced\n   - Label: `PLAUSIBLE`\n', j), false);
 });
+
+// ---- the single-agent mode (single-agent-lens-evaluation)
+
+import { evaluateSingle, singleAgentPrompt, judgeSingle, lensesFor, renderReport, SINGLE_PREAMBLE } from '../scripts/lib/lens-eval.mjs';
+import { cpSync, writeFileSync } from 'node:fs';
+
+const singleOpts = (extra = []) => parseArgs(['--single-agent', ...extra]);
+const singleCases = (extra = []) => selectCases(loadCases(), singleOpts(extra));
+
+test('the single-agent mode refuses --lens and --model, and a dry run of it spends nothing', () => {
+  assert.equal(singleOpts().singleAgent, true);
+  assert.throws(() => parseArgs(['--single-agent', '--lens', 'code']), /the single agent always reviews the five categories/);
+  assert.throws(() => parseArgs(['--single-agent', '--model', 'haiku']), /--model cannot be used/);
+  const refused = run(['--single-agent', '--lens', 'code', '--dry-run']);
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /always reviews the five categories/);
+  const out = mkdtempSync(join(tmpdir(), 'lens-eval-single-'));
+  const r = run(['--single-agent', '--dry-run', '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /repeated cases may add runs/);
+  const md = readFileSync(join(out, readdirSync(out).find((f) => f.endsWith('.md'))), 'utf8');
+  assert.match(md, /Single agent, sonnet/);
+  assert.match(md, /Single agent, opus/);
+  assert.match(md, /\| bugs \| The lenses \|/);
+  assert.doesNotMatch(md, /verdict:|passes the rule|meets the rule/i);
+});
+
+test('--cases selects the same cases for both sides', async () => {
+  const opts = singleOpts(['--cases', 'vue']);
+  const cases = selectCases(loadCases(), opts);
+  const result = await evaluateSingle(cases, opts, stubRunner({ cases }));
+  assert.deepEqual(result.rows.map((r) => r.id), cases.map((c) => c.id));
+  assert.ok(result.rows.every((r) => r.single.sonnet && r.single.opus && Object.keys(r.lenses.bad).length > 0));
+});
+
+test('every lens a build would activate runs on every case, the interface lens only for a stack with an interface', async () => {
+  const cases = singleCases();
+  const seen = [];
+  const stub = stubRunner({ cases });
+  await evaluateSingle(cases, singleOpts(), async (call) => { seen.push(call); return stub(call); });
+  for (const c of cases) {
+    const lenses = lensesFor(c);
+    assert.equal(lenses.includes('interface'), c.meta.stack !== 'supabase' && c.meta.stack !== 'nhost');
+    const ran = seen.filter((s) => s.caseId === c.id && s.variant === 'bad' && !s.single).map((s) => s.lens);
+    assert.deepEqual(ran, lenses);
+    const singles = seen.filter((s) => s.caseId === c.id && s.variant === 'bad' && s.single);
+    assert.deepEqual(singles.map((s) => [s.model, s.effort, s.maxTurns, s.maxBudgetUsd, s.wantsRules]), ['sonnet', 'opus'].map((m) => [m, 'high', 60, 5, lenses.includes('interface')]));
+  }
+  assert.ok(cases.some((c) => !lensesFor(c).includes('interface')), 'a case without an interface exists');
+});
+
+test('the prompt of the single agent is the five lens files after a preamble, and follows a change of a lens file', () => {
+  const opts = singleOpts();
+  const { text, disallowedTools } = singleAgentPrompt(opts);
+  assert.ok(text.startsWith(SINGLE_PREAMBLE));
+  assert.match(SINGLE_PREAMBLE, /one reviewer/);
+  assert.match(SINGLE_PREAMBLE, /does not apply/);
+  assert.match(SINGLE_PREAMBLE, /Lens: <category>/);
+  for (const lens of ['spec', 'security', 'code', 'interface', 'bugs']) assert.ok(text.includes(readLens(lens).body), `${lens} is there as it is`);
+  assert.ok(disallowedTools.includes('Write') && disallowedTools.includes('Edit'));
+  const root = mkdtempSync(join(tmpdir(), 'lens-eval-root-'));
+  cpSync('agents', join(root, 'agents'), { recursive: true });
+  writeFileSync(join(root, 'agents/qa-code.md'), `${readFileSync('agents/qa-code.md', 'utf8')}\nA NEW LINE OF THE CODE LENS\n`);
+  assert.ok(!text.includes('A NEW LINE OF THE CODE LENS'));
+  assert.ok(singleAgentPrompt(opts, root).text.includes('A NEW LINE OF THE CODE LENS'));
+});
+
+test('the single agent finds a defect only with the category of the case', () => {
+  const expected = { finding: 'zero' };
+  assert.equal(judgeSingle('QA REJECTED\n1. a valid zero is replaced\n   Lens: bugs\n   Label: CONFIRMED\n', expected, 'bugs').matched, true);
+  assert.equal(judgeSingle('QA REJECTED\n1. a valid zero is replaced\n   Lens: bugs\n   Label: CONFIRMED\n', expected, 'bugs').confirmed, true);
+  const wrong = judgeSingle('QA REJECTED\n1. a valid zero is replaced\n   Lens: code\n', expected, 'bugs');
+  assert.deepEqual([wrong.matched, wrong.wrongCategory, wrong.category], [false, true, 'code']);
+  assert.equal(judgeSingle('QA REJECTED\n1. a valid zero is replaced\n', expected, 'bugs').wrongCategory, true, 'no tag is not the category');
+  assert.deepEqual(judgeSingle('QA REJECTED\n1. naming\n   Lens: bugs\n', expected, 'bugs').matched, false);
+  assert.equal(judgeSingle('QA PASSED', expected, 'bugs').rejected, false);
+});
+
+test('a wrong category counts as missed and is listed apart; a cut is not a miss and its turns are reported', async () => {
+  const cases = singleCases(['--cases', 'security']);
+  const [a, b] = cases.map((c) => c.id);
+  const opts = singleOpts(['--cases', 'security']);
+  const result = await evaluateSingle(cases, opts, stubRunner({ cases, wrongCategory: [a], cut: [b] }));
+  const s = result.sides['single-sonnet'];
+  assert.equal(s.found, cases.length - 2);
+  assert.equal(s.wrong, 1);
+  assert.equal(s.cut, 2, 'both variants of the cut case');
+  assert.deepEqual(result.wrongCategory.filter((w) => w.side === 'single-sonnet').map((w) => w.caseId), [a]);
+  assert.ok(result.cut.every((c) => c.caseId === b && c.turns[0] === 60));
+  const md = renderReport(result, opts, estimate(cases, opts), '2026-12-11');
+  assert.match(md, /## Found with the wrong category[\s\S]*Lens: |## Found with the wrong category[\s\S]*tagged /);
+  assert.match(md, new RegExp(`${b} \\(Single agent, sonnet \\(high\\), bad\\): cut after 60 turns`));
+  assert.match(md, /\| Case \| Variant \| Side \| Turns \|/);
+});
+
+test('a good variant flagged counts on both sides, across lenses, with the report that flagged it', async () => {
+  const cases = singleCases();
+  const code = cases.find((c) => c.meta.lens === 'code');
+  const sec = cases.find((c) => c.meta.lens === 'security');
+  const opts = singleOpts();
+  const result = await evaluateSingle(cases, opts, stubRunner({ cases, falsePositive: [sec.id], crossFalsePositive: [`security>${code.id}`] }));
+  assert.equal(result.sides.lenses.flagged, 2);
+  assert.equal(result.sides['single-opus'].flagged, 1);
+  const cross = result.flagged.find((f) => f.caseId === code.id);
+  assert.equal(cross.by, 'security');
+  assert.match(cross.report, /QA REJECTED/);
+  assert.match(renderReport(result, opts, estimate(cases, opts), '2026-12-11'), /### .* \(The lenses, by security\)/);
+});
+
+test('an unexpected result runs twice more and the majority of three counts, and the report names the case', async () => {
+  const cases = singleCases(['--cases', 'code/']);
+  const id = cases[0].id;
+  const opts = singleOpts(['--cases', 'code/']);
+  const stub = stubRunner({ cases });
+  const calls = {};
+  const flaky = async (call) => {
+    const key = `${call.model}|${call.variant}|${call.lens}`;
+    calls[key] = (calls[key] ?? 0) + 1;
+    // the single agent on sonnet misses the bad variant once, then finds it twice
+    if (call.single && call.model === 'sonnet' && call.variant === 'bad' && calls[key] === 1) return { report: 'QA PASSED\n', cost: 0.5, turns: 3 };
+    return { ...(await stub(call)), cost: 1 };
+  };
+  const result = await evaluateSingle(cases, opts, flaky);
+  assert.equal(calls['sonnet|bad|single'], 3);
+  assert.equal(calls['opus|bad|single'], 1);
+  assert.equal(result.sides['single-sonnet'].found, 1, 'the majority found it');
+  assert.ok(result.repeated.some((r) => r.side === 'single-sonnet' && r.caseId === id && r.variant === 'bad'));
+  const md = renderReport(result, opts, estimate(cases, opts), '2026-12-11');
+  assert.match(md, new RegExp(`- ${id} \\(Single agent, sonnet \\(high\\), bad\\): ran twice more`));
+  // a two-to-one majority for the miss counts as a miss
+  const always = async (call) => (call.single && call.model === 'sonnet' && call.variant === 'bad' ? { report: 'QA PASSED\n', cost: 0 } : stub(call));
+  assert.equal((await evaluateSingle(cases, opts, always)).sides['single-sonnet'].found, 0);
+});
+
+test('the report gives the figures of the rule, the cost difference in percent and the seconds, and no verdict', async () => {
+  const cases = singleCases(['--cases', 'code/|spec/vue']);
+  const opts = singleOpts(['--cases', 'code/|spec/vue']);
+  let t = 0;
+  const stub = stubRunner({ cases });
+  const costs = async (call) => ({ ...(await stub(call)), cost: call.single ? 0.5 : 0.1 });
+  const result = await evaluateSingle(cases, opts, costs, process.cwd(), () => (t += 1000));
+  const lensCost = result.sides.lenses.cost;
+  const single = result.sides['single-sonnet'];
+  assert.equal(single.cost, cases.length * 2 * 0.5);
+  assert.ok(Math.abs(single.costDiffPct - ((single.cost - lensCost) / lensCost) * 100) < 1e-9);
+  const md = renderReport(result, opts, estimate(cases, opts), '2026-12-11');
+  assert.match(md, /Cost vs the lenses/);
+  assert.match(md, /\+\d+\.\d %/);
+  assert.match(md, /the slowest lens of each case/);
+  assert.doesNotMatch(md, /verdict:|passes the rule|meets the rule/i);
+});
+
+test('the estimate counts the runs of both sides and says repeated cases may add runs', () => {
+  const cases = singleCases();
+  const e = estimate(cases, singleOpts());
+  const expected = cases.reduce((n, c) => n + 2 * (lensesFor(c).length + 2), 0);
+  assert.equal(e.runs, expected);
+  assert.equal(e.repeatsMayAdd, true);
+  assert.ok(e.runs <= 150 + 60);
+  assert.equal(estimate(cases, parseArgs([])).repeatsMayAdd, undefined);
+});
+
+test('the real runner gives the single agent its caps, its effort and the interface rules, and reports a cut call', async () => {
+  const c = loadCases().find((x) => x.id === 'interface/vue/form-labels');
+  const seen = [];
+  const spawn = (cmd, args, o) => {
+    seen.push({ args, input: o.input });
+    return seen.length === 2
+      ? { status: 1, stdout: JSON.stringify({ subtype: 'error_max_turns', num_turns: 61, total_cost_usd: 2 }) }
+      : { status: 0, stdout: JSON.stringify({ result: 'QA PASSED', total_cost_usd: 0.3, num_turns: 8 }) };
+  };
+  const call = { lens: 'single', single: true, stack: 'vue', lensText: 'LENS', files: c.bad, model: 'opus', effort: 'high', disallowedTools: ['Write'], wantsRules: true, maxTurns: 60, maxBudgetUsd: 5 };
+  const ok = await claudeRunner(spawn)(call);
+  assert.deepEqual(ok, { report: 'QA PASSED', cost: 0.3, turns: 8 });
+  const a = seen[0].args;
+  assert.equal(a[a.indexOf('--max-turns') + 1], '60');
+  assert.equal(a[a.indexOf('--max-budget-usd') + 1], '5');
+  assert.equal(a[a.indexOf('--effort') + 1], 'high');
+  assert.match(seen[0].input, /Interface rules for QA/);
+  const cutResult = await claudeRunner(spawn)(call);
+  assert.deepEqual(cutResult, { report: '', cost: 2, turns: 61, cut: true });
+  const none = await claudeRunner((cmd, args, o) => { seen.push({ input: o.input }); return { status: 0, stdout: JSON.stringify({ result: 'QA PASSED' }) }; })({ ...call, wantsRules: false });
+  assert.ok(none.report);
+  assert.doesNotMatch(seen.at(-1).input, /Interface rules for QA/);
+});

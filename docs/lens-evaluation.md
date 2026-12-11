@@ -95,3 +95,20 @@ It meets the threshold below (every defect found, no good variant flagged). Thre
 ## Run it again
 
 `node scripts/eval-lenses.mjs --lens code,security --cases "state-update|unescaped" --max-budget-usd 0.25` prints an estimate and asks before it spends model usage. `--dry-run` uses a stub and spends nothing. `--without-rule <text>` removes the lines of the lens that contain the text, and `--with-skill <file>` adds a skill, to see what a rule or a skill is worth. The report names what a lens said wherever a result was not the expected one.
+
+## Compare one QA agent with the five lenses
+
+The lenses were never measured against the single QA agent that preceded them. `--single-agent` adds that comparison to this evaluation, without changing how `go`, `fix` or `review` run QA. It records no result: a person runs it, reads the report and decides.
+
+`node scripts/eval-lenses.mjs --single-agent --dry-run` runs the mode with the stub and spends nothing. Without `--dry-run` it prints an estimate that counts the runs of both sides, says that repeated cases may add runs, and asks before it spends.
+
+- **The lenses.** On every case, every lens that a build would activate runs, with the model and effort of its agent file; the interface lens runs only when the stack of the case has an interface.
+- **The single agent.** It runs on every case once with `sonnet` and once with `opus`, both at `high` effort, with caps of 60 turns and 5 USD per call. Its prompt is the text of the five `agents/qa-*.md` files as they are, after a preamble that says they are one reviewer, that the lines leaving work to another lens do not apply and that every finding carries `Lens: <category>`. It runs without the tools the lenses disallow and receives the interface rules when the stack of the case has an interface. The prompt is composed at run time, so it follows every change of a lens.
+- **Found.** A defect counts as found only when its finding carries the category of the case. A defect found with another category counts as missed and the report lists it as "found with the wrong category". The `CONFIRMED` label of the `bugs` lens is reported as before, outside this count.
+- **Good variants flagged.** Every rejection of a good variant counts on both sides, a lens that rejects the case of another lens included, and the report lists it with the text of the report that flagged it. A person classifies each one as a fault of the agent or of the case before using the figures.
+- **Cut calls.** A call of the single agent that stops at its caps is reported as "cut", not as missed, and the report gives the turns each call used.
+- **Repeats.** A case with an unexpected result on either side (a defect missed or a good variant flagged) runs twice more on that side, the majority of the three results counts and the report names the cases that were repeated.
+- **The report.** For the lenses and for each model of the single agent: defects found, defects found with the wrong category, good variants flagged, total cost, the cost difference against the lenses in percent and the seconds (for the lenses, the slowest lens of each case). It gives no verdict.
+- **Options.** `--cases` selects the same cases for both sides. `--lens` and `--model` are refused with this mode: the single agent always reviews the five categories, and each side keeps its own models.
+
+The cases are seeded and isolated, so they are easier than a real diff: a pass is a signal, not a proof.
