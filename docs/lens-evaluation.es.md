@@ -96,6 +96,8 @@ Cumple el umbral de más abajo (todos los defectos encontrados, ninguna variante
 
 `node scripts/eval-lenses.mjs --lens code,security --cases "state-update|unescaped" --max-budget-usd 0.25` imprime una estimación y pregunta antes de gastar uso de modelo. `--dry-run` usa un stub y no gasta nada. `--without-rule <texto>` quita las líneas de la lente que contienen el texto, y `--with-skill <archivo>` añade una skill, para ver cuánto vale una regla o una skill. El informe recoge lo que dijo una lente donde el resultado no fue el esperado.
 
+Cada llamada terminada se guarda en `calls.jsonl` en la carpeta del informe, que la ejecución imprime al empezar. Indica la carpeta con `--out <dir>`, fuera del directorio temporal si tiene que durar, y vuelve a ejecutar el mismo comando para continuar después de una parada: solo se ejecuta lo que falta, y una llamada cuyo prompt, modelo o presupuesto cambió se ejecuta de nuevo. Una llamada que falla se intenta una vez más. Un límite de uso, o un segundo fallo, detiene la ejecución con el motivo que imprimió `claude`. La estimación también cuenta las llamadas reutilizadas.
+
 ## Comparar un solo agente de QA con las cinco lentes
 
 Las lentes nunca se midieron contra el agente de QA único que las precedió. `--single-agent` añade esa comparación a esta evaluación, sin cambiar cómo `go`, `fix` o `review` ejecutan QA. No registra ningún resultado: una persona la ejecuta, lee el informe y decide.

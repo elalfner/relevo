@@ -1,6 +1,7 @@
 // Evaluation of the QA lenses on seeded defects. Opt-in: nothing here runs in npm test with a model.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { loadCases } from './lens-cases.mjs';
@@ -237,7 +238,7 @@ export async function evaluate(cases, opts, runner, root = process.cwd(), now = 
     for (const variant of ['bad', 'good']) {
       const started = now();
       const r = await runner({ lens, model: opts.model ?? lensInfo[lens].model, effort: lensInfo[lens].effort, disallowedTools: lensInfo[lens].disallowedTools, caseId: c.id, variant, prompt: casePrompt(lensInfo[lens].text, c[variant]), lensText: lensInfo[lens].text, stack: c.meta.stack, files: c[variant] });
-      const seconds = Math.max(0, (now() - started) / 1000);
+      const seconds = r.seconds ?? Math.max(0, (now() - started) / 1000);
       const judged = judge(r.report, c.meta.expected);
       row[variant] = { ...judged, confirmed: confirmedOf(r.report, judged), cost: r.cost ?? 0, seconds, report: r.report };
     }
@@ -265,7 +266,7 @@ async function runUnit(call, runner, now, outcomeOf) {
   const once = async () => {
     const started = now();
     const r = await runner(call);
-    const seconds = Math.max(0, (now() - started) / 1000);
+    const seconds = r.seconds ?? Math.max(0, (now() - started) / 1000);
     runs.push({ ...outcomeOf(r), cost: r.cost ?? 0, seconds, turns: r.turns ?? null, report: r.report ?? '' });
   };
   await once();
@@ -386,6 +387,46 @@ export function stubRunner({ miss = [], falsePositive = [], wrongCategory = [], 
   };
 }
 
+const USAGE_LIMIT = /usage limit|rate limit|session limit|hit your limit|credit balance|quota/i;
+
+/**
+ * Keeps each finished call in `file` (one JSON line per call), so that a run that stops can be run again without paying for
+ * what it already has. A call that fails is tried once more; a usage limit is not retried. A call that still fails stops the
+ * run: a hole in the figures would read as a miss or as a pass. `extra` is what changes the result and is not in the call.
+ */
+export function savingRunner(runner, file, { extra = null, now = Date.now } = {}) {
+  const saved = new Map();
+  if (existsSync(file)) {
+    for (const line of readFileSync(file, 'utf8').split('\n')) {
+      try { const { key, result } = JSON.parse(line); saved.set(key, result); } catch { /* empty, or cut while it was written */ }
+    }
+  }
+  const seen = new Map();
+  const stats = { reused: 0, ran: 0 };
+  const wrapped = async (call) => {
+    const id = createHash('sha256').update(JSON.stringify([call, extra])).digest('hex');
+    // A repeated case makes the same call again: each time is a result of its own.
+    const nth = seen.get(id) ?? 0;
+    seen.set(id, nth + 1);
+    const key = `${id}:${nth}`;
+    if (saved.has(key)) { stats.reused++; return saved.get(key); }
+    const started = now();
+    let result;
+    try {
+      result = await runner(call);
+    } catch (err) {
+      if (err.usageLimit) throw err;
+      console.error(`${call.caseId} (${call.variant}, ${call.lens}): ${err.message}; trying once more`);
+      result = await runner(call);
+    }
+    appendFileSync(file, `${JSON.stringify({ key, result: { ...result, seconds: Math.max(0, (now() - started) / 1000) } })}\n`);
+    stats.ran++;
+    return result;
+  };
+  wrapped.stats = stats;
+  return wrapped;
+}
+
 export function claudeRunner(spawn, { maxTurns = 12, maxBudgetUsd = 1, make = materialize, rulesFor = interfaceRules } = {}) {
   return async ({ lens, stack, lensText, files, model, effort, disallowedTools = [], wantsRules, maxTurns: callTurns, maxBudgetUsd: callBudget }) => {
     const args = ['-p', '--output-format', 'json', '--max-turns', String(callTurns ?? maxTurns), '--max-budget-usd', String(callBudget ?? maxBudgetUsd), '--allowedTools', 'Read,Grep,Glob,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(git show:*)'];
@@ -400,7 +441,13 @@ export function claudeRunner(spawn, { maxTurns = 12, maxBudgetUsd = 1, make = ma
     try { out = JSON.parse(r.stdout); } catch { /* not JSON: handled below */ }
     // A call that stops at its caps is a cut, not a failure of the run.
     const cut = /^error_max_(turns|budget)/.test(out?.subtype ?? '');
-    if (r.status !== 0 && !cut) throw new Error(`claude failed: ${(r.stderr || '').slice(0, 300)}`);
+    if (!cut && (r.status !== 0 || out?.is_error)) {
+      // With --output-format json the reason is usually in stdout, and stderr is empty.
+      const why = [r.error?.message, r.stderr, out?.result ?? out?.subtype ?? r.stdout].map((t) => String(t ?? '').trim()).filter(Boolean).join(' | ') || `exit status ${r.status}`;
+      const err = new Error(`claude failed: ${why.slice(0, 600)}`);
+      err.usageLimit = USAGE_LIMIT.test(why);
+      throw err;
+    }
     if (!out) throw new Error('claude gave no JSON');
     const res = { report: out.result ?? '', cost: out.total_cost_usd ?? 0 };
     if (out.num_turns != null) res.turns = out.num_turns;

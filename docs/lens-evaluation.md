@@ -96,6 +96,8 @@ It meets the threshold below (every defect found, no good variant flagged). Thre
 
 `node scripts/eval-lenses.mjs --lens code,security --cases "state-update|unescaped" --max-budget-usd 0.25` prints an estimate and asks before it spends model usage. `--dry-run` uses a stub and spends nothing. `--without-rule <text>` removes the lines of the lens that contain the text, and `--with-skill <file>` adds a skill, to see what a rule or a skill is worth. The report names what a lens said wherever a result was not the expected one.
 
+Every finished call is kept in `calls.jsonl` in the report folder, which the run prints when it starts. Give the folder with `--out <dir>`, outside the temporary directory if it must last, and run the same command again to go on after a stop: only what is missing runs, and a call whose prompt, model or budget changed runs again. A failed call is tried once more. A usage limit, or a second failure, stops the run with the reason that `claude` printed. The estimate counts the reused calls too.
+
 ## Compare one QA agent with the five lenses
 
 The lenses were never measured against the single QA agent that preceded them. `--single-agent` adds that comparison to this evaluation, without changing how `go`, `fix` or `review` run QA. It records no result: a person runs it, reads the report and decides.

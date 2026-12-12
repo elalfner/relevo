@@ -422,3 +422,56 @@ test('the real runner gives the single agent its caps, its effort and the interf
   assert.ok(none.report);
   assert.doesNotMatch(seen.at(-1).input, /Interface rules for QA/);
 });
+
+import { savingRunner } from '../scripts/lib/lens-eval.mjs';
+
+const callsFile = () => join(mkdtempSync(join(tmpdir(), 'lens-eval-calls-')), 'calls.jsonl');
+const aCall = { caseId: 'c', variant: 'bad', lens: 'code' };
+
+test('a finished call is kept and reused, and a repeated call is a result of its own', async () => {
+  const file = callsFile();
+  let n = 0;
+  const runner = async () => ({ report: `run ${++n}`, cost: 1 });
+  const first = savingRunner(runner, file);
+  await first(aCall);
+  await first(aCall);
+  const again = savingRunner(runner, file);
+  assert.equal((await again(aCall)).report, 'run 1');
+  assert.equal((await again(aCall)).report, 'run 2');
+  assert.equal((await again(aCall)).report, 'run 3');
+  assert.deepEqual(again.stats, { reused: 2, ran: 1 });
+});
+
+test('a changed call or budget is not reused', async () => {
+  const file = callsFile();
+  await savingRunner(async () => ({ report: 'old' }), file, { extra: 1 })(aCall);
+  assert.equal((await savingRunner(async () => ({ report: 'new' }), file, { extra: 2 })(aCall)).report, 'new');
+  assert.equal((await savingRunner(async () => ({ report: 'new' }), file, { extra: 1 })({ ...aCall, lensText: 'x' })).report, 'new');
+});
+
+test('a failed call is tried once more; a second failure stops the run and saves nothing for it', async () => {
+  let n = 0;
+  const flaky = savingRunner(async () => { if (++n === 1) throw new Error('boom'); return { report: 'ok' }; }, callsFile());
+  assert.equal((await flaky(aCall)).report, 'ok');
+  const file = callsFile();
+  let m = 0;
+  await assert.rejects(savingRunner(async () => { m++; throw new Error('boom'); }, file)(aCall), /boom/);
+  assert.equal(m, 2);
+  assert.throws(() => readFileSync(file, 'utf8'));
+});
+
+test('a usage limit is read from stdout and is not retried', async () => {
+  let n = 0;
+  const spawn = () => { n++; return { status: 1, stderr: '', stdout: JSON.stringify({ is_error: true, result: 'Claude AI usage limit reached' }) }; };
+  const c = loadCases()[0];
+  const runner = savingRunner(claudeRunner(spawn), callsFile());
+  await assert.rejects(runner({ ...aCall, lensText: 'LENS', files: c.bad }), (err) => err.usageLimit === true && /usage limit reached/.test(err.message));
+  assert.equal(n, 1);
+});
+
+test('a second run with the same --out reuses every call', () => {
+  const out = mkdtempSync(join(tmpdir(), 'lens-eval-test-'));
+  const args = ['--dry-run', '--lens', 'code', '--out', out];
+  assert.equal(run(args).status, 0);
+  assert.match(run(args).stdout, /2 calls were reused/);
+});

@@ -4,6 +4,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **A failed call no longer throws away a whole lens evaluation (#280).** Each finished call is kept in `calls.jsonl` in the `--out` folder, and running again with the same folder runs only what is missing. A failed call is tried once more; a usage limit, or a second failure, stops the run with the reason that `claude` printed.
+
 ## [0.23.0] - 2026-12-10
 
 ### Added

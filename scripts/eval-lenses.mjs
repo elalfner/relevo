@@ -5,14 +5,15 @@
 //        [--out <dir>] [--max-budget-usd <usd per call, default 1>] [--price-in <usd per million>] [--price-out <usd per million>] [--yes] [--dry-run]
 // Without --dry-run it spends model usage: it prints an estimate and asks before it starts (--yes answers for you).
 // --dry-run uses a stub instead of the model, spends nothing and asks nothing.
-//   exit 0 done   exit 2 bad arguments   exit 3 not confirmed (nothing was spent)
+// Every finished call is kept in <out>/calls.jsonl: run again with the same --out and only what is missing is run.
+//   exit 0 done   exit 1 stopped by a failed call or a usage limit (what finished is kept)   exit 2 bad arguments   exit 3 not confirmed (nothing was spent)
 
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { parseArgs, loadCases, selectCases, estimate, evaluate, evaluateSingle, stubRunner, claudeRunner, renderReport } from './lib/lens-eval.mjs';
+import { parseArgs, loadCases, selectCases, estimate, evaluate, evaluateSingle, stubRunner, claudeRunner, savingRunner, renderReport } from './lib/lens-eval.mjs';
 
 let opts;
 try { opts = parseArgs(process.argv.slice(2)); } catch (err) { console.error(err.message); process.exit(2); }
@@ -32,11 +33,21 @@ if (!opts.dryRun && !opts.yes) {
   if (!/^y(es)?$/i.test(answer.trim())) { console.error('Not confirmed. Nothing was spent.'); process.exit(3); }
 }
 
-const runner = opts.dryRun ? stubRunner({ cases }) : claudeRunner(spawnSync, { maxBudgetUsd: opts.maxBudgetUsd });
-const result = await (opts.singleAgent ? evaluateSingle : evaluate)(cases, opts, runner);
-const date = new Date().toISOString().slice(0, 10);
 const dir = opts.out ?? mkdtempSync(join(tmpdir(), 'relevo-lens-eval-'));
 mkdirSync(dir, { recursive: true });
+const calls = join(dir, opts.dryRun ? 'calls-dry-run.jsonl' : 'calls.jsonl');
+console.log(`Finished calls are kept in ${calls}`);
+const runner = savingRunner(opts.dryRun ? stubRunner({ cases }) : claudeRunner(spawnSync, { maxBudgetUsd: opts.maxBudgetUsd }), calls, { extra: opts.maxBudgetUsd });
+let result;
+try {
+  result = await (opts.singleAgent ? evaluateSingle : evaluate)(cases, opts, runner);
+} catch (err) {
+  console.error(err.message);
+  console.error(`Stopped${err.usageLimit ? ' at a usage limit' : ''}. ${runner.stats.ran + runner.stats.reused} calls are kept. Run the same command with --out ${dir} to go on from there.`);
+  process.exit(1);
+}
+if (runner.stats.reused) console.log(`${runner.stats.reused} calls were reused from an earlier run; the estimate above counts them too.`);
+const date = new Date().toISOString().slice(0, 10);
 const stem = join(dir, `lens-evaluation-${date}${opts.dryRun ? '-dry-run' : ''}`);
 writeFileSync(`${stem}.json`, `${JSON.stringify({ date, opts, estimate: est, ...result }, null, 1)}\n`);
 writeFileSync(`${stem}.md`, renderReport(result, opts, est, date));
