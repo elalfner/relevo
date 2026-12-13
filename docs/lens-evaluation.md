@@ -38,7 +38,7 @@ The cases: a state update after an `await` without a check (Flutter), an unescap
 
 The total was 2.11 USD and 295.4 s. This run includes `security/vue/hard-coded-secret`, which the first runs did not cover: it found the defect and did not flag the good variant. Every lens met the threshold on all 11 cases.
 
-These runs launched the lenses one at a time, so a pass of the four on one small change took about the sum of one run of each, around 50 s here (`go` now launches them together, so it takes about the longest one), against 10 to 16 s for a single lens. These are small seeded changes; a real change will take longer. There is no measurement of the single QA agent that preceded the lenses, so the table does not say how much slower the four lenses are than it.
+These runs launched the lenses one at a time, so a pass of the four on one small change took about the sum of one run of each, around 50 s here (`go` now launches them together, so it takes about the longest one), against 10 to 16 s for a single lens. These are small seeded changes; a real change will take longer. The single QA agent that preceded the lenses was not measured in this run, so the table does not say how much slower the four lenses are than it; the [comparison of 2026-12-13](#one-qa-agent-against-the-five-lenses-2026-12-13) measured detection and cost, but gives no times.
 
 ## How the result was reached
 
@@ -83,6 +83,53 @@ It meets the threshold below (every defect found, no good variant flagged). Thre
 - **A rename after the run.** The test files of the two Vue cases were called `*.test.js` and were renamed `*.spec.js` afterwards, because `node --test` ran them as tests of the plugin; their content did not change, but the lens saw the earlier names.
 - **What it does not support yet.** Four cases, run once, written by the author of the lens and with the good variants differing only by the fix. That is enough to build the lens against, not to let it block: **`qa.bugs` stays `advisory` by default** and the model and effort stay those of `code`. Moving the default to `blocking` needs a larger and noisier sample, and a run on real changes where the reports are read by a person.
 
+## One QA agent against the five lenses, 2026-12-13
+
+A person ran the [single-agent mode](#compare-one-qa-agent-with-the-five-lenses) once, on 2026-12-12 and 2026-12-13, on 15 cases, each with a bad and a good variant. The rule was fixed before the run: the single agent replaces the lenses only if, with the same model, it finds **100 %** of the defects with the right category, flags **no more** good variants than the lenses and is **at least 30 % cheaper**.
+
+| Side | Defects found | Wrong category | Good variants flagged | Cut calls | Cost (USD) | Cost vs the lenses |
+| --- | --- | --- | --- | --- | --- | --- |
+| The five lenses | 15/15 | 0 | 7 | 0 | 19.53 | n/a |
+| Single agent, `sonnet` (`high`) | 14/15 | 1 | 7 | 0 | 6.90 | -64.7 % |
+| Single agent, `opus` (`high`) | 14/15 | 1 | 7 | 0 | 15.26 | -21.8 % |
+
+**Neither model passes, so the five lenses stay.** `sonnet` meets the cost condition and misses the detection condition by one category; `opus` misses both conditions.
+
+**Why the single agent failed.** Both models found the defect of `code/flutter/state-update-after-await`, but tagged it `bugs` with the label `PLAUSIBLE` instead of `code`. With the default `advisory` mode of `bugs`, such a finding is a note that does not block.
+
+### The good variants
+
+This is a finding of its own: the lenses, running on every case, rejected **7 of the 15** good variants, with 10 rejections by single lenses.
+
+| Good variant | Lenses that rejected it |
+| --- | --- |
+| `bugs/supabase/sensitive-action-without-audit` | `security`, `code`, `bugs` |
+| `code/flutter/state-update-after-await` | `interface` |
+| `security/laravel/unescaped-output` | `interface` |
+| `security/supabase/table-without-policy` | `bugs` |
+| `security/vue/hard-coded-secret` | `code`, `bugs` |
+| `spec/vue/scenario-without-code` | `interface` |
+| `spec/vue/task-without-implementation` | `interface` |
+
+Good variants flagged by the category of the case:
+
+| Category | The five lenses | Single agent, `sonnet` | Single agent, `opus` |
+| --- | --- | --- | --- |
+| `bugs` | 1 | 1 | 2 |
+| `code` | 1 | 1 | 1 |
+| `interface` | 0 | 0 | 0 |
+| `security` | 3 | 3 | 2 |
+| `spec` | 2 | 2 | 2 |
+
+The rejections were not classified as faults of the agent or of the case: both models fail the detection condition, which the classification cannot change.
+
+### Limits of this run
+
+- The cases are seeded, each with one isolated defect, so they are easier than a real diff. The comparison was run once, with repeats only for unexpected results: it is a signal, not a proof.
+- No time figure is given: the computer was suspended during the run, so the seconds of the report are not reliable.
+- The costs are the notional figures of a subscription run, not an invoice. The estimate printed before the run was 7.18 USD, and the three sides added up to 41.68 USD.
+- The run stopped at usage limits and was resumed with the same `--out` folder; finished calls were reused.
+
 ## What this does not show
 
 - It is a small sample of 11 cases; each case was run once in each run, so little is known about how much a lens varies between runs.
@@ -100,7 +147,7 @@ Every finished call is kept in `calls.jsonl` in the report folder, which the run
 
 ## Compare one QA agent with the five lenses
 
-The lenses were never measured against the single QA agent that preceded them. `--single-agent` adds that comparison to this evaluation, without changing how `go`, `fix` or `review` run QA. It records no result: a person runs it, reads the report and decides.
+`--single-agent` adds to this evaluation the comparison of the lenses with the single QA agent that preceded them, without changing how `go`, `fix` or `review` run QA. The mode itself gives no verdict: a person runs it, reads the report and decides. The result of the run of 2026-12-13 and the decision taken from it are in [One QA agent against the five lenses](#one-qa-agent-against-the-five-lenses-2026-12-13).
 
 `node scripts/eval-lenses.mjs --single-agent --dry-run` runs the mode with the stub and spends nothing. Without `--dry-run` it prints an estimate that counts the runs of both sides, says that repeated cases may add runs, and asks before it spends.
 

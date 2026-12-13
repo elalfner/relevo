@@ -38,7 +38,7 @@ Los casos: actualizar el estado tras un `await` sin comprobarlo (Flutter), una s
 
 El total fue de 2.11 USD y 295.4 s. Esta ejecución incluye `security/vue/hard-coded-secret`, que las primeras no cubrieron: encontró el defecto y no marcó la variante buena. Todas las lentes cumplieron el umbral en los 11 casos.
 
-Estas ejecuciones lanzaron las lentes una a una, así que una pasada de las cuatro sobre un cambio pequeño tardó más o menos la suma de una ejecución de cada una, unos 50 s aquí (`go` ahora las lanza juntas, así que tarda más o menos lo que la más lenta), frente a 10 a 16 s de una sola lente. Son cambios pequeños con defectos sembrados; un cambio real tardará más. No hay medición del agente de QA único que precedió a las lentes, así que la tabla no dice cuánto más lentas son las cuatro lentes que él.
+Estas ejecuciones lanzaron las lentes una a una, así que una pasada de las cuatro sobre un cambio pequeño tardó más o menos la suma de una ejecución de cada una, unos 50 s aquí (`go` ahora las lanza juntas, así que tarda más o menos lo que la más lenta), frente a 10 a 16 s de una sola lente. Son cambios pequeños con defectos sembrados; un cambio real tardará más. En esta ejecución no se midió el agente de QA único que precedió a las lentes, así que la tabla no dice cuánto más lentas son las cuatro lentes que él; la [comparación del 2026-12-13](#un-solo-agente-de-qa-contra-las-cinco-lentes-2026-12-13) midió la detección y el costo, pero no da tiempos.
 
 ## Cómo se llegó al resultado
 
@@ -83,6 +83,53 @@ Cumple el umbral de más abajo (todos los defectos encontrados, ninguna variante
 - **Un renombre después de la corrida.** Los archivos de prueba de los dos casos de Vue se llamaban `*.test.js` y después se renombraron `*.spec.js`, porque `node --test` los ejecutaba como pruebas del plugin; su contenido no cambió, pero la lente vio los nombres anteriores.
 - **Lo que todavía no respalda.** Cuatro casos, una sola corrida, escritos por quien hizo la lente y con las variantes buenas que solo difieren en la corrección. Basta para construir la lente contra ellos, no para dejarla bloquear: **`qa.bugs` sigue en `advisory` por defecto** y el modelo y el esfuerzo siguen siendo los de `code`. Pasar el valor por defecto a `blocking` necesita una muestra más grande y más ruidosa, y una corrida sobre cambios reales en la que una persona lea los reportes.
 
+## Un solo agente de QA contra las cinco lentes, 2026-12-13
+
+Una persona ejecutó el [modo de agente único](#comparar-un-solo-agente-de-qa-con-las-cinco-lentes) una vez, el 2026-12-12 y el 2026-12-13, sobre 15 casos, cada uno con una variante mala y una buena. La regla se fijó antes de la ejecución: el agente único sustituye a las lentes solo si, con un mismo modelo, encuentra el **100 %** de los defectos con la categoría correcta, **no marca más** variantes buenas que las lentes y es **al menos un 30 % más barato**.
+
+| Lado | Defectos encontrados | Categoría equivocada | Variantes buenas marcadas | Llamadas cortadas | Costo (USD) | Costo frente a las lentes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Las cinco lentes | 15/15 | 0 | 7 | 0 | 19.53 | n/a |
+| Agente único, `sonnet` (`high`) | 14/15 | 1 | 7 | 0 | 6.90 | -64.7 % |
+| Agente único, `opus` (`high`) | 14/15 | 1 | 7 | 0 | 15.26 | -21.8 % |
+
+**Ningún modelo pasa, así que las cinco lentes se quedan.** `sonnet` cumple la condición de costo y falla la de detección por una categoría; `opus` falla las dos condiciones.
+
+**Por qué falló el agente único.** Los dos modelos encontraron el defecto de `code/flutter/state-update-after-await`, pero lo marcaron como `bugs` con la etiqueta `PLAUSIBLE` en lugar de `code`. Con el modo por defecto de `bugs`, `advisory`, un hallazgo así es una nota que no bloquea.
+
+### Las variantes buenas
+
+Este es un hallazgo aparte: las lentes, ejecutadas en todos los casos, rechazaron **7 de las 15** variantes buenas, con 10 rechazos de lentes individuales.
+
+| Variante buena | Lentes que la rechazaron |
+| --- | --- |
+| `bugs/supabase/sensitive-action-without-audit` | `security`, `code`, `bugs` |
+| `code/flutter/state-update-after-await` | `interface` |
+| `security/laravel/unescaped-output` | `interface` |
+| `security/supabase/table-without-policy` | `bugs` |
+| `security/vue/hard-coded-secret` | `code`, `bugs` |
+| `spec/vue/scenario-without-code` | `interface` |
+| `spec/vue/task-without-implementation` | `interface` |
+
+Variantes buenas marcadas según la categoría del caso:
+
+| Categoría | Las cinco lentes | Agente único, `sonnet` | Agente único, `opus` |
+| --- | --- | --- | --- |
+| `bugs` | 1 | 1 | 2 |
+| `code` | 1 | 1 | 1 |
+| `interface` | 0 | 0 | 0 |
+| `security` | 3 | 3 | 2 |
+| `spec` | 2 | 2 | 2 |
+
+Los rechazos no se clasificaron como fallos del agente o del caso: los dos modelos fallan la condición de detección, que la clasificación no puede cambiar.
+
+### Límites de esta ejecución
+
+- Los casos son sembrados, cada uno con un defecto aislado, así que son más fáciles que un diff real. La comparación se ejecutó una vez, con repeticiones solo para los resultados inesperados: es una señal, no una prueba.
+- No se da ninguna cifra de tiempo: el equipo estuvo suspendido durante la ejecución, así que los segundos del informe no son fiables.
+- Los costos son las cifras nocionales de una ejecución con suscripción, no una factura. La estimación impresa antes de la ejecución fue de 7.18 USD y los tres lados sumaron 41.68 USD.
+- La ejecución se detuvo por límites de uso y se reanudó con la misma carpeta `--out`; las llamadas terminadas se reutilizaron.
+
 ## Lo que esto no demuestra
 
 - Es una muestra pequeña de 11 casos; cada caso se ejecutó una vez en cada ejecución, así que se sabe poco de cuánto varía una lente entre ejecuciones.
@@ -100,7 +147,7 @@ Cada llamada terminada se guarda en `calls.jsonl` en la carpeta del informe, que
 
 ## Comparar un solo agente de QA con las cinco lentes
 
-Las lentes nunca se midieron contra el agente de QA único que las precedió. `--single-agent` añade esa comparación a esta evaluación, sin cambiar cómo `go`, `fix` o `review` ejecutan QA. No registra ningún resultado: una persona la ejecuta, lee el informe y decide.
+`--single-agent` añade a esta evaluación la comparación de las lentes con el agente de QA único que las precedió, sin cambiar cómo `go`, `fix` o `review` ejecutan QA. El modo en sí no da veredicto: una persona lo ejecuta, lee el informe y decide. El resultado de la ejecución del 2026-12-13 y la decisión que se tomó con él están en [Un solo agente de QA contra las cinco lentes](#un-solo-agente-de-qa-contra-las-cinco-lentes-2026-12-13).
 
 `node scripts/eval-lenses.mjs --single-agent --dry-run` ejecuta el modo con el stub y no gasta nada. Sin `--dry-run` imprime una estimación que cuenta las ejecuciones de ambos lados, avisa de que los casos repetidos pueden añadir ejecuciones y pregunta antes de gastar.
 

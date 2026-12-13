@@ -4,6 +4,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **The lens evaluation pages record the comparison of one QA agent with the five lenses, and the lenses stay (#282).** Neither `sonnet` nor `opus` met the rule fixed before the run: each found 14 of 15 defects with the right category, against 15 of 15 for the lenses. The pages also record that the lenses rejected 7 of the 15 good variants.
+
 ### Fixed
 
 - **A failed call no longer throws away a whole lens evaluation (#280).** Each finished call is kept in `calls.jsonl` in the `--out` folder, and running again with the same folder runs only what is missing. A failed call is tried once more; a usage limit, or a second failure, stops the run with the reason that `claude` printed.
