@@ -12,7 +12,7 @@ const OUTPUT_TOKENS = 1500; // assumed size of one lens report, for the estimate
 const tokensOf = (text) => Math.ceil(text.length / 4);
 
 export function parseArgs(argv) {
-  const o = { lenses: LENSES, cases: null, dryRun: false, yes: false, withoutRule: null, withSkill: null, out: null, model: null, priceIn: null, priceOut: null, maxBudgetUsd: 1, singleAgent: false };
+  const o = { lenses: LENSES, cases: null, dryRun: false, yes: false, withoutRule: null, withSkill: null, out: null, model: null, priceIn: null, priceOut: null, maxBudgetUsd: 1, singleAgent: false, singleModel: null };
   let lensGiven = false;
   const val = (i, name) => { if (i + 1 >= argv.length) throw new Error(`${name} needs a value`); return argv[i + 1]; };
   for (let i = 0; i < argv.length; i++) {
@@ -20,6 +20,7 @@ export function parseArgs(argv) {
     if (a === '--dry-run') o.dryRun = true;
     else if (a === '--yes') o.yes = true;
     else if (a === '--single-agent') o.singleAgent = true;
+    else if (a === '--single-model') { o.singleModel = val(i, a); i++; }
     else if (a === '--lens') { lensGiven = true; o.lenses = val(i, a).split(',').map((s) => s.trim()); i++; }
     else if (a === '--cases') { o.cases = val(i, a); i++; }
     else if (a === '--without-rule') { o.withoutRule = val(i, a); i++; }
@@ -34,6 +35,8 @@ export function parseArgs(argv) {
   for (const l of o.lenses) if (!LENSES.includes(l)) throw new Error(`unknown lens ${l}`);
   if (o.singleAgent && lensGiven) throw new Error('--lens cannot be used with --single-agent: the single agent always reviews the five categories');
   if (o.singleAgent && o.model) throw new Error('--model cannot be used with --single-agent: the lenses use the model of their agent files and the single agent runs with sonnet and with opus');
+  if (o.singleModel != null && !o.singleAgent) throw new Error('--single-model needs --single-agent: it chooses the model of the single agent');
+  if (o.singleModel != null && !SINGLE_MODELS.includes(o.singleModel)) throw new Error(`--single-model must be one of: ${SINGLE_MODELS.join(', ')}`);
   if (!(o.maxBudgetUsd > 0)) throw new Error('--max-budget-usd must be a number greater than zero');
   return o;
 }
@@ -83,23 +86,45 @@ export function materialize(files, dir = mkdtempSync(join(tmpdir(), 'relevo-lens
   return dir;
 }
 
+/** A folder with a relevo.yml of one platform of that stack, for the plugin scripts that a build runs. */
+function configFor(stack) {
+  const dir = mkdtempSync(join(tmpdir(), 'relevo-lens-config-'));
+  writeFileSync(join(dir, 'relevo.yml'), `platforms:\n  app:\n    stack: ${stack}\n    path: .\nlimits:\n  run_max_cost: 1\n`);
+  return join(dir, 'relevo.yml');
+}
+
 /**
  * The interface rules that the orchestrator gives the interface lens: the output of interface-rules.mjs for the stack of the
  * case, selected by the words of the files (the real run selects by the text of the issue). Empty when there are none.
  */
 export function interfaceRules(stack, files, root = process.cwd()) {
-  const dir = mkdtempSync(join(tmpdir(), 'relevo-lens-rules-'));
-  writeFileSync(join(dir, 'relevo.yml'), `platforms:\n  app:\n    stack: ${stack}\n    path: .\nlimits:\n  run_max_cost: 1\n`);
   const text = Object.values(files).join('\n');
   try {
-    return execFileSync(process.execPath, [join(root, 'scripts/interface-rules.mjs'), '--role', 'qa', '--platform', 'app', '--config', join(dir, 'relevo.yml'), '--text', text], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }).trim();
+    return execFileSync(process.execPath, [join(root, 'scripts/interface-rules.mjs'), '--role', 'qa', '--platform', 'app', '--config', configFor(stack), '--text', text], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }).trim();
   } catch {
     return '';
   }
 }
 
+// The lenses that a build gives a section of the stack profile.
+export const PROFILE_LENSES = ['security', 'code'];
+const sectionCache = new Map();
+
+/** What a build gives a lens of the stack profile: the output of stack-profile.mjs --lens. Throws when it does not resolve. */
+export function profileSection(stack, lens, root = process.cwd()) {
+  const key = JSON.stringify([root, stack, lens]);
+  if (!sectionCache.has(key)) {
+    try {
+      sectionCache.set(key, execFileSync(process.execPath, [join(root, 'scripts/stack-profile.mjs'), '--platform', 'app', '--config', configFor(stack), '--lens', lens], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim());
+    } catch (err) {
+      throw new Error(`the stack profile of "${stack}" cannot be resolved: ${String(err.stderr || err.message).trim()}`);
+    }
+  }
+  return sectionCache.get(key);
+}
+
 /** What the orchestrator tells a lens, for a change laid out by materialize(). */
-export const orchestratorNote = (files = {}, rules = '') => {
+export const orchestratorNote = (files = {}, rules = '', sections = '') => {
   const change = Object.keys(files).map((f) => f.match(/^(openspec\/changes\/[^/]+)\//)?.[1]).find(Boolean);
   const issue = 'issue.md' in files ? '\nThe text of the issue that was built is in issue.md.' : '';
   return `## Inputs from the orchestrator
@@ -107,10 +132,20 @@ export const orchestratorNote = (files = {}, rules = '') => {
 Change directory: ${change ?? 'none (there is no OpenSpec change; the change is the working tree against the base branch)'}.${issue}
 Base branch to diff against: main. Folder of the platform: . (the root).
 Receipt of the validation gate: .relevo-receipt/receipt.json. It is green and it matches the diff. It is simulated by the evaluation harness, which does not run the analysis or the tests: do not reject for that.
-There is no stack profile section and no review script. Review the diff of the working tree against main as your lens, and apply your protocol.
-${rules ? `\n## Interface rules for QA\n\n${rules}\n` : ''}`;
+There is no review script. Review the diff of the working tree against main as your lens, and apply your protocol.
+${sections ? `\n${sections}\n` : ''}${rules ? `\n## Interface rules for QA\n\n${rules}\n` : ''}`;
 };
 export const ORCHESTRATOR_NOTE = orchestratorNote();
+
+/**
+ * The complete note of one call: what a build would give that reviewer. The single agent gets the sections of every lens that
+ * has one, each named after its lens.
+ */
+export function noteFor({ lens, single, stack, files, wantsRules }, root = process.cwd()) {
+  const lenses = single ? PROFILE_LENSES : PROFILE_LENSES.filter((l) => l === lens);
+  const sections = lenses.map((l) => `## Stack profile section for the ${l} lens\n\n${profileSection(stack, l, root)}`).join('\n\n');
+  return orchestratorNote(files, (wantsRules ?? lens === 'interface') ? interfaceRules(stack, files, root) : '', sections);
+}
 
 export function casePrompt(lensText, variantFiles) {
   const files = Object.entries(variantFiles).map(([p, t]) => `### ${p}\n\`\`\`\n${t}\`\`\``).join('\n\n');
@@ -146,8 +181,10 @@ export function selectCases(all, opts) {
 export const SINGLE_MODELS = ['sonnet', 'opus'];
 export const SINGLE_EFFORT = 'high';
 export const SINGLE_CAPS = { maxTurns: 60, maxBudgetUsd: 5 };
+/** The models of the single agent that a run uses. */
+export const singleModelsOf = (opts) => (opts.singleModel ? [opts.singleModel] : SINGLE_MODELS);
 
-export const SINGLE_PREAMBLE = `You are the QA reviewer of this change: one reviewer that does the work of five lenses (spec, security, code, interface and bugs). Below are the instructions of each lens, exactly as the lenses receive them. Apply all of them to the change. Where a lens says that something belongs to another lens and is not yours to review, that line does not apply to you: you are every lens. Your first line is QA PASSED or QA REJECTED. Every finding carries a line \`Lens: <category>\`, where <category> is spec, security, code, interface or bugs: the lens whose instructions the finding comes from.`;
+export const SINGLE_PREAMBLE = `You are the QA reviewer of this change: one reviewer that does the work of five lenses (spec, security, code, interface and bugs). Below are the instructions of each lens, exactly as the lenses receive them. Apply all of them to the change. Where a lens says that something belongs to another lens and is not yours to review, that line does not apply to you: you are every lens. Your first line is QA PASSED or QA REJECTED. Every finding carries a line \`Lens: <category>\`, where <category> is spec, security, code, interface or bugs: the lens whose instructions the finding comes from. You also receive the stack profile sections that the security and code lenses receive; each is part of what its lens covers. When a finding fits more than one lens, by its instructions or by its profile section, and one of them is bugs, tag it with the other one: bugs is only for a correctness defect that no other lens covers.`;
 
 /** Whether the stack has an interface, read from its profile (`interface: none` means it has none). */
 export function stackHasInterface(stack, root = process.cwd()) {
@@ -206,8 +243,10 @@ export function estimate(cases, opts, root = process.cwd()) {
     for (const l of LENSES) bodies[l] = lensPrompt(readLens(l, root).body, opts, root);
     for (const c of cases) {
       for (const files of [c.bad, c.good]) {
-        for (const l of lensesFor(c, root)) { inTok += tokensOf(casePrompt(bodies[l], files)); runs++; }
-        for (let i = 0; i < SINGLE_MODELS.length; i++) { inTok += tokensOf(casePrompt(single, files)); runs++; }
+        const stack = c.meta.stack;
+        for (const l of lensesFor(c, root)) { inTok += tokensOf(casePrompt(bodies[l], files)) + tokensOf(noteFor({ lens: l, stack, files }, root)); runs++; }
+        const singleTok = tokensOf(casePrompt(single, files)) + tokensOf(noteFor({ lens: 'single', single: true, stack, files, wantsRules: stackHasInterface(stack, root) }, root));
+        for (let i = 0; i < singleModelsOf(opts).length; i++) { inTok += singleTok; runs++; }
       }
     }
     const outTok = runs * OUTPUT_TOKENS;
@@ -217,7 +256,7 @@ export function estimate(cases, opts, root = process.cwd()) {
   for (const c of cases) {
     bodies[c.meta.lens] ??= lensPrompt(readLens(c.meta.lens, root).body, opts, root);
     for (const files of [c.bad, c.good]) {
-      inTok += tokensOf(casePrompt(bodies[c.meta.lens], files));
+      inTok += tokensOf(casePrompt(bodies[c.meta.lens], files)) + tokensOf(noteFor({ lens: c.meta.lens, stack: c.meta.stack, files }, root));
       runs++;
     }
   }
@@ -237,7 +276,8 @@ export async function evaluate(cases, opts, runner, root = process.cwd(), now = 
     const row = { id: c.id, lens };
     for (const variant of ['bad', 'good']) {
       const started = now();
-      const r = await runner({ lens, model: opts.model ?? lensInfo[lens].model, effort: lensInfo[lens].effort, disallowedTools: lensInfo[lens].disallowedTools, caseId: c.id, variant, prompt: casePrompt(lensInfo[lens].text, c[variant]), lensText: lensInfo[lens].text, stack: c.meta.stack, files: c[variant] });
+      const note = noteFor({ lens, stack: c.meta.stack, files: c[variant] }, root);
+      const r = await runner({ note, lens, model: opts.model ?? lensInfo[lens].model, effort: lensInfo[lens].effort, disallowedTools: lensInfo[lens].disallowedTools, caseId: c.id, variant, prompt: casePrompt(lensInfo[lens].text, c[variant]), lensText: lensInfo[lens].text, stack: c.meta.stack, files: c[variant] });
       const seconds = r.seconds ?? Math.max(0, (now() - started) / 1000);
       const judged = judge(r.report, c.meta.expected);
       row[variant] = { ...judged, confirmed: confirmedOf(r.report, judged), cost: r.cost ?? 0, seconds, report: r.report };
@@ -286,6 +326,7 @@ async function runUnit(call, runner, now, outcomeOf) {
 export async function evaluateSingle(cases, opts, runner, root = process.cwd(), now = Date.now) {
   const lensInfo = Object.fromEntries(LENSES.map((l) => { const i = readLens(l, root); return [l, { ...i, text: lensPrompt(i.body, opts, root) }]; }));
   const single = singleAgentPrompt(opts, root);
+  const models = singleModelsOf(opts);
   const rows = [];
   for (const c of cases) {
     const hasInterface = stackHasInterface(c.meta.stack, root);
@@ -295,7 +336,7 @@ export async function evaluateSingle(cases, opts, runner, root = process.cwd(), 
         const own = lens === c.meta.lens;
         const info = lensInfo[lens];
         row.lenses[variant][lens] = await runUnit(
-          { lens, model: info.model, effort: info.effort, disallowedTools: info.disallowedTools, caseId: c.id, variant, prompt: casePrompt(info.text, c[variant]), lensText: info.text, stack: c.meta.stack, files: c[variant] },
+          { note: noteFor({ lens, stack: c.meta.stack, files: c[variant] }, root), lens, model: info.model, effort: info.effort, disallowedTools: info.disallowedTools, caseId: c.id, variant, prompt: casePrompt(info.text, c[variant]), lensText: info.text, stack: c.meta.stack, files: c[variant] },
           runner, now,
           (r) => {
             const j = judge(r.report ?? '', c.meta.expected);
@@ -304,10 +345,11 @@ export async function evaluateSingle(cases, opts, runner, root = process.cwd(), 
           },
         );
       }
-      for (const model of SINGLE_MODELS) {
+      const note = noteFor({ lens: 'single', single: true, stack: c.meta.stack, files: c[variant], wantsRules: hasInterface }, root);
+      for (const model of models) {
         row.single[model] ??= {};
         row.single[model][variant] = await runUnit(
-          { lens: 'single', single: true, model, effort: SINGLE_EFFORT, disallowedTools: single.disallowedTools, caseId: c.id, variant, prompt: casePrompt(single.text, c[variant]), lensText: single.text, stack: c.meta.stack, files: c[variant], wantsRules: hasInterface, category: c.meta.lens, ...SINGLE_CAPS },
+          { note, lens: 'single', single: true, model, effort: SINGLE_EFFORT, disallowedTools: single.disallowedTools, caseId: c.id, variant, prompt: casePrompt(single.text, c[variant]), lensText: single.text, stack: c.meta.stack, files: c[variant], wantsRules: hasInterface, category: c.meta.lens, ...SINGLE_CAPS },
           runner, now,
           (r) => {
             if (r.cut) return { rejected: false, matched: false, wrongCategory: false, confirmed: false, cut: true, key: 'cut', unexpected: false };
@@ -320,11 +362,11 @@ export async function evaluateSingle(cases, opts, runner, root = process.cwd(), 
     }
     rows.push(row);
   }
-  return { mode: 'single', rows, ...aggregateSingle(rows) };
+  return { mode: 'single', rows, ...aggregateSingle(rows, models) };
 }
 
-function aggregateSingle(rows) {
-  const sideNames = ['lenses', ...SINGLE_MODELS.map((m) => `single-${m}`)];
+function aggregateSingle(rows, models) {
+  const sideNames = ['lenses', ...models.map((m) => `single-${m}`)];
   const sides = Object.fromEntries(sideNames.map((n) => [n, { found: 0, wrong: 0, flagged: 0, cut: 0, confirmed: 0, cost: 0, seconds: 0, per: {} }]));
   const lists = { wrongCategory: [], flagged: [], cut: [], turns: [], repeated: [] };
   const bump = (side, cat, key, n = 1) => { sides[side][key] += n; const p = (sides[side].per[cat] ??= { cases: 0, found: 0, wrong: 0, flagged: 0, cut: 0, confirmed: 0, cost: 0, seconds: 0 }); p[key] += n; };
@@ -345,7 +387,7 @@ function aggregateSingle(rows) {
         if (own.confirmed) bump('lenses', r.lens, 'confirmed');
       } else if (units.some(([, u]) => u.key === 'flagged')) bump('lenses', r.lens, 'flagged');
     }
-    for (const model of SINGLE_MODELS) {
+    for (const model of models) {
       const side = `single-${model}`;
       for (const variant of ['bad', 'good']) {
         const u = r.single[model][variant];
@@ -427,15 +469,17 @@ export function savingRunner(runner, file, { extra = null, now = Date.now } = {}
   return wrapped;
 }
 
-export function claudeRunner(spawn, { maxTurns = 12, maxBudgetUsd = 1, make = materialize, rulesFor = interfaceRules } = {}) {
-  return async ({ lens, stack, lensText, files, model, effort, disallowedTools = [], wantsRules, maxTurns: callTurns, maxBudgetUsd: callBudget }) => {
+export function claudeRunner(spawn, { maxTurns = 12, maxBudgetUsd = 1, make = materialize } = {}) {
+  return async (call) => {
+    const { lensText, files, model, effort, disallowedTools = [], maxTurns: callTurns, maxBudgetUsd: callBudget } = call;
     const args = ['-p', '--output-format', 'json', '--max-turns', String(callTurns ?? maxTurns), '--max-budget-usd', String(callBudget ?? maxBudgetUsd), '--allowedTools', 'Read,Grep,Glob,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(git show:*)'];
     if (model) args.push('--model', model);
     if (effort) args.push('--effort', effort);
     // --allowedTools only grants permissions: this is what takes the tools of the agent file away, as a real launch does.
     if (disallowedTools.length) args.push('--disallowedTools', disallowedTools.join(','));
     const cwd = make(files);
-    const prompt = `${lensText}\n\n${orchestratorNote(files, (wantsRules ?? lens === 'interface') ? rulesFor(stack, files) : '')}`;
+    // The evaluation composes the note before the call, so that a saved call is keyed by all of it.
+    const prompt = `${lensText}\n\n${call.note ?? noteFor(call)}`;
     const r = spawn('claude', args, { input: prompt, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, cwd });
     let out = null;
     try { out = JSON.parse(r.stdout); } catch { /* not JSON: handled below */ }
@@ -487,7 +531,7 @@ function renderSingleReport(result, opts, est, date) {
   const cut = (t) => String(t ?? '').trim().slice(0, 1500);
   const lines = [`# Lens evaluation, single-agent mode, ${date}`, '', `- Mode: ${opts.dryRun ? 'dry run (stub, no model)' : 'real'}`,
     '- Lenses: every lens a build would activate, with the model and effort of its agent file',
-    '- Single agent: `sonnet` at `high` effort and `opus` at `high` effort, caps of 60 turns and 5 USD per call',
+    `- Single agent: ${singleModelsOf(opts).map((m) => `\`${m}\` at \`high\` effort`).join(' and ')}, caps of 60 turns and 5 USD per call`,
     `- Estimated cost: ${est.usd == null ? `${est.inTok} input tokens, ${est.outTok} output tokens (no prices given)` : `${est.usd.toFixed(2)} USD`}; repeated cases may have added runs`, '',
     '| Side | Defects found | Found with the wrong category | Good variants flagged | Cut calls | Total cost (USD) | Cost vs the lenses | Time (s) |', '| --- | --- | --- | --- | --- | --- | --- | --- |'];
   const cases = result.rows.length;

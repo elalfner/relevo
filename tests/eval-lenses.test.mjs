@@ -36,7 +36,7 @@ test('a dry run writes a dated report and spends nothing', () => {
   assert.ok(files.some((f) => /^lens-evaluation-\d{4}-\d{2}-\d{2}-dry-run\.md$/.test(f)));
   const md = readFileSync(join(out, files.find((f) => f.endsWith('.md'))), 'utf8');
   assert.match(md, /dry run/);
-  assert.match(md, /\| code \| 1\/1 \| 0\/1 \| 0\.00 \|/);
+  assert.match(md, /\| code \| 3\/3 \| 0\/3 \| 0\.00 \|/);
   assert.match(md, /USD/);
 });
 
@@ -45,7 +45,7 @@ test('the report counts misses and false positives', async () => {
   const cases = selectCases(loadCases(), opts);
   const runner = stubRunner({ cases, miss: ['code/flutter/state-update-after-await'], falsePositive: ['security/laravel/unescaped-output'] });
   const result = await evaluate(cases, opts, runner);
-  assert.equal(result.per.code.found, 0);
+  assert.equal(result.per.code.found, 2);
   assert.equal(result.per.security.falsePositives, 1);
   assert.equal(result.per.security.found, cases.filter((c) => c.meta.lens === 'security').length);
 });
@@ -241,7 +241,7 @@ test('the label line is read with a bullet or bold markers, as a lens writes it 
 // ---- the single-agent mode (single-agent-lens-evaluation)
 
 import { evaluateSingle, singleAgentPrompt, judgeSingle, lensesFor, renderReport, SINGLE_PREAMBLE } from '../scripts/lib/lens-eval.mjs';
-import { cpSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 
 const singleOpts = (extra = []) => parseArgs(['--single-agent', ...extra]);
 const singleCases = (extra = []) => selectCases(loadCases(), singleOpts(extra));
@@ -347,9 +347,9 @@ test('a good variant flagged counts on both sides, across lenses, with the repor
 });
 
 test('an unexpected result runs twice more and the majority of three counts, and the report names the case', async () => {
-  const cases = singleCases(['--cases', 'code/']);
+  const cases = singleCases(['--cases', 'state-update']);
   const id = cases[0].id;
-  const opts = singleOpts(['--cases', 'code/']);
+  const opts = singleOpts(['--cases', 'state-update']);
   const stub = stubRunner({ cases });
   const calls = {};
   const flaky = async (call) => {
@@ -395,7 +395,7 @@ test('the estimate counts the runs of both sides and says repeated cases may add
   const expected = cases.reduce((n, c) => n + 2 * (lensesFor(c).length + 2), 0);
   assert.equal(e.runs, expected);
   assert.equal(e.repeatsMayAdd, true);
-  assert.ok(e.runs <= 150 + 60);
+  assert.equal(cases.length, 17);
   assert.equal(estimate(cases, parseArgs([])).repeatsMayAdd, undefined);
 });
 
@@ -465,7 +465,7 @@ test('a usage limit is read from stdout and is not retried', async () => {
   const spawn = () => { n++; return { status: 1, stderr: '', stdout: JSON.stringify({ is_error: true, result: 'Claude AI usage limit reached' }) }; };
   const c = loadCases()[0];
   const runner = savingRunner(claudeRunner(spawn), callsFile());
-  await assert.rejects(runner({ ...aCall, lensText: 'LENS', files: c.bad }), (err) => err.usageLimit === true && /usage limit reached/.test(err.message));
+  await assert.rejects(runner({ ...aCall, stack: c.meta.stack, lensText: 'LENS', files: c.bad }), (err) => err.usageLimit === true && /usage limit reached/.test(err.message));
   assert.equal(n, 1);
 });
 
@@ -473,5 +473,109 @@ test('a second run with the same --out reuses every call', () => {
   const out = mkdtempSync(join(tmpdir(), 'lens-eval-test-'));
   const args = ['--dry-run', '--lens', 'code', '--out', out];
   assert.equal(run(args).status, 0);
-  assert.match(run(args).stdout, /2 calls were reused/);
+  assert.match(run(args).stdout, /6 calls were reused/);
+});
+
+// ---- the inputs of a build, the priority of the category and one model (lens-eval-profile-sections)
+
+import { noteFor, profileSection, singleModelsOf } from '../scripts/lib/lens-eval.mjs';
+
+const configOf = (stack) => {
+  const file = join(mkdtempSync(join(tmpdir(), 'lens-eval-config-')), 'relevo.yml');
+  writeFileSync(file, `platforms:\n  app:\n    stack: ${stack}\n    path: .\nlimits:\n  run_max_cost: 1\n`);
+  return file;
+};
+const sectionTitle = (lens) => `## Stack profile section for the ${lens} lens`;
+
+test('each lens gets what a build gives it of the stack profile, and the single agent both sections, named', async () => {
+  const cases = singleCases(['--cases', 'state-update']);
+  const c = cases[0];
+  const inputs = [];
+  const spawn = (cmd, args, o) => { inputs.push(o.input); return { status: 0, stdout: JSON.stringify({ result: 'QA PASSED' }) }; };
+  const real = claudeRunner(spawn);
+  const seen = [];
+  await evaluateSingle(cases, singleOpts(['--cases', 'state-update', '--single-model', 'sonnet']), async (call) => { await real(call); seen.push({ call, input: inputs.at(-1) }); return { report: 'QA REJECTED\n1. mounted\n   Lens: code\n' }; });
+  const sent = (lens) => seen.find((s) => s.call.lens === lens && s.call.variant === 'bad').input;
+  const build = (lens) => spawnSync(process.execPath, ['scripts/stack-profile.mjs', '--config', configOf(c.meta.stack), '--lens', lens], { encoding: 'utf8' }).stdout.trim();
+  for (const lens of ['security', 'code']) {
+    assert.ok(sent(lens).includes(`${sectionTitle(lens)}\n\n${build(lens)}`));
+    assert.ok(sent('single').includes(`${sectionTitle(lens)}\n\n${build(lens)}`));
+  }
+  assert.ok(!sent('security').includes(sectionTitle('code')) && !sent('code').includes(sectionTitle('security')));
+  for (const lens of ['spec', 'interface', 'bugs']) assert.doesNotMatch(sent(lens), /Stack profile section/);
+  for (const s of seen) assert.doesNotMatch(s.input, /no stack profile section/i);
+});
+
+test('a stack whose profile does not resolve stops the run before the confirmation and any call', () => {
+  assert.throws(() => profileSection('cobol', 'code'), /the stack profile of "cobol" cannot be resolved/);
+  const root = mkdtempSync(join(tmpdir(), 'lens-eval-root-'));
+  for (const d of ['agents', 'stacks', 'scripts']) cpSync(d, join(root, d), { recursive: true });
+  const dir = join(root, 'tests/fixtures/lens-defects/code/cobol/unknown-stack');
+  for (const variant of ['bad', 'good']) { mkdirSync(join(dir, variant), { recursive: true }); writeFileSync(join(dir, variant, 'a.txt'), 'x\n'); }
+  writeFileSync(join(dir, 'case.json'), JSON.stringify({ lens: 'code', stack: 'cobol', expected: { finding: 'x' } }));
+  // Without --yes a run that passed the estimate would ask, and exit 3 here.
+  for (const mode of [[], ['--single-agent']]) {
+    const r = spawnSync(process.execPath, [join(root, 'scripts/eval-lenses.mjs'), ...mode], { encoding: 'utf8', input: '', cwd: root });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /cobol.*cannot be resolved/);
+    assert.match(r.stderr, /Nothing was spent/);
+    assert.doesNotMatch(r.stdout, /Finished calls/);
+  }
+});
+
+test('a saved call is reused for the same prompt and runs again when the note, a section or the rules differ', async () => {
+  const cases = selectCases(loadCases(), parseArgs(['--cases', 'state-update']));
+  const file = callsFile();
+  let call;
+  await evaluate(cases, parseArgs([]), savingRunner(async (x) => { call ??= x; return { report: 'QA PASSED' }; }, file));
+  assert.equal(call.note, noteFor(call));
+  assert.match(call.note, /Stack profile section for the code lens/);
+  assert.equal((await savingRunner(async () => ({ report: 'new' }), file)(call)).report, 'QA PASSED');
+  for (const note of [`${call.note} `, call.note.replace('Stack profile section', 'Profile'), `${call.note}\n## Interface rules for QA\n`]) {
+    assert.equal((await savingRunner(async () => ({ report: 'new' }), file)({ ...call, note })).report, 'new');
+  }
+});
+
+test('the preamble gives bugs the lowest priority and names no defect of a case', () => {
+  assert.match(SINGLE_PREAMBLE, /one of them is bugs, tag it with the other one/);
+  assert.match(SINGLE_PREAMBLE, /only for a correctness defect that no other lens covers/);
+  assert.doesNotMatch(SINGLE_PREAMBLE, /mounted|await|FutureBuilder|initState|listener|onMounted/i);
+  for (const c of loadCases()) assert.ok(!SINGLE_PREAMBLE.includes(c.meta.case));
+});
+
+test('--single-model runs and names one model; without it both run', async () => {
+  assert.deepEqual(singleModelsOf(singleOpts()), ['sonnet', 'opus']);
+  const opts = singleOpts(['--single-model', 'sonnet', '--cases', 'state-update']);
+  const cases = selectCases(loadCases(), opts);
+  const seen = [];
+  const stub = stubRunner({ cases });
+  const result = await evaluateSingle(cases, opts, async (call) => { seen.push(call); return stub(call); });
+  assert.deepEqual([...new Set(seen.filter((s) => s.single).map((s) => s.model))], ['sonnet']);
+  assert.deepEqual(Object.keys(result.sides), ['lenses', 'single-sonnet']);
+  const e = estimate(cases, opts);
+  assert.equal(e.runs, 2 * (lensesFor(cases[0]).length + 1));
+  const md = renderReport(result, opts, e, '2026-12-13');
+  assert.match(md, /Single agent, sonnet/);
+  assert.doesNotMatch(md, /opus`|Single agent, opus/);
+});
+
+test('--single-model is refused with another value or without --single-agent', () => {
+  assert.throws(() => parseArgs(['--single-agent', '--single-model', 'haiku']), /must be one of: sonnet, opus/);
+  assert.throws(() => parseArgs(['--single-model', 'sonnet']), /needs --single-agent/);
+  for (const args of [['--single-agent', '--single-model', 'haiku', '--dry-run'], ['--single-model', 'sonnet', '--dry-run']]) {
+    const r = run(args);
+    assert.equal(r.status, 2);
+    assert.equal(r.stdout, '');
+  }
+});
+
+test('a dry run of one model covers the 17 cases, spends nothing and names that model only', () => {
+  const out = mkdtempSync(join(tmpdir(), 'lens-eval-one-'));
+  const r = run(['--single-agent', '--single-model', 'sonnet', '--dry-run', '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /over 17 cases/);
+  assert.match(r.stdout, /Single agent: sonnet\./);
+  const md = readFileSync(join(out, readdirSync(out).find((f) => f.endsWith('.md'))), 'utf8');
+  assert.match(md, /17\/17/);
+  assert.doesNotMatch(md, /opus`|Single agent, opus/);
 });

@@ -125,6 +125,7 @@ The rejections were not classified as faults of the agent or of the case: both m
 
 ### Limits of this run
 
+- No reviewer received a stack profile section, although a build gives one to the `security` and `code` lenses, and the Flutter one lists the defect that the single agent tagged `bugs`. The single agent also had no rule for a finding that fits two categories.
 - The cases are seeded, each with one isolated defect, so they are easier than a real diff. The comparison was run once, with repeats only for unexpected results: it is a signal, not a proof.
 - No time figure is given: the computer was suspended during the run, so the seconds of the report are not reliable.
 - The costs are the notional figures of a subscription run, not an invoice. The estimate printed before the run was 7.18 USD, and the three sides added up to 41.68 USD.
@@ -143,9 +144,11 @@ The rejections were not classified as faults of the agent or of the case: both m
 
 `node scripts/eval-lenses.mjs --lens code,security --cases "state-update|unescaped" --max-budget-usd 0.25` prints an estimate and asks before it spends model usage. `--dry-run` uses a stub and spends nothing. `--without-rule <text>` removes the lines of the lens that contain the text, and `--with-skill <file>` adds a skill, to see what a rule or a skill is worth. The report names what a lens said wherever a result was not the expected one.
 
-Every finished call is kept in `calls.jsonl` in the report folder, which the run prints when it starts. Give the folder with `--out <dir>`, outside the temporary directory if it must last, and run the same command again to go on after a stop: only what is missing runs, and a call whose prompt, model or budget changed runs again. A failed call is tried once more. A usage limit, or a second failure, stops the run with the reason that `claude` printed. The estimate counts the reused calls too.
+Every finished call is kept in `calls.jsonl` in the report folder, which the run prints when it starts. Give the folder with `--out <dir>`, outside the temporary directory if it must last, and run the same command again to go on after a stop: only what is missing runs, and a call whose prompt, model or budget changed runs again. The prompt is all that the reviewer receives, the note of the orchestrator, the stack profile sections and the interface rules included, so calls saved before #283 run again. A failed call is tried once more. A usage limit, or a second failure, stops the run with the reason that `claude` printed. The estimate counts the reused calls too.
 
 ## Compare one QA agent with the five lenses
+
+Since #283 a reviewer receives what a build gives it of the stack profile: the `security` and `code` lenses get the output of `scripts/stack-profile.mjs --lens <lens>` for the stack of the case, in both modes, and the other lenses none. A profile that does not resolve stops the run before any call is paid. The run of 2026-12-13 gave none of this.
 
 `--single-agent` adds to this evaluation the comparison of the lenses with the single QA agent that preceded them, without changing how `go`, `fix` or `review` run QA. The mode itself gives no verdict: a person runs it, reads the report and decides. The result of the run of 2026-12-13 and the decision taken from it are in [One QA agent against the five lenses](#one-qa-agent-against-the-five-lenses-2026-12-13).
 
@@ -153,11 +156,14 @@ Every finished call is kept in `calls.jsonl` in the report folder, which the run
 
 - **The lenses.** On every case, every lens that a build would activate runs, with the model and effort of its agent file; the interface lens runs only when the stack of the case has an interface.
 - **The single agent.** It runs on every case once with `sonnet` and once with `opus`, both at `high` effort, with caps of 60 turns and 5 USD per call. Its prompt is the text of the five `agents/qa-*.md` files as they are, after a preamble that says they are one reviewer, that the lines leaving work to another lens do not apply and that every finding carries `Lens: <category>`. It runs without the tools the lenses disallow and receives the interface rules when the stack of the case has an interface. The prompt is composed at run time, so it follows every change of a lens.
+- **Stack profile and priority.** The single agent receives the `security` and the `code` sections, each named after its lens. Its preamble says that a finding which fits `bugs` and also another lens carries the category of the other lens: `bugs` is only for a correctness defect that no other lens covers.
 - **Found.** A defect counts as found only when its finding carries the category of the case. A defect found with another category counts as missed and the report lists it as "found with the wrong category". The `CONFIRMED` label of the `bugs` lens is reported as before, outside this count.
 - **Good variants flagged.** Every rejection of a good variant counts on both sides, a lens that rejects the case of another lens included, and the report lists it with the text of the report that flagged it. A person classifies each one as a fault of the agent or of the case before using the figures.
 - **Cut calls.** A call of the single agent that stops at its caps is reported as "cut", not as missed, and the report gives the turns each call used.
 - **Repeats.** A case with an unexpected result on either side (a defect missed or a good variant flagged) runs twice more on that side, the majority of the three results counts and the report names the cases that were repeated.
 - **The report.** For the lenses and for each model of the single agent: defects found, defects found with the wrong category, good variants flagged, total cost, the cost difference against the lenses in percent and the seconds (for the lenses, the slowest lens of each case). It gives no verdict.
 - **Options.** `--cases` selects the same cases for both sides. `--lens` and `--model` are refused with this mode: the single agent always reviews the five categories, and each side keeps its own models.
+- **One model.** `--single-model sonnet` or `--single-model opus` runs only that model of the single agent beside the lenses, and the estimate and the report name that model only. Without it both run.
+- **The `code` cases.** Besides `code/flutter/state-update-after-await` there are two on the line between `code` and `bugs`: `code/flutter/future-created-in-build` (a future created inside `build()`) and `code/vue/listener-not-removed` (a window listener never removed). With them there are 17 cases.
 
 The cases are seeded and isolated, so they are easier than a real diff: a pass is a signal, not a proof.
