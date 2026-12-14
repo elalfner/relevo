@@ -7,12 +7,13 @@ Se distribuye como un plugin llamado `relevo`, para Claude Code y para Antigravi
 | Comando | Qué hace |
 |---|---|
 | `/relevo:init` | Configura el repositorio (incluidas las [plataformas y sus stacks](stacks.es.md)), las etiquetas, la protección de ramas y los workflows (idempotente, muestra un plan primero) |
-| `/relevo:think` | Prepara el contexto antes de que exista un issue: ejecuta la skill `openspec-explore` y después la skill `grill-with-docs`, una tras otra, en la misma conversación. Las skills hacen el trabajo; `think` solo las encadena y pasa a `issue`. `grill-with-docs` está publicada de modo que solo tú puedes lanzarla, así que cuando toca, `think` te pide que ejecutes `/grill-with-docs` en la misma conversación. No escribe nada en el repositorio (los únicos archivos que escribe son vistas previas en HTML, fuera de él, tras tu sí): las entradas de glosario y los registros de decisión que se acuerdan viajan en la sección `Documentation` del issue, así nadie tiene que subirlos a mano |
+| `/relevo:think` | Prepara el contexto antes de que exista un issue: ejecuta la skill `openspec-explore` y después las skills `grilling` y `domain-modeling`, en la misma conversación. Las skills hacen el trabajo; `think` solo las encadena y pasa a `issue`. Cuando quedan decisiones abiertas, la entrevista empieza sola, tras un aviso de una línea; una pregunta simple solo se responde, y siempre puedes pedir la entrevista. No escribe nada en el repositorio (los únicos archivos que escribe son vistas previas en HTML, fuera de él, tras tu sí): las entradas de glosario y los registros de decisión que se acuerdan viajan en la sección `Documentation` del issue, así nadie tiene que subirlos a mano |
 | `/relevo:issue` | Convierte una idea en issues que pasan la comprobación de spec: pregunta solo lo que falta, comprueba, muestra y luego crea (nunca inicia una construcción). Con el número de un issue lo reescribe, solo mientras no esté en cola, en construcción ni construido |
 | `/relevo:go` | Construye un issue listo: comprobación de spec, construcción, QA con un reintento (se ejecuta solo en la nube). Verifica que el texto del issue sea el aprobado, rechaza las rutas protegidas y dice qué hacer cuando la rama ya existe |
 | `/relevo:review` | Revisión guiada en dispositivo: la persona maneja, el agente captura y audita los logs |
 | `/relevo:fix` | Corrige lo que salió de la revisión, actualizando primero la spec |
 | `/relevo:ship` | Verifica la aprobación, archiva la spec, mergea y cierra el ciclo |
+| `/relevo:check` | Revisa la rama en la que estás con el gate y los revisores de `go`, para un cambio que no pasó por `go` (un bug corregido a mano). Solo lee e informa |
 | `/relevo:status` | Quién espera a quién, más un resumen diario |
 | `/relevo:doctor` | Comprueba que el entorno y los ajustes del repositorio son correctos, incluidas las herramientas y skills que pide cada [perfil de stack](stacks.es.md) |
 
@@ -118,6 +119,17 @@ El número de un issue `pr-open` cuyo pull request aprobó alguien que no es el 
 
 **O pon la etiqueta `relevo:ship` al issue.** Con el workflow de ship instalado, GitHub hace los mismos pasos sin modelo y sin copia local, así que puedes fusionar desde el navegador o el celular. La etiqueta es tu confirmación escrita, y lo demás se comprueba igual que en el comando. Solo puede usarla quien fusiona según `review.merger`: quien aprobó, o el autor con `merger: author`. Quien es elegible pero no aprobó usa el comando, que le pide confirmarlo. Cuando algo lo detiene (no hay aprobación sobre el código actual, checks que fallan, conflictos, una tarea abierta, ningún check, o una rama base que exige checks sin la App), la ejecución comenta por qué, te menciona y quita la etiqueta. Si solo necesitaba tiempo (checks aún en curso pasado el límite, una fusión rechazada dos veces), el comentario dice que volver a poner la etiqueta reintenta; si no, resuelve primero lo que nombra. Una etiqueta puesta mientras los checks siguen corriendo los espera en vez de detenerse. [Dónde corre `go`](execution.es.md#fusionar-con-una-etiqueta) explica los checks y la App.
 
+### `/relevo:check [what the change does | #issue] [--platform name]`
+
+Revisa la rama en la que estás, para un cambio que no pasó por `/relevo:go`: un bug corregido a mano, un parche rápido, el trabajo de alguien que no usa Relevo. Ejecuta el validation gate y luego las lentes `security`, `code` y `bugs` (y `interface` cuando el diff tiene pantallas), e imprime `QA PASSED` o `QA REJECTED` con los hallazgos y las notas. La lente `spec` no corre, porque no hay especificación, y el informe lo dice. El texto que des (la descripción del bug, o el número de un issue) se pasa a las lentes como lo que el cambio debe hacer; cuando el cambio corrige un bug, la lente `code` señala un arreglo que no añade un test que habría fallado antes.
+
+Solo lee. Nunca edita un archivo, añade al índice, hace commit, push ni merge, ni toca un issue, y nunca corrige lo que encuentra: decides tú. Se detiene, pidiéndote que los comitees o que ejecutes `git add -N <archivo>`, cuando hay archivos que git todavía no sigue, porque el diff que leen los revisores no los muestra. Un pase es una salvaguarda, no una garantía: lee tú el diff.
+
+```text
+/relevo:check el descuento nunca se aplicaba al último artículo
+/relevo:check #42 --platform api
+```
+
 ### `/relevo:status`
 
 Sin argumentos. Quién espera a quién, los issues `ready` asignados a ti con las formas de construirlos, las etiquetas `go` que nada atiende, y cualquier construcción que dejó de reportar (una local nombra a quien la inició). Cuando falla una lectura de GitHub (por ejemplo un 403 en la variable del repositorio que pausa la nube), el informe dice cuál en "No se pudo leer" y que puede estar incompleto, y una respuesta vacía dice "Nada espera por ti. (con lo que se pudo leer)".
@@ -166,7 +178,7 @@ Solo cuenta lo que tiene registro: no el QA de `review`, ni una ejecución corta
 
 `/relevo:issue` escribe el issue y `/relevo:go` lo construye, así que el issue es lo único que recibe quien construye. Además de los escenarios y los casos borde, puede llevar lo que el acuerdo dejó decidido, en secciones opcionales: `Outcome`, `Decisions` (cada una con un id `D1`, lo decidido, el porqué y lo descartado), `Constraints` (`C1`), `Code pointers`, `Verification`, `Assumptions` y `Open questions`. `go` las copia palabra por palabra al diseño del cambio, y QA rechaza una construcción que rompa una decisión o una restricción, citando su id. Un issue con una pregunta abierta, o con el texto `NEEDS CLARIFICATION`, vuelve a quien lo escribió como ambiguo. El formato está en [Writing an issue Relevo can build](issue-format.md).
 
-- `/relevo:think` escribe lo que dejó decidido con ids antes de pedirte que ejecutes la entrevista, y `/relevo:issue` muestra una tabla de qué id fue a qué sección; un id solo se descarta si tú lo dices.
+- `/relevo:think` entrega lo que dejó decidido con ids cuando termina la entrevista, y `/relevo:issue` muestra una tabla de qué id fue a qué sección; un id solo se descarta si tú lo dices.
 - `/relevo:think #42` parte de un issue que volvió con una pregunta abierta.
 - Tras crear los issues, `/relevo:issue` hace una pregunta aparte: ¿no pongo nada, `ready`, o `ready` y `go`? `ready` sola no inicia nada; no se pone nada sin tu respuesta.
 - Antes de redactar, `/relevo:issue` busca issues abiertos parecidos.
@@ -208,6 +220,15 @@ Una plataforma Supabase tampoco tiene pantalla, así que su review no usa dispos
 ### Revisar una app iOS
 
 Para una plataforma cuyo destino es `ios` (Flutter, o un stack SwiftUI definido en `.relevo/stacks/`), el dispositivo es un iOS Simulator y la revisión es solo de observación por defecto: tú manejas la app, el agente guarda capturas cuando se lo pides (`xcrun simctl io screenshot`; las abre solo como dice la revisión de la UI de la sección siguiente) y audita el log de la app cuando dices `done`. Necesita macOS con Xcode y un simulador arrancado; si hay varios, fija `IOS_SIMULATOR` a un UDID o un nombre. La revisión nunca arranca un simulador. En la auditoría, un `Fault` (incluye los problemas de ejecución que reporta SwiftUI) es un hallazgo, y también un `Error` salvo que sea ruido del sistema: su subsistema empieza por `com.apple.`, o no tiene subsistema y lo escribió una imagen del sistema (bajo `/System/Library/` o `/usr/lib/`, también dentro del runtime del simulador). El ruido del sistema se cuenta y no es un hallazgo; el informe además lista los ignorados por su imagen (imagen, mensaje, veces; como máximo cinco). Un hallazgo sin subsistema nombra el archivo de la imagen que lo escribió. Un log vacío, o un simulador que ya no está arrancado, es no concluyente. Un informe de cierre inesperado de la app, posterior al inicio de la revisión, es un hallazgo aunque el log esté vacío. Un iPhone físico no se admite.
+
+## Cuando la instancia local puede estar desactualizada
+
+Un proyecto con instancia local (un log `compose:`, un adaptador declarado o el stack `supabase`) puede fallar en `test` porque la instancia va atrasada respecto de la rama. Relevo no afirma que esa sea la causa, pero avisa que puede serlo:
+
+- **`review` y `fix`** ofrecen `review.prepare` del [perfil del stack](stacks.es.md#preparar-la-instancia-local) cuando tu perfil lo declara (`review` antes de la compuerta, `fix` antes de que el agente desarrollador ejecute nada), después de comprobar que ninguna otra revisión abierta tenga la instancia. Puedes decir que no y la corrida sigue.
+- **`review`**: mientras el agente desarrollador no haya cambiado nada, un `test` que falla ofrece preparar (o esperar a que actualices la instancia) y repetir la compuerta antes de cualquier intento del desarrollador o de `/relevo:fix`.
+- **`fix`**: cuando termina con `test` todavía en rojo, después de sus reintentos hace la misma oferta, aunque hayas dicho que no, antes de guardar tu trabajo y recomendar el siguiente paso.
+- **`go` y `check`** no ejecutan nada: solo avisan que la instancia puede estar desactualizada.
 
 ## Dejar que el agente ayude con la revisión
 
@@ -253,13 +274,12 @@ No se sube nada: la fusión existe solo en este repositorio.
 
 ## Skills que usa `think`
 
-`/relevo:think` no reimplementa nada: ejecuta directamente dos skills que ya existen, así que su comportamiento es exactamente el de ellas.
+`/relevo:think` no reimplementa nada: ejecuta directamente skills que ya existen, así que su comportamiento es exactamente el de ellas.
 
 | Skill | Viene de | Papel en `think` |
 |---|---|---|
 | `openspec-explore` | [OpenSpec](https://github.com/Fission-AI/OpenSpec) (`openspec init`) | explora la idea y el código |
-| `grill-with-docs` | [mattpocock/skills](https://github.com/mattpocock/skills) | te entrevista hasta que cada decisión está tomada; la lanzas tú con `/grill-with-docs` cuando `think` te lo pide, porque su autor la reservó para la persona; las entradas de glosario y de registros de decisión que acuerda se entregan a `create`, no se escriben |
-| `grilling`, `domain-modeling` | [mattpocock/skills](https://github.com/mattpocock/skills) | las usa `grill-with-docs` |
+| `grilling`, `domain-modeling` | [mattpocock/skills](https://github.com/mattpocock/skills) | te entrevistan hasta que cada decisión está tomada; `think` las inicia, y solo te pide lanzar una si su autor la reserva para la persona; las entradas de glosario y de registros de decisión que acuerdan se entregan a `issue`, no se escriben |
 
 El plugin no las contiene: lo que se instala es solo el plugin: sus scripts, skills, agents, perfiles de stack y plantillas. Instálalas en tu proyecto (`openspec init` y `npx skills add mattpocock/skills`); si falta una, `think` se detiene y dice cuál. `openspec init` escribe la skill `openspec-explore` en `.claude/skills` del proyecto con OpenSpec 1.x, y en `~/.agents/skills`, para todos los proyectos de tu máquina, con OpenSpec 2.x; añade `--scope project` para dejarla en el repositorio.
 

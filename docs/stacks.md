@@ -141,6 +141,21 @@ review:
 - A Laravel review has no device and no browser. With `review.autopilot` `off` you run the project's tests and tell the review (`ran <exit code>`); with `precheck` or `verify` the agent runs the existing test of each line and never writes one. A test run that passes writes nothing to `storage/logs`, so the recorded run, and not the log, is what shows that the code was exercised.
 - A Supabase review has no device and no browser either, and it only ever touches the local containers: `review.test` is refused when it names `--linked`, `--db-url`, `link`, `push` or `pull`, and the review never reads `.env` files or `supabase/.temp`, even when the folder is linked to a remote project. Each line is proved by the pgTAP file of its scenario in `supabase/tests/` (`supabase test db <file>`); the log is the database container's, read since the review started. A policy test provokes permission, row-level security and constraint errors on purpose, so the report lists those as expected denials, and a `FATAL`, a deadlock or any other `ERROR` is a finding.
 
+### Preparing the local instance
+
+A backend whose tests use a local instance can turn the gate red only because the instance lacks the migrations of the branch under review. `review.prepare` is the command of your project that brings it up to date:
+
+```yaml
+review:
+  prepare: supabase db reset     # any stack; no stack of the plugin sets one
+```
+
+- `/relevo:review` and `/relevo:fix` show the whole command (`review` before the gate, `fix` before the developer agent), warn that it can change or delete local data, and run it only after you say yes and confirm that the data is not production. One yes covers the run: it runs again, without asking, before a later gate when the diff changed. A change of the command's text asks again.
+- **It must be safe to run more than once.**
+- It may delete local data, for example to rebuild a database that holds migrations of another branch. It runs from the folder of the platform.
+- It is refused like `review.test` when it names a remote target (`--linked`, `--db-url`, `link`, `push`, `pull`; for a declared adapter also an address that is not local). This is a tripwire and does not see every remote target, which is why you are asked about the data.
+- The agent still never starts or stops the instance and never reads `.env` files. `go` and `check` never run it.
+
 ### The `nhost` profile
 
 A backend on Nhost (Postgres, Hasura, Auth and a functions service in the containers of one Docker Compose project) has its own review adapter, `api`, with no `review` block to write. Its defaults are `log: compose:` (the log of every service of the Compose project in the platform's folder, read since the review started), `test: npm run --silent test` and the tools `docker` and `npm`. It is the same adapter as a declared one: you confirm in writing that the data is not production before the agent runs anything, you start the instance yourself, and the review proves no line one by one because the suite has no filter and runs once.

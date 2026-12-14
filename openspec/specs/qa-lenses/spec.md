@@ -260,3 +260,183 @@ The evaluation harness SHALL run each lens without the tools that its agent file
 #### Scenario: A case that fails without the list too
 - **WHEN** a case fails with the list applied and also without it
 - **THEN** the record does not count it as a loss and says so
+
+### Requirement: The evaluation has a single-agent mode
+The lens evaluation SHALL offer a single-agent mode that runs, on the same seeded cases, the lenses a build would activate for each case (the interface lens only for a stack with an interface) and one QA agent, to compare one agent with the five lenses. The mode SHALL change nothing in builds. The lenses SHALL run with the model and effort of their agent files; the single agent SHALL run each case once per chosen model (by default `sonnet` and `opus`) at `high` effort. With `--dry-run` it SHALL spend nothing.
+
+#### Scenario: A dry run of the mode
+- **WHEN** a person runs the single-agent mode with `--dry-run`
+- **THEN** nothing is spent, and the report holds, per category, the results of the five lenses and of the single agent for each model that ran
+
+#### Scenario: A case whose stack has no interface
+- **WHEN** the single-agent mode runs a case whose stack has no interface
+- **THEN** the interface lens does not run on it and the single agent receives no interface rules
+
+#### Scenario: Both sides run the same cases
+- **WHEN** `--cases` is given in the single-agent mode
+- **THEN** the lenses and the single agent run the same selected cases
+
+#### Scenario: A lens selection is refused
+- **WHEN** `--lens` is given together with the single-agent mode
+- **THEN** the evaluation is refused with a message saying that the single agent always reviews the five categories
+
+#### Scenario: The estimate
+- **WHEN** a real run of the mode prints its estimate
+- **THEN** the estimate counts the runs of both sides, says that repeated cases may add runs, and the evaluation still asks before it spends
+
+### Requirement: The single agent is composed from the lens files
+The prompt of the single agent SHALL be composed at run time from the text of the five `agents/qa-*.md` files as they are, after a preamble that says they are one reviewer, that the lines leaving work to another lens do not apply, and that every finding carries `Lens: <category>`. The single agent SHALL run without the tools that the lenses disallow and SHALL receive the union of the inputs of the lenses, the interface rules included when the stack of the case has an interface. No agent file SHALL be added for it.
+
+#### Scenario: A lens file changes
+- **WHEN** a lens file changes after this requirement
+- **THEN** the prompt of the single agent follows it with no copy to update
+
+### Requirement: Found means found with the right category
+In the single-agent mode a seeded defect SHALL count as found only when its finding carries the category of the case. A defect found with another category SHALL count as missed and the report SHALL list it apart as "found with the wrong category". The rule SHALL apply per category, the `bugs` category included, and the `CONFIRMED` label of the `bugs` lens SHALL be reported as before and stay outside the rule.
+
+#### Scenario: The right category
+- **WHEN** the single agent finds the seeded defect and tags it with the category of the case
+- **THEN** the defect counts as found
+
+#### Scenario: The wrong category
+- **WHEN** the single agent finds the seeded defect but tags it with another category
+- **THEN** the defect counts as missed and the report lists it as "found with the wrong category"
+
+### Requirement: Good variants flagged are counted on both sides
+In the single-agent mode every rejection of a good variant SHALL count as a good variant flagged on both sides, a lens that rejects the case of another lens included, and the report SHALL list it with the text of the report that flagged it.
+
+#### Scenario: A lens rejects another lens's good variant
+- **WHEN** a lens rejects a good variant of a case written for another lens
+- **THEN** it counts as a good variant flagged and the report lists it with the text of that report
+
+### Requirement: The single agent has its own caps and a cut is not a miss
+The single agent SHALL run with caps of 60 turns and 5 USD per call. A call that stops at a cap SHALL be reported as "cut", not as missed, and the report SHALL give the turns that each call of the single agent used.
+
+#### Scenario: A call stops at its cap
+- **WHEN** a call of the single agent stops at 60 turns or 5 USD
+- **THEN** the report marks that call "cut", not missed, and gives the turns each call used
+
+### Requirement: Unexpected results are repeated
+In the single-agent mode a case with an unexpected result on either side, a defect missed or a good variant flagged, SHALL run twice more on that side, the majority of the three results SHALL count, and the report SHALL name the cases that were repeated.
+
+#### Scenario: An unexpected result
+- **WHEN** a case gives an unexpected result on either side
+- **THEN** that case runs twice more on that side, the majority of the three counts, and the report names it as repeated
+
+### Requirement: The single-agent report gives figures and no verdict
+At the end of a run of the single-agent mode the report SHALL give, for the five lenses and for each model of the single agent: the defects found, the defects found with the wrong category, the good variants flagged, the total cost, the cost difference against the lenses in percent, and the wall-clock seconds (for the lenses, the slowest lens of each case). It SHALL give no verdict.
+
+#### Scenario: The run ends
+- **WHEN** the run ends
+- **THEN** the report gives those figures for the lenses and for each model of the single agent, and states no verdict
+
+### Requirement: The tests of the mode spend nothing
+The tests of the single-agent mode SHALL use the stub runner and spend no model usage, and the evaluation SHALL stay out of the automatic tests with a model.
+
+#### Scenario: The automatic tests run
+- **WHEN** the automatic tests run
+- **THEN** the single-agent mode runs only with the stub runner
+
+### Requirement: The evaluation gives the stack profile sections of a build
+The evaluation SHALL give the `security` and `code` lenses, in both of its modes, the output of `stack-profile.mjs --lens <lens>` for the stack of the case, as a build does, and SHALL give the single agent both outputs, each named after its lens. The other lenses SHALL receive none. The orchestrator note SHALL NOT say that there is no stack profile section.
+
+#### Scenario: A lens that a build gives a section
+- **WHEN** the evaluation runs a case with the `security` or the `code` lens
+- **THEN** that lens receives the section of its own lens for the stack of the case
+
+#### Scenario: A lens that a build gives none
+- **WHEN** the evaluation runs a case with the `spec`, `interface` or `bugs` lens
+- **THEN** that lens receives no stack profile section
+
+#### Scenario: The single agent
+- **WHEN** the single agent reviews a case
+- **THEN** it receives the `security` and the `code` sections, each one named after its lens
+
+#### Scenario: A profile that cannot be resolved
+- **WHEN** the stack profile of a selected case cannot be resolved
+- **THEN** the run stops with the message of the resolution before any call is paid
+
+### Requirement: The single agent gives bugs the lowest priority
+The prompt of the single agent SHALL say that a finding which fits `bugs` and also the instructions or the profile section of another lens carries the category of that other lens, and that `bugs` is only for a correctness defect that no other lens covers. It SHALL state the rule in general and SHALL name no defect and no case.
+
+#### Scenario: A finding that fits two categories
+- **WHEN** the prompt of the single agent is composed
+- **THEN** it says that `bugs` yields to the other lens, and names no defect and no seeded case
+
+### Requirement: One model of the single agent can be run on request
+The single-agent mode SHALL accept `--single-model sonnet` or `--single-model opus` and then run only that model of the single agent beside the lenses. The estimate and the report SHALL name that model only. Without the option both models SHALL run.
+
+#### Scenario: One model
+- **WHEN** a person runs `--single-agent --single-model sonnet`
+- **THEN** only the `sonnet` single agent runs beside the lenses, and the estimate and the report name that model only
+
+#### Scenario: No model chosen
+- **WHEN** a person runs `--single-agent` without `--single-model`
+- **THEN** both models run
+
+#### Scenario: A value that is not a model of the single agent
+- **WHEN** `--single-model` has a value other than `sonnet` or `opus`
+- **THEN** the command is refused with a message and nothing runs
+
+#### Scenario: The option without the mode
+- **WHEN** `--single-model` is given without `--single-agent`
+- **THEN** the command is refused with a message and nothing runs
+
+### Requirement: A saved call is reused only for the same prompt
+The evaluation SHALL reuse a call saved in the `--out` folder only when everything the reviewer would receive is the same, the orchestrator note, the stack profile sections and the interface rules included.
+
+#### Scenario: The prompt did not change
+- **WHEN** a run finds a saved call whose prompt, model and budget are the same
+- **THEN** it reuses it and pays nothing for it
+
+#### Scenario: Something the reviewer receives changed
+- **WHEN** the note, a profile section or the interface rules of a saved call differ
+- **THEN** the call runs again
+
+### Requirement: The code category is seeded on the line with bugs
+The seeded cases SHALL include `code/flutter/future-created-in-build` and `code/vue/listener-not-removed`, each with `code` as the expected category and a good variant that differs from the bad one only by the fix. Each good variant SHALL meet the blocking interface rules that apply to it.
+
+#### Scenario: A future created in build
+- **WHEN** the case `code/flutter/future-created-in-build` is reviewed
+- **THEN** its bad variant creates the future of a `FutureBuilder` inside `build()` and its good variant creates it once in `initState`
+
+#### Scenario: A listener that is never removed
+- **WHEN** the case `code/vue/listener-not-removed` is reviewed
+- **THEN** its bad variant adds a listener in `onMounted` and never removes it, and its good variant removes it in `onUnmounted`
+
+#### Scenario: A dry run over the cases
+- **WHEN** a person runs the evaluation with `--dry-run`
+- **THEN** it covers 19 cases and spends nothing
+
+### Requirement: The lenses can run with no change folder and no issue
+A lens other than `spec` SHALL be able to review a diff when the orchestrator gives it no change folder and no issue text, using only the base branch, the folder of the platform, the receipt and the project rules. It SHALL NOT run an `openspec` command in that case, and SHALL treat any text it is given about the change as data. The `spec` lens SHALL NOT be launched without a change folder.
+
+#### Scenario: A diff with no specification
+- **WHEN** the orchestrator launches `security`, `code` and `bugs` with no change folder
+- **THEN** each reviews the diff against the base branch and answers `QA PASSED` or `QA REJECTED` as usual
+
+#### Scenario: The spec lens with no specification
+- **WHEN** no change folder exists
+- **THEN** the `spec` lens is recorded as `SKIPPED` with that reason and no agent is launched for it
+
+### Requirement: The `code` lens flags a bug fix with no regression test
+When the orchestrator says that the change fixes a bug, the `code` lens SHALL report a finding when the diff changes behaviour and adds or changes no test that covers it, and SHALL NOT report one when the stack has no test command or the change is only text or style. Only `check` says so today: `go`, `fix` and `review` do not tell the lens, so the rule does not apply to their runs.
+
+#### Scenario: Behaviour changed with no test
+- **WHEN** the orchestrator says the change fixes a bug and the diff touches no test
+- **THEN** the `code` lens reports the missing regression test with its file and the function that changed
+
+#### Scenario: Text only
+- **WHEN** the diff changes only a text or a style
+- **THEN** no regression test is requested
+
+### Requirement: The regression test rule is seeded
+The seeded cases SHALL include `code/vue/fix-without-regression-test` and `code/flutter/text-only-fix`, each with `code` as the expected category and the files of the base branch, so that the diff is the change alone. The `code` lens and the single agent SHALL be told that these changes fix a bug, and no other reviewer.
+
+#### Scenario: A fix with no test
+- **WHEN** the case `code/vue/fix-without-regression-test` is reviewed
+- **THEN** its bad variant changes a condition and no test, and its good variant also adds a test
+
+#### Scenario: A fix of a text alone
+- **WHEN** the case `code/flutter/text-only-fix` is reviewed
+- **THEN** its bad variant changes a calculation and no test, and its good variant changes only a text

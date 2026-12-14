@@ -7,12 +7,13 @@ Distributed as a plugin named `relevo`, for Claude Code and for Antigravity:
 | Command | What it does |
 |---|---|
 | `/relevo:init` | Sets up config (including the [platforms and their stacks](stacks.md)), labels, branch protection and workflows (idempotent, shows a plan first) |
-| `/relevo:think` | Prepares the context before any issue exists: it runs the `openspec-explore` skill and then the `grill-with-docs` skill, one after the other, in the same conversation. The skills do the work; `think` only chains them and hands off to `issue`. `grill-with-docs` is published so that only you can launch it, so when it is time `think` asks you to run `/grill-with-docs` in the same conversation. It writes nothing to the repository (the only files it ever writes are HTML previews, outside it, after your yes): the glossary entries and decision records it settles travel in the issue's `Documentation` section, so nobody has to commit them by hand |
+| `/relevo:think` | Prepares the context before any issue exists: it runs the `openspec-explore` skill and then the `grilling` and `domain-modeling` skills, in the same conversation. The skills do the work; `think` only chains them and hands off to `issue`. When decisions are still open the interview starts on its own, after a one-line notice; a simple question is just answered, and you can always ask for the interview. It writes nothing to the repository (the only files it ever writes are HTML previews, outside it, after your yes): the glossary entries and decision records it settles travel in the issue's `Documentation` section, so nobody has to commit them by hand |
 | `/relevo:issue` | Turns an idea into issues that pass the spec check: asks only what is missing, checks, shows, then creates (never starts a build). With an issue number it rewrites that issue instead, only while it is not queued, being built or built |
 | `/relevo:go` | Builds a ready issue: spec check, build, QA with one retry (runs automatically in the cloud). It verifies the issue text is the one that was approved, refuses protected paths, and says what to do when the branch already exists |
 | `/relevo:review` | Guided on-device review: the person drives, the agent captures and audits logs |
 | `/relevo:fix` | Fixes review feedback, updating the spec first |
 | `/relevo:ship` | Verifies approval, archives the spec, merges, closes the loop |
+| `/relevo:check` | Reviews the branch you are on with the gate and the reviewers of `go`, for a change that did not go through `go` (a bug fixed by hand). It only reads and reports |
 | `/relevo:status` | Who is waiting on what, plus a daily digest |
 | `/relevo:doctor` | Checks that the environment and repo settings are correct, including the tools and skills each [stack profile](stacks.md) asks for |
 
@@ -118,6 +119,17 @@ The number of a `pr-open` issue whose pull request someone other than the author
 
 **Or apply the label `relevo:ship` to the issue.** When the ship workflow is installed, GitHub runs the same steps with no model and no local copy, so you can ship from the browser or a phone. The label is your written confirmation, and the rest is checked as in the command. Only the person who ships under `review.merger` may use it: the approver, or the author with `merger: author`. Someone eligible who did not approve uses the command, which asks them to confirm that. When anything stops it (no approval on the current code, failing checks, conflicts, an open task, no checks at all, or a base branch that requires checks without the App), the run comments why, mentions you and removes the label. If it only needed time (checks still running past the limit, a merge refused twice), the comment says that applying the label again retries; otherwise solve what it names first. A label applied while checks are still running waits for them instead of stopping. [Where `go` runs](execution.md#shipping-with-a-label) explains the checks and the App.
 
+### `/relevo:check [what the change does | #issue] [--platform name]`
+
+Reviews the branch that is checked out, for a change that did not go through `/relevo:go`: a bug fixed by hand, a quick patch, the work of someone who does not use Relevo. It runs the validation gate and then the `security`, `code` and `bugs` lenses (and `interface` when the diff has screens), and prints `QA PASSED` or `QA REJECTED` with the findings and the notes. The `spec` lens does not run, because there is no specification, and the report says so. The text you give (the description of the bug, or the number of an issue) is passed to the lenses as what the change is meant to do; when the change is a bug fix, the `code` lens flags a fix that adds no test that would have failed before it.
+
+It only reads. It never edits a file, stages, commits, pushes, merges or touches an issue, and it never fixes what it finds: you decide. It stops, asking you to commit them or to run `git add -N <file>`, when there are files that git does not track yet, because the diff the reviewers read does not show them. A pass is a safeguard, not a guarantee: read the diff yourself.
+
+```text
+/relevo:check the discount was never applied to the last item
+/relevo:check #42 --platform api
+```
+
 ### `/relevo:status`
 
 No arguments. Who is waiting on what, the `ready` issues assigned to you with the ways to build them, the `go` labels that nothing answers, and any build that has stopped reporting (a local one names who started it). When a read from GitHub fails (for example a 403 on the repository variable that pauses the cloud), the report says which one under "Could not read" and that it may be incomplete, and an empty answer reads "Nothing is waiting on you. (from what could be read)".
@@ -168,7 +180,7 @@ It counts only what has a record: not the QA of `review`, not a run cut before i
 
 `/relevo:issue` writes the issue and `/relevo:go` builds it, so the issue is the only thing the builder is given. Besides the scenarios and edge cases, it can carry what the agreement settled, in optional sections: `Outcome`, `Decisions` (each with an id `D1`, what was decided, why and what was discarded), `Constraints` (`C1`), `Code pointers`, `Verification`, `Assumptions` and `Open questions`. `go` copies them word for word into the change's design, and QA rejects a build that breaks a decision or a constraint, citing its id. An issue with an open question, or with the text `NEEDS CLARIFICATION`, is sent back to its writer as ambiguous. The format is in [Writing an issue Relevo can build](issue-format.md).
 
-- `/relevo:think` writes what it settled with ids before it asks you to run the interview, and `/relevo:issue` shows a table of which id went to which section; an id is dropped only if you say so.
+- `/relevo:think` gives what it settled with ids when the interview ends, and `/relevo:issue` shows a table of which id went to which section; an id is dropped only if you say so.
 - `/relevo:think #42` starts from an issue that came back with an open question.
 - After creating issues, `/relevo:issue` asks one separate question: apply nothing, `ready`, or `ready` and `go`? `ready` alone starts nothing; nothing is applied without your answer.
 - Before drafting, `/relevo:issue` searches the open issues for similar ones.
@@ -210,6 +222,15 @@ A Supabase platform has no screen either, so its review has no device, no browse
 ### Reviewing an iOS app
 
 For a platform whose target is `ios` (Flutter, or a SwiftUI stack defined in `.relevo/stacks/`), the device is an iOS Simulator and the review is observe-only by default: you drive the app, the agent saves captures on request (`xcrun simctl io screenshot`; opened only as the UI review of the next section says) and audits the log of the app when you say `done`. With `review.autopilot` set to `precheck` or `verify` the agent may also walk the checklist in the simulator (see the next section). It needs macOS with Xcode and a booted simulator; with several booted, set `IOS_SIMULATOR` to a UDID or a name. You start the simulator and the app yourself: the review never boots a simulator and never installs or launches the app. In the audit, a `Fault` (it includes the runtime issues SwiftUI reports) is a finding, and so is an `Error` unless it is system noise: its subsystem begins with `com.apple.`, or it has no subsystem and a system image wrote it (under `/System/Library/` or `/usr/lib/`, also inside the simulator runtime). System noise is counted and is not a finding; the report also lists those ignored because of the image (image, message, times; at most five). A finding with no subsystem names the file of the image that wrote it. An empty log, or a simulator that is no longer booted, is inconclusive. A crash report of the app newer than the start of the review is a finding, even when the log is empty. A physical iPhone is not supported.
+
+## When the local instance may be outdated
+
+A project with a local instance (a `compose:` log, a declared adapter or the `supabase` stack) can fail `test` because the instance lags behind the branch. Relevo does not claim that is the cause, but says it may be:
+
+- **`review` and `fix`** offer `review.prepare` of the [stack profile](stacks.md#preparing-the-local-instance) when your profile declares it (`review` before the gate, `fix` before the developer agent runs anything), after checking that no other open review holds the instance. You can say no, and the run goes on.
+- **`review`**: while the developer agent has changed nothing, a failing `test` offers to prepare (or to wait while you update the instance) and repeat the gate before any developer attempt or `/relevo:fix`.
+- **`fix`**: when it ends with `test` still failing, after its retries, it makes the same offer, even if you had said no, before it saves your work and recommends a next step.
+- **`go` and `check`** run nothing: they only say that the instance may be outdated.
 
 ## Letting the agent help with the review
 
@@ -255,13 +276,12 @@ Nothing is pushed: the merge exists only in this repository.
 
 ## Skills that `think` uses
 
-`/relevo:think` does not reimplement anything: it runs two existing skills directly, so their behaviour is exactly theirs.
+`/relevo:think` does not reimplement anything: it runs existing skills directly, so their behaviour is exactly theirs.
 
 | Skill | Comes from | Role in `think` |
 |---|---|---|
 | `openspec-explore` | [OpenSpec](https://github.com/Fission-AI/OpenSpec) (`openspec init`) | explores the idea and the code |
-| `grill-with-docs` | [mattpocock/skills](https://github.com/mattpocock/skills) | interviews you until every decision is made; you launch it yourself with `/grill-with-docs` when `think` asks, because its author reserved it for the person; the glossary and decision-record entries it settles are handed to `create`, not written |
-| `grilling`, `domain-modeling` | [mattpocock/skills](https://github.com/mattpocock/skills) | used by `grill-with-docs` |
+| `grilling`, `domain-modeling` | [mattpocock/skills](https://github.com/mattpocock/skills) | interview you until every decision is made; `think` starts them, and asks you to launch one only if its author reserves it for the person; the glossary and decision-record entries they settle are handed to `issue`, not written |
 
 The plugin does not contain them: what is installed is the plugin only: its scripts, skills, agents, stack profiles and templates. Install them in your project (`openspec init`, and `npx skills add mattpocock/skills`); if one is missing, `think` stops and says which. `openspec init` writes the `openspec-explore` skill into the project's `.claude/skills` on OpenSpec 1.x, and into `~/.agents/skills`, for every project on your machine, on OpenSpec 2.x; add `--scope project` to keep it in the repository.
 

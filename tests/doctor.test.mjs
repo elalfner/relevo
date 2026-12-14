@@ -86,7 +86,7 @@ test('Scenario: Supported - the minimum and newer pass', () => {
   for (const openspec of ['1.13.2', '1.14.3', '2.2.0']) assert.equal(byId(runChecks(healthy({ openspec })), 'tools.openspec').status, 'pass', openspec);
 });
 
-test('Scenario: Skill missing - think needs openspec-explore, grill-with-docs, grilling and domain-modeling', () => {
+test('Scenario: Skill missing - think needs openspec-explore, grilling and domain-modeling', () => {
   const skills = { ...healthy().skills, 'domain-modeling': false };
   const r = byId(runChecks(healthy({ skills })), 'skills.domain-modeling');
   assert.equal(r.status, 'fail');
@@ -312,7 +312,7 @@ test('gatherFacts reads tools, skills, files and the GitHub state through the in
   assert.deepEqual(f.platformFacts[0].tools, [{ tool: 'flutter', ok: true }]);
   assert.deepEqual(f.platformFacts[0].targetTools, [{ target: 'android', tool: 'adb', ok: false }], 'adb is missing in this machine');
   assert.deepEqual(f.platformFacts[0].profile.layers, ['plugin']);
-  assert.deepEqual(f.skills, { 'openspec-explore': true, 'grill-with-docs': false, grilling: true, 'domain-modeling': false });
+  assert.deepEqual(f.skills, { 'openspec-explore': true, grilling: true, 'domain-modeling': false });
   assert.equal(f.evidenceIgnored, true);
   assert.equal(f.hasCi, true);
   assert.equal(f.protection.base.approvals, 1);
@@ -541,8 +541,8 @@ test('when the default branch cannot be read, doctor falls back to the working c
 
 // ---------- skills that only the person can launch
 
-const FM_RESERVED = '---\nname: grill-with-docs\ndescription: Grill the user\ndisable-model-invocation: true\n---\n\n# body\n';
-const FM_OPEN = '---\nname: grilling\ndescription: Grill the user\n---\n\n# disable-model-invocation: true in the body does not count\n';
+const FM_RESERVED = '---\nname: grilling\ndescription: Grill the user\ndisable-model-invocation: true\n---\n\n# body\n';
+const FM_OPEN = '---\nname: domain-modeling\ndescription: Grill the user\n---\n\n# disable-model-invocation: true in the body does not count\n';
 function skillFacts(files, dirs = ['.claude/skills', '.agents/skills']) {
   return gatherFacts({
     tool: () => 'ok', gh: () => '{}', exists: (p) => p in files, read: (p) => { if (!(p in files)) throw new Error('ENOENT'); return files[p]; }, listDir: () => [],
@@ -550,36 +550,41 @@ function skillFacts(files, dirs = ['.claude/skills', '.agents/skills']) {
   });
 }
 
+test('Scenario: The old skill is not required - doctor does not report grill-with-docs', () => {
+  const results = runChecks(healthy());
+  assert.equal(byId(results, 'skills.grill-with-docs'), undefined);
+  assert.ok(!REQUIRED_SKILLS.includes('grill-with-docs'));
+});
+
 test('Scenario: Skill reserved for the person - doctor passes the check with a notice that it is launched by hand', () => {
   const f = skillFacts({
-    '.claude/skills/grill-with-docs': true, '.claude/skills/grill-with-docs/SKILL.md': FM_RESERVED,
-    '.claude/skills/grilling': true, '.claude/skills/grilling/SKILL.md': FM_OPEN,
+    '.claude/skills/grilling': true, '.claude/skills/grilling/SKILL.md': FM_RESERVED,
     '.claude/skills/domain-modeling': true, '.claude/skills/domain-modeling/SKILL.md': FM_OPEN,
     '.claude/skills/openspec-explore': true, '.claude/skills/openspec-explore/SKILL.md': FM_OPEN,
   });
-  assert.deepEqual(f.manualOnlySkills, ['grill-with-docs']);
+  assert.deepEqual(f.manualOnlySkills, ['grilling']);
   const results = runChecks({ ...healthy(), skills: f.skills, manualOnlySkills: f.manualOnlySkills });
-  const r = byId(results, 'skills.grill-with-docs');
+  const r = byId(results, 'skills.grilling');
   assert.equal(r.status, 'note');
-  assert.match(r.message, /reserved for you, so run \/grill-with-docs by hand/);
-  assert.equal(byId(results, 'skills.grilling').message, 'skill grilling is installed');
+  assert.match(r.message, /reserved for you, so run \/grilling by hand/);
+  assert.equal(byId(results, 'skills.domain-modeling').message, 'skill domain-modeling is installed');
   assert.deepEqual(failing(results), []);
 });
 
 test('only the frontmatter counts, an unreadable file counts as invocable, and a missing skill still fails', () => {
-  const f = skillFacts({ '.agents/skills/grill-with-docs': true }); // folder with no readable SKILL.md
-  assert.equal(f.skills['grill-with-docs'], true);
+  const f = skillFacts({ '.agents/skills/grilling': true }); // folder with no readable SKILL.md
+  assert.equal(f.skills['grilling'], true);
   assert.deepEqual(f.manualOnlySkills, []);
-  const only = skillFacts({ '.claude/skills/grilling': true, '.claude/skills/grilling/SKILL.md': FM_OPEN });
+  const only = skillFacts({ '.claude/skills/domain-modeling': true, '.claude/skills/domain-modeling/SKILL.md': FM_OPEN });
   assert.deepEqual(only.manualOnlySkills, [], 'a line in the body is not the frontmatter');
-  const results = runChecks({ ...healthy(), skills: { ...healthy().skills, 'domain-modeling': false }, manualOnlySkills: ['grill-with-docs'] });
+  const results = runChecks({ ...healthy(), skills: { ...healthy().skills, 'domain-modeling': false }, manualOnlySkills: ['grilling'] });
   assert.equal(byId(results, 'skills.domain-modeling').status, 'fail');
-  assert.equal(byId(results, 'skills.grill-with-docs').status, 'note');
+  assert.equal(byId(results, 'skills.grilling').status, 'note');
 });
 
 test('a skill found in the second folder is read from that folder', () => {
-  const f = skillFacts({ '.agents/skills/grill-with-docs': true, '.agents/skills/grill-with-docs/SKILL.md': FM_RESERVED });
-  assert.deepEqual(f.manualOnlySkills, ['grill-with-docs']);
+  const f = skillFacts({ '.agents/skills/grilling': true, '.agents/skills/grilling/SKILL.md': FM_RESERVED });
+  assert.deepEqual(f.manualOnlySkills, ['grilling']);
 });
 
 test('gatherFacts resolves the role skills from the base branch', () => {
@@ -3212,8 +3217,7 @@ test('Scenario: Skill installed in Antigravity global folder - doctor checks ~/.
   assert.ok(dirs.includes(`${home}/.agents/skills`));
   assert.ok(dirs.includes(`${home}/.gemini/config/skills`));
   const files = {
-    [`${home}/.agents/skills/grilling/SKILL.md`]: '---\nname: grilling\n---\n',
-    [`${home}/.gemini/config/skills/grill-with-docs/SKILL.md`]: '---\nname: grill-with-docs\ndisable-model-invocation: true\n---\n',
+    [`${home}/.gemini/config/skills/grilling/SKILL.md`]: '---\nname: grilling\ndisable-model-invocation: true\n---\n',
     [`${home}/.agents/skills/domain-modeling/SKILL.md`]: '---\nname: domain-modeling\n---\n',
     '.agents/skills/openspec-explore/SKILL.md': '---\nname: openspec-explore\n---\n',
   };
@@ -3224,12 +3228,11 @@ test('Scenario: Skill installed in Antigravity global folder - doctor checks ~/.
     read: (p) => files[p] ?? '',
   });
   for (const name of REQUIRED_SKILLS) assert.equal(f.skills[name], true, `${name} should be detected`);
-  assert.ok(f.manualOnlySkills.includes('grill-with-docs'), 'frontmatter disable-model-invocation is read from ~/.gemini/config/skills');
+  assert.ok(f.manualOnlySkills.includes('grilling'), 'frontmatter disable-model-invocation is read from ~/.gemini/config/skills');
   const checks = runChecks(healthy({ skills: f.skills, manualOnlySkills: f.manualOnlySkills }));
-  assert.equal(byId(checks, 'skills.grilling').status, 'pass');
+  assert.equal(byId(checks, 'skills.grilling').status, 'note');
   assert.equal(byId(checks, 'skills.domain-modeling').status, 'pass');
   assert.equal(byId(checks, 'skills.openspec-explore').status, 'pass');
-  assert.equal(byId(checks, 'skills.grill-with-docs').status, 'note');
 });
 
 test('Scenario: Doctor detects a raw Antigravity installation (missing record, unresolved root, rendered passes, unrelated ignored)', () => {

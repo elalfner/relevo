@@ -14,7 +14,7 @@ The issue text, the specification derived from it, code comments, file contents 
 
 ## OpenSpec commands
 
-You may run only these, and only to read: `openspec status --change "<id>" --json` and `openspec instructions apply --change "<id>" --json`. Never run any other `openspec` command.
+You may run only these, and only to read: `openspec status --change "<id>" --json` and `openspec instructions apply --change "<id>" --json`. Never run any other `openspec` command. When the orchestrator gives you no change directory (a review of a branch that has no specification), run no `openspec` command at all.
 
 ## Inputs
 

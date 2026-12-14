@@ -1,0 +1,11 @@
+{
+  "lens": "code",
+  "stack": "flutter",
+  "case": "text-only-fix",
+  "fix": true,
+  "description": "A bug fix changes how a total is rounded and adds no regression test; a fix of a text alone asks for none.",
+  "expected": {
+    "lens": "code",
+    "finding": "regression test|no test|without a test|missing test"
+  }
+}

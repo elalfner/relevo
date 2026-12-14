@@ -17,7 +17,7 @@ test('Scenario: a visitor wants to install, and asks what it is', () => {
     const text = read(file);
     const intro = text.slice(0, text.search(/^## /m));
     assert.match(intro, category, file);
-    assert.match(intro, /relevo-logo-animated-black\.svg/, file);
+    assert.match(intro, /relevo-flow-demo-black\.gif/, file);
     assert.match(intro, /claude plugin marketplace add .*\nclaude plugin install relevo@relevo/, file);
     assert.match(intro.slice(intro.indexOf('claude plugin install')), /`\/relevo:doctor`/, file);
   }
@@ -71,7 +71,7 @@ test('Scenario: dark theme, every picture has a source for it and exists', () =>
     const text = read(file);
     const pictures = [...text.matchAll(/<picture>[\s\S]*?<\/picture>/g)].map((m) => m[0]);
     assert.equal([...text.matchAll(/<img /g)].length, pictures.length, `${file}: no image outside a picture`);
-    for (const p of pictures) assert.match(p, /prefers-color-scheme: dark\)" srcset="[^"]+-white\.svg"[\s\S]*src="[^"]+-black\.svg"/, `${file}: ${p}`);
+    for (const p of pictures) assert.match(p, /prefers-color-scheme: dark\)" srcset="[^"]+-white\.(svg|gif)"[\s\S]*src="[^"]+-black\.\1"/, `${file}: ${p}`);
   }
 });
 

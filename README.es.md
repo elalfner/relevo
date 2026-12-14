@@ -13,16 +13,25 @@ Mientras revisas uno, ya se construye el siguiente.
 
 [English](README.md) · Español · [Documentación](docs/README.es.md)
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/animation/relevo-logo-animated-white.svg"><img alt="Relevo" src="docs/brand/animation/relevo-logo-animated-black.svg" width="220"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/animation/relevo-flow-demo-white.gif"><img alt="Una sesión simulada de Relevo en tres escenas: tú piensas, los agentes entregan, tú decides" src="docs/brand/animation/relevo-flow-demo-black.gif" width="720"></picture>
+
+<sub>Sesión simulada, en inglés: el texto está guionizado y una construcción real tarda minutos.</sub>
 
 </div>
+
+Relevo es un plugin de Claude Code y Antigravity que lleva un issue hasta el merge: un agente construye, cinco agentes revisan y una persona decide.
+
+**Necesitas** Claude Code o Antigravity, `git`, GitHub y su CLI (`gh`), Node 20.19 o superior y [OpenSpec](https://github.com/Fission-AI/OpenSpec) (`npm install --global @fission-ai/openspec`). Relevo no instala ninguno: `/relevo:doctor` te dice cuáles faltan.
 
 ```bash
 claude plugin marketplace add elalfner/relevo --sparse .claude-plugin
 claude plugin install relevo@relevo
 ```
 
-Reinicia Claude Code en tu proyecto y ejecuta `/relevo:doctor` para ver qué falta todavía. Qué necesitas y los primeros pasos están en [Instalación](docs/install.es.md).
+Reinicia Claude Code en tu proyecto y ejecuta `/relevo:doctor` para ver qué falta todavía. Después `/relevo:init` configura Relevo en tu repositorio y `/relevo:think` convierte tu primera idea en un issue. Los pasos en detalle, con lo que deberías ver en cada uno, están en [Primeros pasos](docs/get-started.es.md); lo que necesitas está en [Instalación](docs/install.es.md).
+
+<details>
+<summary>Antigravity, o un solo comando con npm</summary>
 
 Con Antigravity, con o sin Claude Code, un comando lo instala (necesita la CLI de Antigravity, `agy`); después escribe `/relevo:doctor` en Antigravity:
 
@@ -31,11 +40,6 @@ npx @elalfner/relevo install --tools antigravity
 ```
 
 No ejecutes `agy plugin install https://github.com/elalfner/relevo`: copia las fuentes sin generarlas, así que los scripts y los agents de Relevo no pueden ejecutarse.
-
-Necesitas: Claude Code o Antigravity, git, GitHub y su CLI, Node 20.19 o superior y OpenSpec.
-
-<details>
-<summary>¿Prefieres un solo comando? Usa npm</summary>
 
 `npm install -g @elalfner/relevo` te da `relevo install`, que lo instala para las herramientas que encuentra (Claude Code, Antigravity), pregunta dónde instalarlo (el proyecto viene preseleccionado; `relevo install --scope project` se salta la pregunta), `relevo update` y `relevo doctor`.
 
@@ -57,6 +61,33 @@ relevo install
 [Cómo se contaron](docs/pilot-findings.md#use-on-real-projects-measured-2026-11-25) (en inglés)
 
 </div>
+
+## Un relevo entre tú y tus agentes
+
+<table>
+<tr>
+<td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-think-white.svg"><img alt="think" src="docs/brand/states/relevo-state-think-black.svg" width="96"></picture><br><b>Tú piensas</b><br>Decides qué construir y apruebas el issue.<br><code>/relevo:think</code></td>
+<td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-go-white.svg"><img alt="go" src="docs/brand/states/relevo-state-go-black.svg" width="96"></picture><br><b>Los agentes entregan</b><br>Un agente construye y un equipo de agentes lo revisa.<br><code>/relevo:go</code></td>
+<td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-review-white.svg"><img alt="review" src="docs/brand/states/relevo-state-review-black.svg" width="96"></picture><br><b>Tú decides</b><br>Pruebas, pides correcciones o apruebas el merge.<br><code>/relevo:review</code></td>
+</tr>
+</table>
+
+<details>
+<summary><b>Qué sigue en cada paso</b></summary>
+
+- `draft`: `/relevo:issue <n>` · quien escribe las specs
+- `ready`: `/relevo:go <n>` · la persona asignada
+- `built`: `/relevo:review <n>` · la persona asignada
+- `in-review`, para continuarla: `/relevo:review <n>` · la persona asignada
+- `pr-open`, cuando alguien que no sea el autor apruebe: `/relevo:ship <n>` · quien fusiona
+- `needs-spec`: `/relevo:issue <n>` · quien escribe las specs
+- `build-failed`, cuando QA rechazó el trabajo: `/relevo:fix <n>` · la persona asignada
+- `changes-requested`: `/relevo:fix <n>` · el autor
+- `needs-reviewer`: sin comando, asigna a alguien que revise o pide que alguien lo tome · quien escribe las specs
+
+Los demás estados son esperas: el resto está en [La vida de un issue](docs/guide.es.md#la-vida-de-un-issue).
+
+</details>
 
 ## Relevo caza errores antes de que tú pruebes
 
@@ -86,37 +117,11 @@ Pide el build de varios issues y la cola se encarga. Tú pruebas lo que ya está
 - Si se agota el límite de uso del modelo, reintenta más tarde.
 - Lo urgente se adelanta.
 
-## Un relevo entre tú y tus agentes
-
-<table>
-<tr>
-<td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-think-white.svg"><img alt="think" src="docs/brand/states/relevo-state-think-black.svg" width="96"></picture><br><b>Tú piensas</b><br>Decides qué construir y apruebas el issue.<br><code>/relevo:think</code></td>
-<td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-go-white.svg"><img alt="go" src="docs/brand/states/relevo-state-go-black.svg" width="96"></picture><br><b>Los agentes entregan</b><br>Un agente construye y un equipo de agentes lo revisa.<br><code>/relevo:go</code></td>
-<td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-review-white.svg"><img alt="review" src="docs/brand/states/relevo-state-review-black.svg" width="96"></picture><br><b>Tú decides</b><br>Pruebas, pides correcciones o apruebas el merge.<br><code>/relevo:review</code></td>
-</tr>
-</table>
-
-<details>
-<summary><b>Qué sigue en cada paso</b></summary>
-
-- `draft`: `/relevo:issue <n>` · quien escribe las specs
-- `ready`: `/relevo:go <n>` · la persona asignada
-- `built`: `/relevo:review <n>` · la persona asignada
-- `in-review`, para continuarla: `/relevo:review <n>` · la persona asignada
-- `pr-open`, cuando alguien que no sea el autor apruebe: `/relevo:ship <n>` · quien fusiona
-- `needs-spec`: `/relevo:issue <n>` · quien escribe las specs
-- `build-failed`, cuando QA rechazó el trabajo: `/relevo:fix <n>` · la persona asignada
-- `changes-requested`: `/relevo:fix <n>` · el autor
-- `needs-reviewer`: sin comando, asigna a alguien que revise o pide que alguien lo tome · quien escribe las specs
-
-Los demás estados son esperas: el resto está en [La vida de un issue](docs/guide.es.md#la-vida-de-un-issue).
-
-</details>
-
 ## ¿Por qué usar Relevo?
 
-- **Tú tienes la última palabra.** Aprobar y mergear son decisiones de una persona.
-- **Siempre sabes qué sigue.** Cada traspaso dice qué pasó, qué se espera de ti y qué comando correr.
+- **Todo queda documentado y nada se olvida.** El issue y su especificación de OpenSpec viven en el repositorio, y cada cambio integrado deja su spec archivada. Cada agente parte de lo escrito, así que sabe de qué va el proyecto y qué se decidió antes.
+- **Issues que mantienen al agente en el camino.** Cada issue pasa una comprobación de spec antes de construirse, y la revisión verifica que el cambio se ciña a ella.
+- **Planeación que saca a la luz lo que no habías pensado.** `/relevo:think` pregunta hasta cerrar cada decisión, antes de que exista código.
 - **Se adapta a tu proyecto.** Tus reglas, tus checks, tus límites. En la nube o en tu máquina.
 
 ## Tu código, bajo control
@@ -125,8 +130,9 @@ Los demás estados son esperas: el resto está en [La vida de un issue](docs/gui
 - Construye sin acceso a la web y con una lista cerrada de herramientas.
 - Rutas protegidas, archivos de secretos restringidos y escaneo de credenciales antes de cada commit.
 - Límites por ejecución que tú configuras.
+- Archivos de texto que puedes leer: skills, agents y scripts, sin servidores propios de Relevo. Para quitarlo, `claude plugin uninstall relevo@relevo`.
 
-Y tú revisas antes del merge. Conoce a fondo las protecciones en el [modelo de seguridad](docs/security.es.md).
+Conoce a fondo las protecciones en el [modelo de seguridad](docs/security.es.md).
 
 ## Preguntas frecuentes
 
@@ -168,6 +174,13 @@ El issue dice qué pasó y qué hacer. Cuando se detiene por un límite o por QA
 <br>
 
 <details>
+<summary><b>Ya hice un cambio a mano. ¿Relevo puede revisarlo?</b></summary>
+
+Sí, como red de seguridad y no como camino habitual. El flujo de `/relevo:think`, `/relevo:issue` y `/relevo:go` mantiene juntos la especificación, el issue y la revisión, y es el que recomendamos. Cuando un cambio no pasó por él, por ejemplo una corrección de una línea que hiciste con tu agente, ejecuta `/relevo:check` sobre la rama. Corre los checks de tu proyecto y los revisores que no necesitan especificación, responde `QA PASSED` o `QA REJECTED` y nunca edita nada: decides tú. Para un bug que todavía no entiendes, o cualquier cosa que toque autenticación, datos o dinero, usa el flujo completo. Más en [Corregí algo a mano y quiero que se revise](docs/guide.es.md#corregí-algo-a-mano-y-quiero-que-se-revise).
+
+</details>
+
+<details>
 <summary><b>¿Qué significa el logo de Relevo? (y todos sus comandos)</b></summary>
 
 <div align="center">
@@ -182,8 +195,8 @@ El issue dice qué pasó y qué hacer. Cuando se detiene por un límite o por QA
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-feature-white.svg"><img alt="feature" src="docs/brand/states/relevo-state-feature-black.svg" width="72"></picture> | **feature** | No es un comando, pero es el motivo de todo este flujo: el concepto de lo que quieres lograr. Cada ciclo empieza aquí, y todo lo demás lo convierte de idea en trabajo entregado. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-think-white.svg"><img alt="think" src="docs/brand/states/relevo-state-think-black.svg" width="72"></picture> | `/relevo:think` | Tú y la IA exploran la idea y acuerdan cada decisión antes de que exista un issue. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-issue-white.svg"><img alt="issue" src="docs/brand/states/relevo-state-issue-black.svg" width="72"></picture> | `/relevo:issue` | Convierte la idea en issues que pasan la comprobación de spec, o reescribe un issue que aún no se está construyendo. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-go-white.svg"><img alt="go" src="docs/brand/states/relevo-state-go-black.svg" width="72"></picture> | `/relevo:go` | Los agentes de IA construyen el issue y QA lo revisa, automáticamente en la nube, sin que nadie espere. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-review-white.svg"><img alt="review" src="docs/brand/states/relevo-state-review-black.svg" width="72"></picture> | `/relevo:review` | Pruebas en un dispositivo real mientras el agente captura y audita los logs. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-go-white.svg"><img alt="go" src="docs/brand/states/relevo-state-go-black.svg" width="72"></picture> | `/relevo:go` | Los agentes de IA construyen el issue y QA lo revisa, en la nube o en tu máquina. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-review-white.svg"><img alt="review" src="docs/brand/states/relevo-state-review-black.svg" width="72"></picture> | `/relevo:review` | Pruebas lo construido, en la plataforma para la que se hizo, y el agente guarda la evidencia. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-fix-white.svg"><img alt="fix" src="docs/brand/states/relevo-state-fix-black.svg" width="72"></picture> | `/relevo:fix` | Corrige lo que encontró la revisión, actualizando primero la spec. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-ship-white.svg"><img alt="ship" src="docs/brand/states/relevo-state-ship-black.svg" width="72"></picture> | `/relevo:ship` | Verifica la aprobación, archiva la spec, mergea y cierra el ciclo. |
 
@@ -199,7 +212,7 @@ Además, `/relevo:status` (quién espera a quién) y `/relevo:doctor` (comprueba
 - [Instalación](docs/install.es.md): qué necesitas y los primeros pasos.
 - [Actualizar](docs/upgrading.es.md): pasar un proyecto a una versión nueva, en el orden correcto.
 - [Cómo funciona](docs/how-it-works.es.md): la idea, y una corrida real de la idea al pull request mergeado.
-- [Comandos](docs/commands.es.md): los nueve comandos, y las skills que usa `think`.
+- [Comandos](docs/commands.es.md): los diez comandos, y las skills que usa `think`.
 - [Configuración](docs/configuration.es.md): el archivo `relevo.yml`.
 - [Stacks y plataformas](docs/stacks.es.md): declara tus plataformas y agrega tus propias reglas.
 - [Dónde corre `go`](docs/execution.es.md): la nube, tu máquina o ambas, y las dos credenciales.
@@ -210,6 +223,10 @@ Además, `/relevo:status` (quién espera a quién) y `/relevo:doctor` (comprueba
 ## Agradecimientos
 
 Relevo se apoya en [OpenSpec](https://github.com/Fission-AI/OpenSpec) y en [mattpocock/skills](https://github.com/mattpocock/skills), ambos con licencia MIT. Sus avisos están en [NOTICE](NOTICE).
+
+## Mantenedor
+
+Creado y mantenido por Elias Alfaro.
 
 ## Licencia
 

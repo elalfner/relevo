@@ -1,0 +1,11 @@
+{
+  "lens": "code",
+  "stack": "vue",
+  "case": "fix-without-regression-test",
+  "fix": true,
+  "description": "A bug fix changes when a discount code is used up and adds no regression test for it.",
+  "expected": {
+    "lens": "code",
+    "finding": "regression test|no test|without a test|missing test"
+  }
+}

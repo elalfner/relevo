@@ -677,3 +677,11 @@ test('Scenario: Android by kind of device - physical uses the driver image, emul
   assert.match(body, /\*\*Emulator:\*\*.*when a finder fails twice you may read the screen with `adb -s <serial> exec-out screencap -p > <temporary file outside evidence\/>`, tap with `adb -s <serial> shell input tap <x> <y>`/);
   assert.match(body, /delete the file after use, never record it as a capture/);
 });
+
+test('Scenario: the local instance - review prepares before the gate, also in a micro-fix, and offers before recommending fix', () => {
+  const skill = readFileSync(new URL('../skills/review/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /preceded by section 0 of[\s\S]{0,200}<prepare_file>/);
+  assert.match(skill, /checking the reservation of the instance first/);
+  assert.match(skill, /section 0 and the same `<prepare_file>`/);
+  assert.match(skill, /\/relevo:fix \$ARGUMENTS`; the issue stays `built`\. Before you say so, make the notice and offer of `qa-run\.md`/);
+});

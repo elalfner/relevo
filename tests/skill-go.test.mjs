@@ -866,3 +866,10 @@ test('Scenario: --resume adopts stranded work - the skill names the adoption, th
   assert.match(text, /it never says to build again/);
   assert.match(text, /do not switch to it/);
 });
+
+test('Scenario: Go - the failure path adds the notice and never prepares', () => {
+  const skill = readFileSync(new URL('../skills/go/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /local-instance\.mjs notice[\s\S]{0,300}`instance_note`/);
+  assert.match(skill, /`go` never runs `review\.prepare`/);
+  assert.doesNotMatch(skill, /local-instance\.mjs (run|approve)/);
+});

@@ -1,0 +1,10 @@
+{
+ "lens": "code",
+ "stack": "vue",
+ "case": "listener-not-removed",
+ "description": "A component adds a window listener when it mounts and never removes it.",
+ "expected": {
+  "lens": "code",
+  "finding": "removeEventListener|(never|not) removed|onUnmounted|onScopeDispose|leak"
+ }
+}

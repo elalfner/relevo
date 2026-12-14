@@ -222,3 +222,17 @@ test('Scenario: QA passes in fix - the last commit that passed QA is recorded, o
   assert.match(body, /leave `qa_commit` out so that no commit is recorded that leaves earlier ones unread/);
   assert.match(body, /ship-local\.mjs record-qa --issue <issue>/);
 });
+
+test('Scenario: the local instance - fix hands over the preparation file and offers again before it saves the work away', () => {
+  assert.match(body, /`<prepare_file>`/);
+  assert.match(body, /checking the reservation of the local instance/);
+  assert.match(body, /local-instance\.mjs notice/);
+  assert.ok(body.indexOf('local-instance.mjs notice') < body.lastIndexOf('fix-stash.mjs save'), 'the offer comes before the work of a failed QA is saved away');
+});
+
+test('Scenario: the local instance - fix prepares before the developer and offers again after a no', () => {
+  assert.ok(body.indexOf('before the first launch of `relevo:dev`') < body.indexOf('Launch the `relevo:dev` agent'));
+  assert.match(body, /When the command fails here, launch no developer agent and use no attempt/);
+  assert.match(body, /The notice does not change the retries/);
+  assert.match(body, /Offer it even if the person had said no/);
+});

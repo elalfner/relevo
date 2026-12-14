@@ -13,33 +13,41 @@ A thinking partner that helps a person settle an idea before it becomes an issue
 - **THEN** it declines, and points to `issue` for the issues and `go` for the build
 
 ### Requirement: Think runs the exploration and grilling skills, it does not restate them
-`think` SHALL run the `openspec-explore` skill and then the `grill-with-docs` skill, in the same conversation, and SHALL let each skill's own rules govern its part. `think` SHALL invoke a skill itself only when that skill allows model invocation; a skill whose frontmatter sets `disable-model-invocation` is reserved for the person, so `think` SHALL ask the person to run it in this same conversation and SHALL NOT replicate its flow by another route. `think` SHALL NOT reimplement, restate or override how those skills explore, interview, challenge terms or sharpen the project's language. The one exception is where such a skill would write the glossary or a decision record: there `think` keeps the entry in "To document", as the requirement about redirecting those writes says.
+`think` SHALL run the `openspec-explore` skill and then the `grilling` and `domain-modeling` skills, in the same conversation, and SHALL let each skill's own rules govern its part. `think` SHALL invoke a skill itself only when that skill allows model invocation; a skill whose frontmatter sets `disable-model-invocation` is reserved for the person, so `think` SHALL ask the person to run it in this same conversation and SHALL NOT replicate its flow by another route. `think` SHALL NOT reimplement, restate or override how those skills explore, interview, challenge terms or sharpen the project's language. The one exception is where such a skill would write the glossary or a decision record: there `think` keeps the entry in "To document", as the requirement about redirecting those writes says.
 
 #### Scenario: Idea still vague
 - **WHEN** the person's idea is still shapeless
 - **THEN** `think` stays in `openspec-explore` and compares options with them instead of starting the interview
 
 #### Scenario: Shape of the idea is clear
-- **WHEN** the exploration has made the shape of the idea clear and `grill-with-docs` allows model invocation
-- **THEN** `think` invokes `grill-with-docs` in the same conversation, so the exploration feeds the questions
+- **WHEN** the exploration has made the shape of the idea clear and decisions are still open
+- **THEN** `think` says in one line that the interview starts, invokes `grilling` and `domain-modeling` in the same conversation and interviews the person, without asking for `/grill-with-docs`
 
 #### Scenario: Grilling skill is reserved for the person
-- **WHEN** the exploration is clear and `grill-with-docs` sets `disable-model-invocation`
-- **THEN** `think` does not try to invoke it, asks the person to run `/grill-with-docs` in this same conversation, and in that same message tells them to run `/relevo:issue` when the interview ends
+- **WHEN** `grilling` or `domain-modeling` is installed and sets `disable-model-invocation`
+- **THEN** `think` does not invoke that skill and asks the person to run it in this same conversation, with the list of what is settled and the hand-off in that same message
+
+#### Scenario: The old skill is still installed
+- **WHEN** `grill-with-docs` is installed
+- **THEN** `think` does not invoke it, and the person can still launch it by hand
 
 ### Requirement: Think stops when a required skill is missing
-`think` SHALL require the `openspec-explore`, `grill-with-docs`, `grilling` and `domain-modeling` skills. When any is missing, it SHALL NOT start, SHALL name the missing skills and SHALL show how to install them. Relevo SHALL NOT bundle or copy these skills. A skill that is installed but reserved for the person (`disable-model-invocation`) is available but not invocable: it is not missing, and `think` SHALL NOT stop because of it. A skill listed among the available skills is invocable; a skill found only as a folder SHALL have its frontmatter read to tell whether it is.
+`think` SHALL require the `openspec-explore`, `grilling` and `domain-modeling` skills. When any is missing, it SHALL NOT start, SHALL name the missing skills and SHALL show how to install them. Relevo SHALL NOT bundle or copy these skills. A skill that is installed but reserved for the person (`disable-model-invocation`) is available but not invocable: it is not missing, and `think` SHALL NOT stop because of it. A skill listed among the available skills is invocable; a skill found only as a folder SHALL have its frontmatter read to tell whether it is.
 
 #### Scenario: A skill is not installed
 - **WHEN** `think` runs and `domain-modeling` is not installed
 - **THEN** it stops, names `domain-modeling` and shows how to install it
 
 #### Scenario: A skill is installed but reserved for the person
-- **WHEN** `think` runs and `grill-with-docs` is installed as a folder whose frontmatter sets `disable-model-invocation`
+- **WHEN** `think` runs and `grilling` is installed as a folder whose frontmatter sets `disable-model-invocation`
 - **THEN** `think` continues, and later asks the person to launch that skill instead of invoking it
 
+#### Scenario: The old skill is not installed
+- **WHEN** `think` runs and `grill-with-docs` is not installed
+- **THEN** `think` continues and does not name it
+
 ### Requirement: Think hands off to issue
-When the exploration and the grilling end, `think` SHALL point to `/relevo:issue` as the next step, whatever next step the invoked skills suggest on their own. When the grilling skill is launched by the person, `think` SHALL give this pointer, and the note that the settled terms stay in "To document" and that nothing was written to the repository, in the message that asks the person to launch it, because `think` may not regain control when that skill ends; that message SHALL also say that when the interview ends they are offered to save the agreement and continue with `/relevo:issue <path>` in a new conversation. It SHALL write the agreement to a file only after the person says yes or asks to keep it.
+When the exploration and the grilling end, `think` SHALL point to `/relevo:issue` as the next step, whatever next step the invoked skills suggest on their own. When a grilling skill is reserved and launched by the person, `think` SHALL give this pointer, and the note that the settled terms stay in "To document" and that nothing was written to the repository, in the message that asks the person to launch it, because `think` may not regain control when that skill ends; that message SHALL also say that when the interview ends they are offered to save the agreement and continue with `/relevo:issue <path>` in a new conversation. It SHALL write the agreement to a file only after the person says yes or asks to keep it.
 
 #### Scenario: Invoked skill suggests another next step
 - **WHEN** `openspec-explore` suggests `/opsx:propose` as the next step
@@ -52,6 +60,10 @@ When the exploration and the grilling end, `think` SHALL point to `/relevo:issue
 #### Scenario: Hand-off when the person launches the skill
 - **WHEN** `think` asks the person to run a reserved grilling skill
 - **THEN** the same message says that when the interview ends they are offered to save the agreement and continue with `/relevo:issue <path>` in a new conversation, and that nothing was written to the repository
+
+#### Scenario: The interview ends
+- **WHEN** an interview that `think` started ends
+- **THEN** `think` gives "Settled so far" once, with its ids, points to `/relevo:issue` and offers to save the agreement
 
 ### Requirement: Writes follow the invoked skills' rules
 Any file written while `think` runs, such as OpenSpec artifacts that the person asks for, SHALL be written only as the invoked skill's own rules allow. `think` SHALL NOT write `GLOSSARY.md` or any file under `docs/adr/`, and SHALL NOT write a file itself except the agreement file the person asked for and, after a direct yes, the preview files of the interface step, which are written outside the repository.
@@ -119,11 +131,15 @@ When the interview ends, the agreement SHALL include the "To document" part, eve
 - **WHEN** the session ends with terms in "To document"
 - **THEN** `think` says they will go into the issue as a documentation section and that nothing was written to the repository
 
-### Requirement: The agreement is written in two moments with ids
-Before asking the person to run a grilling skill reserved for them, `think` SHALL write down what the exploration settled as a list with ids (decisions `D<n>`, constraints `C<n>`, assumptions `A<n>`, open questions `Q<n>`), and `issue` SHALL complete it with what the interview settles, in the same conversation.
+### Requirement: The agreement keeps ids and is delivered once
+`think` SHALL give what was settled as a list with ids (decisions `D<n>`, constraints `C<n>`, assumptions `A<n>`, open questions `Q<n>`), once, when the interview ends, so that `issue` receives the whole list. When a grilling skill is reserved for the person, `think` SHALL write the list before asking them to run it, and `issue` SHALL complete it with what the interview settles, in the same conversation.
+
+#### Scenario: Interview run by think
+- **WHEN** `think` starts the interview itself
+- **THEN** it does not deliver the list and the hand-off before the interview, and delivers them once when it ends
 
 #### Scenario: Interview reserved for the person
-- **WHEN** `think` asks the person to run the grilling skill
+- **WHEN** `think` asks the person to run a reserved grilling skill
 - **THEN** the same message holds the list of what the exploration settled, each item with its id
 
 ### Requirement: Think can start from an issue that needs its specification
@@ -145,7 +161,7 @@ Before asking the person to run a grilling skill reserved for them, `think` SHAL
 - **THEN** `think` does not run it and says it is for the builder
 
 ### Requirement: An idea with a visible part gets an interface step
-When the idea has something the person will see, `think` SHALL run an interface step after the exploration and before the interview that the person launches, and SHALL ask the person to confirm that the idea has a visible part when it cannot tell. An idea with nothing visible SHALL skip the step.
+When the idea has something the person will see, `think` SHALL run an interface step after the exploration and before the interview, and SHALL ask the person to confirm that the idea has a visible part when it cannot tell. An idea with nothing visible SHALL skip the step.
 
 #### Scenario: A screen
 - **WHEN** the idea is a new screen
@@ -203,10 +219,14 @@ After the wireframes the interface step SHALL offer previews of the finalists, S
 - **THEN** `think` offers no preview
 
 ### Requirement: The interface step does not change the interview or the hand-off
-The interface step SHALL NOT change the order of the exploration and the interview, the reserved interview that the person launches, the list of what the exploration settled, or the hand-off to `issue`. The decisions it records SHALL be in the list that the person takes to the interview.
+The interface step SHALL NOT change the order of the exploration and the interview, how the interview starts, the list of what was settled, or the hand-off to `issue`. The decisions it records SHALL be in that list.
+
+#### Scenario: After the interface step
+- **WHEN** the interface step ends and decisions are still open
+- **THEN** `think` starts the interview, and the list it delivers at the end holds the decisions of the interface step with their ids
 
 #### Scenario: The interview is reserved for the person
-- **WHEN** `think` asks the person to run the reserved interview
+- **WHEN** `think` asks the person to run a reserved grilling skill
 - **THEN** the same message holds the list, including the decisions of the interface step with their ids
 
 ### Requirement: Think follows the depth of the project
@@ -241,3 +261,14 @@ When the interview ends, whether the session is long or short, the closing messa
 #### Scenario: No or no answer
 - **WHEN** the person says no, or goes on without answering
 - **THEN** nothing is written and the next step is `/relevo:issue` in this same conversation, with no second offer
+
+### Requirement: The interview starts when something is open or the person asks
+After the exploration, `think` SHALL start the interview without asking for confirmation, after a one-line notice, only when decisions are still open. It SHALL also start it whenever the person asks for it.
+
+#### Scenario: Nothing left to decide
+- **WHEN** what the person wrote is a simple question and no decision is open
+- **THEN** `think` answers it and does not interview them
+
+#### Scenario: The person asks for the interview
+- **WHEN** the person asks for the interview although `think` has not started one
+- **THEN** `think` runs it

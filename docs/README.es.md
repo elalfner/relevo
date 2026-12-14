@@ -10,7 +10,7 @@
 - [Instalación](install.es.md): qué necesitas y los primeros pasos.
 - [Actualizar](upgrading.es.md): qué lleva una versión, el orden para subir un proyecto y cómo `init` actualiza un workflow.
 - [Cómo funciona](how-it-works.es.md): la idea, y una corrida real de la idea al pull request mergeado.
-- [Comandos](commands.es.md): los nueve comandos, y las skills que usa `think`.
+- [Comandos](commands.es.md): los diez comandos, y las skills que usa `think`.
 - [Configuración](configuration.es.md): el archivo `relevo.yml`.
 - [Stacks y plataformas](stacks.es.md): declara tus plataformas, los perfiles de stack y cómo agregar tus propias reglas.
 - [Guía](guide.es.md): qué hacer después, y qué hacer cuando una revisión encuentra una falla, falla QA o se acaba la cuota.

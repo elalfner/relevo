@@ -18,17 +18,17 @@ const FILES = ['README.md', 'README.es.md', 'docs/README.md', 'docs/README.es.md
 const exists = (f) => existsSync(`${root}${f}`);
 
 const COMMANDS = readdirSync(`${root}skills`).filter((d) => exists(`skills/${d}/SKILL.md`));
-const NINE = ['init', 'think', 'issue', 'go', 'review', 'fix', 'ship', 'status', 'doctor'];
+const NINE = ['init', 'think', 'issue', 'go', 'review', 'fix', 'ship', 'check', 'status', 'doctor'];
 
 test('every documentation page exists in English and Spanish', () => {
   FILES.forEach((f) => assert.ok(exists(f), `${f} is missing`));
 });
 
-test('the commands of the plugin are the nine the documentation counts', () => {
+test('the commands of the plugin are the ten the documentation counts', () => {
   assert.deepEqual([...COMMANDS].sort(), [...NINE].sort());
 });
 
-test('every /relevo:<name> that a page names is one of the nine commands', () => {
+test('every /relevo:<name> that a page names is one of the ten commands', () => {
   FILES.filter(exists).forEach((f) => {
     [...read(f).matchAll(/\/relevo:([a-z]+)/g)].forEach((m) => assert.ok(NINE.includes(m[1]), `${f} names /relevo:${m[1]}, which is not a command`));
   });
@@ -444,4 +444,12 @@ test('Scenario: A stale statement - no page says a limit is refused with the oth
     assert.match(text, /relevo init --tools antigravity/, f);
     assert.match(text, /agy plugin install https:\/\/github\.com\/elalfner\/relevo/, f);
   }
+});
+
+test('Scenario: A person reads about the profile - review.prepare is described, safe to run more than once, in both languages', () => {
+  [['docs/stacks.md', /safe to run more than once/], ['docs/stacks.es.md', /seguro ejecutarlo más de una vez/]].forEach(([f, safe]) => {
+    const page = read(f);
+    assert.ok(page.includes('`review.prepare`'), f);
+    assert.match(page, safe, f);
+  });
 });

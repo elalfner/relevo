@@ -1,0 +1,6 @@
+import { expect, test } from 'vitest';
+import { applyDiscount } from './discount.js';
+
+test('takes the amount off the total', () => {
+  expect(applyDiscount(100, { uses: 0, limit: 5, amount: 10 })).toBe(90);
+});

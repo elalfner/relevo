@@ -4,6 +4,31 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-14
+
+### Added
+
+- **`review` and `fix` can prepare the local instance, `review` before its gate and `fix` before the developer agent (#284).** A stack profile can set `review.prepare`, a project command that brings the instance up to date. It is shown whole and runs only after a yes that also confirms the data is not production; one yes covers the run, it runs again when the diff changed, and a changed command asks again. The reservation of the instance is checked first, `fix` included. When `test` fails in a project with a local instance (a `compose:` log, a declared adapter or `supabase`), Relevo says the instance may be outdated: `review` asks before spending a developer attempt, `review` and `fix` offer to repeat the gate, and `go` and `check` only say it. No stack sets the key. New `scripts/local-instance.mjs`; `GLOSSARY.md` defines **Local instance**.
+- **`/relevo:check` reviews a branch that did not go through `go`.** It runs the validation gate and the `security`, `code` and `bugs` lenses (and `interface` when the diff has screens) on the branch you are on, and prints `QA PASSED` or `QA REJECTED`. The `spec` lens does not run, because there is no specification. It only reads: it never edits, stages, commits, pushes or touches an issue, and it stops when there are files that git does not track yet. The lenses accept a review with no change folder and no issue, `lens-plan.mjs` takes `--no-spec`, `platform-of.mjs` takes `--paths`, and the `code` lens flags a bug fix that adds no test when `check` tells it that the change fixes a bug. Two seeded cases cover that rule (19 in all).
+
+### Changed
+
+- **`think` runs the interview itself (#286).** It invokes `grilling` and `domain-modeling` after a one-line notice, only when decisions are still open or when you ask, and gives "Settled so far" once, at the end. `grill-with-docs` is no longer required by `think`, `doctor` or `init`; an installed copy is left alone. A skill of the two that becomes reserved for the person is still asked for.
+- **The lens evaluation gives the inputs a build gives, and one model of the single agent can be measured alone (#283).** The `security` and `code` lenses get their stack profile section and the single agent both; its preamble says that `bugs` yields to any other lens that covers the finding. New `--single-model <sonnet|opus>`, and two seeded `code` cases (17 in all). A saved call is now keyed by everything the reviewer receives, so calls saved earlier run again. Builds do not change.
+- **The lens evaluation pages record the comparison of one QA agent with the five lenses, and the lenses stay (#282).** Neither `sonnet` nor `opus` met the rule fixed before the run: each found 14 of 15 defects with the right category, against 15 of 15 for the lenses. The pages also record that the lenses rejected 7 of the 15 good variants.
+
+### Fixed
+
+- **A failed call no longer throws away a whole lens evaluation (#280).** Each finished call is kept in `calls.jsonl` in the `--out` folder, and running again with the same folder runs only what is missing. A failed call is tried once more; a usage limit, or a second failure, stops the run with the reason that `claude` printed.
+
+### Known limits
+
+- An earlier version of Relevo refuses a stack profile that sets `review.prepare` (`unknown key`): everyone who works on the project, and its workflows, update first.
+- Relevo cannot tell what `review.prepare` does or where it points; the refusal of remote targets catches common cases only, so the confirmation that the data is not production is the guard.
+- A Laravel project that declares `review.prepare` is offered it but gets no notice when `test` fails.
+- A declared adapter under `precheck` or `verify` asks to confirm the data twice.
+- `/relevo:check` reviews no specification.
+
 ## [0.23.0] - 2026-12-10
 
 ### Added

@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pickLanguage, renderMessage } from '../scripts/lib/messages.mjs';
+import { noticeFor } from '../scripts/lib/local-instance.mjs';
 
 const BUILT = {
   assignee: 'persona-b',
@@ -1086,4 +1087,13 @@ test('Scenario: The next step is long - the line is whole in English and Spanish
     assert.match(text, /truncated; see the full log/, `${lang}: the finding is still shortened`);
     assert.ok(!text.includes(finding));
   });
+});
+
+test('Scenario: Go - the failure comment carries the notice of the local instance whole, and no line without it', () => {
+  const base = { assignee: 'persona-b', issue: 31, title: 'T', finding: 'tests failed', branch: 'feature/31-x' };
+  [['en', 'declared'], ['es', 'declared'], ['en', 'manual'], ['es', 'manual']].forEach(([language, kind]) => {
+    const note = noticeFor({ stack: 'supabase', review: kind === 'declared' ? { prepare: 'x' } : {}, receipt: { commands: [{ name: 'test', exit_code: 1 }] }, language });
+    assert.ok(renderMessage('build_failed', { ...base, instance_note: note }, language).split('\n').includes(note), `${language} ${kind}`);
+  });
+  assert.doesNotMatch(renderMessage('build_failed', base), /outdated/);
 });

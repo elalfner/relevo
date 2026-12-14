@@ -10,7 +10,7 @@ New here? Read [Get started](get-started.md), then [How it works](how-it-works.m
 - [Install](install.md): what you need and the first steps.
 - [Upgrading](upgrading.md): what carries a version, the order to move a project up and how `init` updates a workflow.
 - [How it works](how-it-works.md): the idea, and a real run from idea to merged pull request.
-- [Commands](commands.md): the nine commands, and the skills that `think` uses.
+- [Commands](commands.md): the ten commands, and the skills that `think` uses.
 - [Configuration](configuration.md): the `relevo.yml` file.
 - [Stacks and platforms](stacks.md): declare your platforms, the stack profiles and how to add your own rules.
 - [Guide](guide.md): what to do next, and what to do when a review finds a failure, QA fails or the quota runs out.

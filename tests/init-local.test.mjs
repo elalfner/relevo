@@ -21,7 +21,7 @@ const env = { ...process.env, ...IDENTITY, PATH: `${bin}:/usr/bin:/bin`, HOME: t
 const git = (dir, ...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const run = (dir, mode, ...extra) => spawnSync(process.execPath, [CLI, mode, ...extra], { cwd: dir, encoding: 'utf8', env });
 const withAnswers = (dir, answers = ANSWERS) => { const f = join(dir, '..', `${dir.split('/').pop()}-answers.json`); writeFileSync(f, JSON.stringify(answers)); return f; };
-const FACTS = { isRepo: false, hasCommit: false, branch: null, configText: null, config: null, issuesKeep: false, gitignoreText: null, openspec: '1.0', openspecRoot: true, skills: { 'openspec-explore': true, 'grill-with-docs': true, grilling: true, 'domain-modeling': true } };
+const FACTS = { isRepo: false, hasCommit: false, branch: null, configText: null, config: null, issuesKeep: false, gitignoreText: null, openspec: '1.0', openspecRoot: true, skills: { 'openspec-explore': true, grilling: true, 'domain-modeling': true } };
 
 test('the config of a local project is valid and says files, local and prototype', () => {
   const text = renderLocalConfig({ base: 'main', cost: 5, language: 'en', platforms: ANSWERS.platforms });

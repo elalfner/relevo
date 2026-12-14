@@ -1,7 +1,7 @@
 {
   "name": "relevo",
   "displayName": "Relevo",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "description": "AI agent orchestrator, from issue to merge: agents build and review, people decide.",
   "author": {
     "name": "Elias Alfaro"
@@ -10,10 +10,16 @@
   "repository": "https://github.com/elalfner/relevo",
   "license": "MIT",
   "keywords": [
+    "claude-code",
+    "claude-code-plugin",
+    "antigravity",
     "workflow",
     "agents",
+    "issue-to-merge",
+    "code-review",
     "pull-requests",
+    "orchestrator",
     "openspec",
-    "flutter"
+    "qa"
   ]
 }
