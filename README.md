@@ -115,16 +115,6 @@ Ask for several builds and the queue takes it from there. You test what is ready
 - Retries later when the model usage limit runs out.
 - Urgent work jumps ahead.
 
-## A small fix? Skip the issue
-
-You do not need the whole flow for a one-line fix.
-
-1. **Think it through, if you are not sure what to change.** `/relevo:think` explores the code and asks until the decisions are made. It changes nothing. If you already know the fix, skip this step.
-2. **Tell your agent to apply it,** in the same conversation, so it has the context.
-3. **Check it.** `/relevo:check` runs your project's checks and the reviewers that need no specification, then says `QA PASSED` or `QA REJECTED`. It never edits anything: you decide.
-
-For a bug you do not understand yet, or anything that touches authentication, data or money, use the whole flow instead. More in [I fixed something by hand and want it checked](docs/guide.md#i-fixed-something-by-hand-and-want-it-checked).
-
 ## Why Relevo?
 
 - **You have the last word.** Approving and merging are a person's decisions.
@@ -183,6 +173,13 @@ The issue says what happened and what to do. When it stops at a limit or at QA, 
 </details>
 
 <br>
+
+<details>
+<summary><b>I already made a change by hand. Can Relevo review it?</b></summary>
+
+Yes, as a safety net, not as the usual way. The flow of `/relevo:think`, `/relevo:issue` and `/relevo:go` keeps the specification, the issue and the review together, and it is the one we recommend. When a change did not go through it, for example a one-line fix you made with your agent, run `/relevo:check` on the branch. It runs your project's checks and the reviewers that need no specification, says `QA PASSED` or `QA REJECTED`, and never edits anything: you decide. For a bug you do not understand yet, or anything that touches authentication, data or money, use the full flow. More in [I fixed something by hand and want it checked](docs/guide.md#i-fixed-something-by-hand-and-want-it-checked).
+
+</details>
 
 <details>
 <summary><b>What does the Relevo logo mean? (and all its commands)</b></summary>

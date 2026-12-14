@@ -115,16 +115,6 @@ Pide el build de varios issues y la cola se encarga. Tú pruebas lo que ya está
 - Si se agota el límite de uso del modelo, reintenta más tarde.
 - Lo urgente se adelanta.
 
-## ¿Una corrección pequeña? Sáltate el issue
-
-Para arreglar una línea no necesitas todo el flujo.
-
-1. **Piénsalo, si no tienes claro qué cambiar.** `/relevo:think` explora el código y pregunta hasta cerrar las decisiones. No cambia nada. Si ya sabes el arreglo, sáltate este paso.
-2. **Dile a tu agente que lo aplique,** en la misma conversación, para que tenga el contexto.
-3. **Compruébalo.** `/relevo:check` corre los checks de tu proyecto y los revisores que no necesitan especificación, y responde `QA PASSED` o `QA REJECTED`. Nunca edita nada: decides tú.
-
-Para un bug que todavía no entiendes, o cualquier cosa que toque autenticación, datos o dinero, usa mejor el flujo completo. Más en [Corregí algo a mano y quiero que se revise](docs/guide.es.md#corregí-algo-a-mano-y-quiero-que-se-revise).
-
 ## ¿Por qué usar Relevo?
 
 - **Tú tienes la última palabra.** Aprobar y mergear son decisiones de una persona.
@@ -183,6 +173,13 @@ El issue dice qué pasó y qué hacer. Cuando se detiene por un límite o por QA
 </details>
 
 <br>
+
+<details>
+<summary><b>Ya hice un cambio a mano. ¿Relevo puede revisarlo?</b></summary>
+
+Sí, como red de seguridad y no como camino habitual. El flujo de `/relevo:think`, `/relevo:issue` y `/relevo:go` mantiene juntos la especificación, el issue y la revisión, y es el que recomendamos. Cuando un cambio no pasó por él, por ejemplo una corrección de una línea que hiciste con tu agente, ejecuta `/relevo:check` sobre la rama. Corre los checks de tu proyecto y los revisores que no necesitan especificación, responde `QA PASSED` o `QA REJECTED` y nunca edita nada: decides tú. Para un bug que todavía no entiendes, o cualquier cosa que toque autenticación, datos o dinero, usa el flujo completo. Más en [Corregí algo a mano y quiero que se revise](docs/guide.es.md#corregí-algo-a-mano-y-quiero-que-se-revise).
+
+</details>
 
 <details>
 <summary><b>¿Qué significa el logo de Relevo? (y todos sus comandos)</b></summary>
