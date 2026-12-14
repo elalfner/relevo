@@ -26,5 +26,5 @@ Type "clear && bash docs/brand/demo/flow-demo.sh"
 Enter
 Show
 
-# The script is about 14 seconds long; the GIF holds the last frame for a moment.
-Sleep 14s
+# The script is about 15 seconds long; the GIF holds the last frame for a moment.
+Sleep 16s
