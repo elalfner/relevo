@@ -13,8 +13,6 @@ Mientras revisas uno, ya se construye el siguiente.
 
 [English](README.md) · Español · [Documentación](docs/README.es.md)
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/animation/relevo-logo-animated-white.svg"><img alt="Relevo" src="docs/brand/animation/relevo-logo-animated-black.svg" width="220"></picture>
-
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/animation/relevo-flow-demo-white.gif"><img alt="Una sesión simulada de Relevo en tres escenas: tú piensas, los agentes entregan, tú decides" src="docs/brand/animation/relevo-flow-demo-black.gif" width="720"></picture>
 
 <sub>Sesión simulada, en inglés: el texto está guionizado y una construcción real tarda minutos.</sub>

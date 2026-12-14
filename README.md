@@ -13,8 +13,6 @@ Review one while the next one builds.
 
 English · [Español](README.es.md) · [Documentation](docs/README.md)
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/animation/relevo-logo-animated-white.svg"><img alt="Relevo" src="docs/brand/animation/relevo-logo-animated-black.svg" width="220"></picture>
-
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/animation/relevo-flow-demo-white.gif"><img alt="A simulated Relevo session in three scenes: you think, agents deliver, you decide" src="docs/brand/animation/relevo-flow-demo-black.gif" width="720"></picture>
 
 <sub>A simulated session: the text is scripted and a real build takes minutes.</sub>

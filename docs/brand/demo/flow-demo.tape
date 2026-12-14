@@ -4,11 +4,9 @@
 # /relevo:review and /relevo:ship exchange; it does not run Relevo or a model. Say so wherever the GIF is shown.
 # The person's lines are black blocks (reverse video): the circle of the logo is black while a person holds the baton.
 #
-# Record it (needs vhs and ffmpeg):
-#   vhs docs/brand/demo/flow-demo.tape
-# The GIF is written next to the logo animation. This is the one for the light theme; the one for the dark theme
-# is the same recording with its colours inverted:
-#   cd docs/brand/animation && ffmpeg -y -i relevo-flow-demo-black.gif -filter_complex "negate,split[a][b];[a]palettegen=reserve_transparent=0[p];[b][p]paletteuse=dither=none" -loop 0 relevo-flow-demo-white.gif
+# Record it with record.sh, which also adds the mark in the corner and writes the GIF of the dark theme:
+#   bash docs/brand/demo/record.sh
+# Running vhs on this file alone writes the GIF without the mark.
 
 Output docs/brand/animation/relevo-flow-demo-black.gif
 
