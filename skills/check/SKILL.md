@@ -22,7 +22,7 @@ Scripts live in `${CLAUDE_PLUGIN_ROOT}/scripts/`. Run them with `node`. They hol
 
 ## Where the files go
 
-The only files written are the receipt of the gate (`.relevo-receipt/`, which git ignores) and the reports of the lenses, the plan and the list of paths, which go in the scratch folder of this session and never in the repository.
+The only files written are the receipt of the gate (`.relevo-receipt/`, which git ignores) and the reports of the lenses, the plan, the snapshot and the list of paths, which go in the scratch folder and never in the repository. The scratch folder is the temporary directory that the session gives you for this purpose. When the session gives none, make one outside the repository with `mktemp -d`, tell the person where it is, and never fall back to a folder inside the repository: if you cannot make one, stop and say so.
 
 ## Steps
 
@@ -63,7 +63,7 @@ Skip `progress.mjs`, `run-budget.mjs` and `tree-baseline.mjs`: they belong to a 
 Print, in this order:
 
 1. **`QA PASSED`** or **`QA REJECTED`**, as the aggregation says, on the first line.
-2. **What the checks changed**, only when `--against` found a difference: the files, and that `check` left them as they are.
+2. **What the checks changed**, only when `--against` found a difference: the files, and that `check` left them as they are. When it found none, leave this item out altogether: do not print a line that says there was nothing.
 3. **What ran**: the gate (green, red or could not run, and the checks it ran), and the lenses that ran. Name every lens that did not run and why: the `spec` lens always, with "there is no specification, so the conformance of the change to one was not reviewed"; the `interface` lens when it was skipped, with its reason.
 4. **Findings that block**, numbered, each with its file and line, what is wrong and its evidence, and the rule it cites when it cites one. A red gate prints the end of what failed, and no lens runs. A gate that could not run says which tool is missing, and no lens runs.
 5. **Notes**: the advisory findings, and what is left for review on a device.
