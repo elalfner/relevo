@@ -119,13 +119,10 @@ Ask for several builds and the queue takes it from there. You test what is ready
 
 ## Why Relevo?
 
-- **You have the last word.** Approving and merging are a person's decisions.
-- **You always know what is next.** Every handoff says what happened, what is expected of you and which command to run.
-- **It fits your project.** Your rules, your checks, your limits. In the cloud or on your machine.
 - **Everything stays documented, and nothing is forgotten.** The issue and its OpenSpec specification live in the repository, and every merged change leaves its spec archived. Each agent starts from what is written, so it knows what the project is and what was decided before.
 - **Issues that keep the agent on track.** Each issue passes a spec check before it is built, and the review checks that the change stays within it.
 - **Planning that surfaces what you had not thought of.** `/relevo:think` asks until every decision is settled, before any code exists.
-- **Mistakes caught before you test.** Your checks run first, then five reviewers examine the work.
+- **It fits your project.** Your rules, your checks, your limits. In the cloud or on your machine.
 
 ## Your code, under control
 
@@ -135,7 +132,7 @@ Ask for several builds and the queue takes it from there. You test what is ready
 - Per-run limits that you set.
 - Plain files you can read: skills, agents and scripts, with no servers of Relevo's own. To remove it, `claude plugin uninstall relevo@relevo`.
 
-And you review before the merge. See every safeguard in the [security model](docs/security.md).
+See every safeguard in the [security model](docs/security.md).
 
 ## FAQ
 

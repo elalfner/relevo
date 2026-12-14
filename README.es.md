@@ -119,13 +119,10 @@ Pide el build de varios issues y la cola se encarga. Tú pruebas lo que ya está
 
 ## ¿Por qué usar Relevo?
 
-- **Tú tienes la última palabra.** Aprobar y mergear son decisiones de una persona.
-- **Siempre sabes qué sigue.** Cada traspaso dice qué pasó, qué se espera de ti y qué comando correr.
-- **Se adapta a tu proyecto.** Tus reglas, tus checks, tus límites. En la nube o en tu máquina.
 - **Todo queda documentado y nada se olvida.** El issue y su especificación de OpenSpec viven en el repositorio, y cada cambio integrado deja su spec archivada. Cada agente parte de lo escrito, así que sabe de qué va el proyecto y qué se decidió antes.
 - **Issues que mantienen al agente en el camino.** Cada issue pasa una comprobación de spec antes de construirse, y la revisión verifica que el cambio se ciña a ella.
 - **Planeación que saca a la luz lo que no habías pensado.** `/relevo:think` pregunta hasta cerrar cada decisión, antes de que exista código.
-- **Errores detectados antes de que pruebes.** Primero corren tus checks y luego cinco revisores examinan el trabajo.
+- **Se adapta a tu proyecto.** Tus reglas, tus checks, tus límites. En la nube o en tu máquina.
 
 ## Tu código, bajo control
 
@@ -135,7 +132,7 @@ Pide el build de varios issues y la cola se encarga. Tú pruebas lo que ya está
 - Límites por ejecución que tú configuras.
 - Archivos de texto que puedes leer: skills, agents y scripts, sin servidores propios de Relevo. Para quitarlo, `claude plugin uninstall relevo@relevo`.
 
-Y tú revisas antes del merge. Conoce a fondo las protecciones en el [modelo de seguridad](docs/security.es.md).
+Conoce a fondo las protecciones en el [modelo de seguridad](docs/security.es.md).
 
 ## Preguntas frecuentes
 
