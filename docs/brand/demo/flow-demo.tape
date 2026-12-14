@@ -1,7 +1,7 @@
-# Relevo, from idea to a ready issue: the scripted demo for the README.
+# Relevo, from idea to merge in three scenes (you think, agents deliver, you decide): the scripted demo for the README.
 #
-# This is a simulated session. flow-demo.sh prints a made-up /relevo:think and
-# /relevo:issue exchange; it does not run Relevo or a model. Say so wherever the GIF is shown.
+# This is a simulated session. flow-demo.sh prints a made-up /relevo:think, /relevo:go,
+# /relevo:review and /relevo:ship exchange; it does not run Relevo or a model. Say so wherever the GIF is shown.
 #
 # Record it (needs vhs, ttyd and ffmpeg; the script uses pv when it is installed):
 #   vhs docs/brand/demo/flow-demo.tape
@@ -26,5 +26,5 @@ Type "clear && bash docs/brand/demo/flow-demo.sh"
 Enter
 Show
 
-# The script is about 15 seconds long; the GIF holds the last frame for a moment.
-Sleep 16s
+# The script is about 19 seconds long; the GIF holds the last frame for a moment.
+Sleep 21s
