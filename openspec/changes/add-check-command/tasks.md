@@ -24,4 +24,4 @@
 ## 4. Verify
 
 - [x] 4.1 Run `openspec validate --all` and `npm test`; the failing test `the script prints the context through a fake gh` already failed before this change.
-- [ ] 4.2 Run `/relevo:check` by hand on a branch with a seeded bug and no test, on a clean branch, on an empty diff and on a diff with a screen, and check that nothing in the tree or the index changed.
+- [x] 4.2 Run `/relevo:check` by hand on a branch with a seeded bug and no test, on a clean branch, on an empty diff and on a diff with a screen, and check that nothing in the tree or the index changed.
