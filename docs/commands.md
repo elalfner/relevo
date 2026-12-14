@@ -223,6 +223,15 @@ A Supabase platform has no screen either, so its review has no device, no browse
 
 For a platform whose target is `ios` (Flutter, or a SwiftUI stack defined in `.relevo/stacks/`), the device is an iOS Simulator and the review is observe-only by default: you drive the app, the agent saves captures on request (`xcrun simctl io screenshot`; opened only as the UI review of the next section says) and audits the log of the app when you say `done`. With `review.autopilot` set to `precheck` or `verify` the agent may also walk the checklist in the simulator (see the next section). It needs macOS with Xcode and a booted simulator; with several booted, set `IOS_SIMULATOR` to a UDID or a name. You start the simulator and the app yourself: the review never boots a simulator and never installs or launches the app. In the audit, a `Fault` (it includes the runtime issues SwiftUI reports) is a finding, and so is an `Error` unless it is system noise: its subsystem begins with `com.apple.`, or it has no subsystem and a system image wrote it (under `/System/Library/` or `/usr/lib/`, also inside the simulator runtime). System noise is counted and is not a finding; the report also lists those ignored because of the image (image, message, times; at most five). A finding with no subsystem names the file of the image that wrote it. An empty log, or a simulator that is no longer booted, is inconclusive. A crash report of the app newer than the start of the review is a finding, even when the log is empty. A physical iPhone is not supported.
 
+## When the local instance may be outdated
+
+A project with a local instance (a `compose:` log, a declared adapter or the `supabase` stack) can fail `test` because the instance lags behind the branch. Relevo does not claim that is the cause, but says it may be:
+
+- **`review` and `fix`** offer `review.prepare` of the [stack profile](stacks.md#preparing-the-local-instance) before the gate, when your profile declares it, after checking that no other open review holds the instance. You can say no, and the run goes on.
+- **`review`**: while the developer agent has changed nothing, a failing `test` offers to prepare (or to wait while you update the instance) and repeat the gate before any developer attempt or `/relevo:fix`.
+- **`fix`**: when it ends with `test` still failing, it makes the same offer before it saves your work and recommends a next step.
+- **`go` and `check`** run nothing: they only say that the instance may be outdated.
+
 ## Letting the agent help with the review
 
 By default the person does everything in `review` and the agent only observes. With `review.autopilot` set to `precheck` or `verify` the agent may also walk the checklist, and the person still confirms the lines and gives the agreement before a pull request opens.

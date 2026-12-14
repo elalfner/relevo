@@ -222,3 +222,10 @@ test('Scenario: QA passes in fix - the last commit that passed QA is recorded, o
   assert.match(body, /leave `qa_commit` out so that no commit is recorded that leaves earlier ones unread/);
   assert.match(body, /ship-local\.mjs record-qa --issue <issue>/);
 });
+
+test('Scenario: the local instance - fix hands over the preparation file and offers again before it saves the work away', () => {
+  assert.match(body, /`<prepare_file>`/);
+  assert.match(body, /checking the reservation of the local instance/);
+  assert.match(body, /local-instance\.mjs notice/);
+  assert.ok(body.indexOf('local-instance.mjs notice') < body.indexOf('fix-stash.mjs save'), 'the offer comes before the work is saved away');
+});

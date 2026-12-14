@@ -221,6 +221,15 @@ Una plataforma Supabase tampoco tiene pantalla, así que su review no usa dispos
 
 Para una plataforma cuyo destino es `ios` (Flutter, o un stack SwiftUI definido en `.relevo/stacks/`), el dispositivo es un iOS Simulator y la revisión es solo de observación por defecto: tú manejas la app, el agente guarda capturas cuando se lo pides (`xcrun simctl io screenshot`; las abre solo como dice la revisión de la UI de la sección siguiente) y audita el log de la app cuando dices `done`. Necesita macOS con Xcode y un simulador arrancado; si hay varios, fija `IOS_SIMULATOR` a un UDID o un nombre. La revisión nunca arranca un simulador. En la auditoría, un `Fault` (incluye los problemas de ejecución que reporta SwiftUI) es un hallazgo, y también un `Error` salvo que sea ruido del sistema: su subsistema empieza por `com.apple.`, o no tiene subsistema y lo escribió una imagen del sistema (bajo `/System/Library/` o `/usr/lib/`, también dentro del runtime del simulador). El ruido del sistema se cuenta y no es un hallazgo; el informe además lista los ignorados por su imagen (imagen, mensaje, veces; como máximo cinco). Un hallazgo sin subsistema nombra el archivo de la imagen que lo escribió. Un log vacío, o un simulador que ya no está arrancado, es no concluyente. Un informe de cierre inesperado de la app, posterior al inicio de la revisión, es un hallazgo aunque el log esté vacío. Un iPhone físico no se admite.
 
+## Cuando la instancia local puede estar desactualizada
+
+Un proyecto con instancia local (un log `compose:`, un adaptador declarado o el stack `supabase`) puede fallar en `test` porque la instancia va atrasada respecto de la rama. Relevo no afirma que esa sea la causa, pero avisa que puede serlo:
+
+- **`review` y `fix`** ofrecen `review.prepare` del [perfil del stack](stacks.es.md#preparar-la-instancia-local) antes de la compuerta, cuando tu perfil lo declara, después de comprobar que ninguna otra revisión abierta tenga la instancia. Puedes decir que no y la corrida sigue.
+- **`review`**: mientras el agente desarrollador no haya cambiado nada, un `test` que falla ofrece preparar (o esperar a que actualices la instancia) y repetir la compuerta antes de cualquier intento del desarrollador o de `/relevo:fix`.
+- **`fix`**: cuando termina con `test` todavía en rojo, hace la misma oferta antes de guardar tu trabajo y recomendar el siguiente paso.
+- **`go` y `check`** no ejecutan nada: solo avisan que la instancia puede estar desactualizada.
+
 ## Dejar que el agente ayude con la revisión
 
 Por defecto la persona lo hace todo en `review` y el agente solo observa. Con `review.autopilot` en `precheck` o `verify` el agente también puede recorrer la lista, y la persona sigue confirmando las líneas y dando el acuerdo antes de que se abra un pull request.

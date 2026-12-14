@@ -123,3 +123,7 @@ _Avoid_: capture, screenshot
 **Lens**:
 One of the read-only agents that judge a built change from a single angle (specification, security, code, interface or correctness) before the hand-off; together they decide whether QA passes.
 _Avoid_: reviewer (in Relevo, a person), checker, QA agent
+
+**Local instance**:
+The services that a project's tests need running on the person's machine, shared by every checkout of the repository; the person starts and stops it.
+_Avoid_: stack, environment, server, database

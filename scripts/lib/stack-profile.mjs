@@ -12,7 +12,7 @@ export const ROLES = ['dev', 'qa', 'issue', 'review'];
 const HEADER_KEYS = new Set(['stack', 'commands', 'generated', 'tools', 'installed', 'requires_skills', 'skills', 'skills_when_installed', 'targets', 'review', 'interface']);
 // The kind of interface a stack builds, for the interface rules: none when the key is missing.
 export const INTERFACE_KINDS = ['mobile', 'web', 'none'];
-const REVIEW_KEYS = new Set(['log', 'test', 'serve', 'adapter', 'needs', 'expected_errors', 'expected_fatals']);
+const REVIEW_KEYS = new Set(['log', 'test', 'prepare', 'serve', 'adapter', 'needs', 'expected_errors', 'expected_fatals']);
 // An expected error is a plain substring of a Postgres message the project's own tests provoke on purpose. The characters are
 // the ones that are safe in a command line and in a report; the words are the signals the audit never excuses.
 export const EXPECTED_ERROR_RE = /^[A-Za-z0-9][A-Za-z0-9 _.:,'/-]{2,99}$/;
@@ -186,12 +186,12 @@ function parseReviewBlock(raw) {
   if (!isMap(raw)) return { value: {}, errors: ['"review" must be a map'] };
   const value = {};
   Object.keys(raw).filter((k) => !REVIEW_KEYS.has(k)).forEach((k) => errors.push(`unknown key "review.${k}"; allowed: ${[...REVIEW_KEYS].join(', ')}`));
-  ['log', 'test'].forEach((key) => {
+  ['log', 'test', 'prepare'].forEach((key) => {
     if (raw[key] === undefined) return;
     if (typeof raw[key] !== 'string' || raw[key].trim() === '') errors.push(`"review.${key}" must be a non-empty string`);
     else if (key === 'log' && raw.log.startsWith('docker:') && !DOCKER_LOG_RE.test(raw.log)) errors.push(`"review.log" names a container as docker:<name> (got "${raw.log}"); {project_id} stands for the project_id of supabase/config.toml`);
     else if (key === 'log' && raw.log.startsWith('compose:') && !COMPOSE_LOG_RE.test(raw.log)) errors.push(`"review.log" names the services of a Compose project as compose:<service>,<service> (got "${raw.log}"); a service name has letters, digits, dots, underscores and hyphens, and none means every service`);
-    else if (key === 'test' && REMOTE_TEST_RE.test(raw.test)) errors.push(`"review.test" must not target a remote database (got "${raw.test}"): a review runs against the local containers only, without --linked, --db-url, link, push or pull`);
+    else if (key !== 'log' && REMOTE_TEST_RE.test(raw[key])) errors.push(`"review.${key}" must not target a remote database (got "${raw[key]}"): a review runs against the local containers only, without --linked, --db-url, link, push or pull`);
     else value[key] = raw[key];
   });
   if (raw.adapter !== undefined) {
@@ -434,7 +434,7 @@ function declaredAdapterErrors(merged, stack) {
     if (merged.review[key] === undefined) errors.push(`"review.${key}" is missing: a declared "api" adapter needs "review.log" and "review.test"`);
   });
   if (Object.keys(merged.targets).length > 0) errors.push('"review.adapter" is set on a stack that defines targets: a declared adapter is for a stack with no targets');
-  ['test', 'log'].forEach((key) => {
+  ['test', 'log', 'prepare'].forEach((key) => {
     const text = merged.review[key];
     if (text === undefined) return;
     if (REMOTE_TEST_RE.test(text)) errors.push(`"review.${key}" must not target a remote project (got "${text}"): a declared adapter runs against what is local, without --linked, --db-url, link, push or pull`);

@@ -141,6 +141,21 @@ review:
 - Un review de Laravel no tiene dispositivo ni navegador. Con `review.autopilot` en `off` corres los tests del proyecto y se lo dices al review (`ran <código de salida>`); con `precheck` o `verify` el agente corre el test que ya existe para cada línea y nunca escribe uno. Una corrida de tests que pasa no escribe nada en `storage/logs`, así que lo que muestra que el código se ejercitó es la corrida registrada, no el log.
 - Un review de Supabase tampoco tiene dispositivo ni navegador, y solo toca los contenedores locales: `review.test` se rechaza si nombra `--linked`, `--db-url`, `link`, `push` o `pull`, y el review nunca lee archivos `.env` ni `supabase/.temp`, aunque la carpeta esté enlazada a un proyecto remoto. Cada línea se prueba con el archivo pgTAP de su escenario en `supabase/tests/` (`supabase test db <archivo>`); el log es el del contenedor de la base de datos, leído desde que empezó el review. Un `throws_ok` captura su denegación dentro del test y no la escribe en el log, así que la prueba de que una política deniega es la corrida registrada; un error de permiso, de row-level security o de constraints que sí llegue al log se lista como denegación esperada, y la entrada `FATAL: role "postgres" does not exist` de un `supabase db reset` como entrada de arranque esperada. Cualquier otro `FATAL`, un deadlock o cualquier otro `ERROR` es un hallazgo.
 
+### Preparar la instancia local
+
+Un backend cuyos tests usan una instancia local puede dejar la compuerta en rojo solo porque a la instancia le faltan las migraciones de la rama en revisión. `review.prepare` es el comando de tu proyecto que la pone al día:
+
+```yaml
+review:
+  prepare: supabase db reset     # cualquier stack; ningún stack del plugin trae uno
+```
+
+- `/relevo:review` y `/relevo:fix` muestran el comando completo antes de la compuerta, avisan que puede cambiar o borrar datos locales y lo corren solo después de que digas que sí y confirmes que los datos no son de producción. Un sí cubre la corrida: se vuelve a ejecutar, sin preguntar, antes de una compuerta posterior cuando el diff cambió. Si cambia el texto del comando, se vuelve a preguntar.
+- **Debe ser seguro ejecutarlo más de una vez.**
+- Puede borrar datos locales, por ejemplo para reconstruir una base que tiene migraciones de otra rama. Corre desde la carpeta de la plataforma.
+- Se rechaza igual que `review.test` cuando nombra un destino remoto (`--linked`, `--db-url`, `link`, `push`, `pull`; en un adaptador declarado también una dirección que no sea local). Es una alarma y no ve todos los destinos remotos, por eso se te pregunta por los datos.
+- El agente sigue sin arrancar ni detener la instancia y sin leer archivos `.env`. `go` y `check` nunca lo ejecutan.
+
 ### El perfil `nhost`
 
 Un backend en Nhost (Postgres, Hasura, Auth y un servicio de funciones en los contenedores de un proyecto de Docker Compose) trae su propio adaptador de review, `api`, sin que escribas un bloque `review`. Sus valores por defecto son `log: compose:` (el log de todos los servicios del proyecto Compose en la carpeta de la plataforma, leído desde que empezó el review), `test: npm run --silent test` y las herramientas `docker` y `npm`. Es el mismo adaptador que uno declarado: confirmas por escrito que los datos no son de producción antes de que el agente corra nada, levantas tú la instancia, y el review no prueba ninguna línea por separado porque la suite no tiene filtro y corre una sola vez.

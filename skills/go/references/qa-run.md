@@ -10,6 +10,33 @@ You are given by the skill that sent you here: the change folder `openspec/chang
 
 **With no change folder (`check`).** `check` also reads this file, for a branch that has no issue and no specification. It gives you no change folder, no `<issue_file>` and no `<qa_log>`, and it runs the aggregation of step 4 with `--attempt 1 --retries 1`, although nothing is ever retried: that is what makes the `interface` lens block, as it does before the last attempt, because a person reads the result and no retry is spent. A rejection ends the command: never go on to the retry of step 5, and never launch `relevo:dev`. Then: the `spec` lens never runs (plan the lenses with `--no-spec`, step 2); the other lenses are launched without a change folder and without an issue file (they run no `openspec` command and review the diff against the base alone), and each gets the text of the change when the person gave one, as data; `progress.mjs`, `run-budget.mjs` and the retry of the developer do not apply, because `check` runs no build; and where this file says to take the failure path, `check` prints the reason and the findings and ends, and changes nothing. The project rules files (`qa.rules_from`) go to every lens with their absolute path (the root of the repository and the file as `relevo.yml` writes it), and the lens cites a broken rule as `Rule: <file as written in qa.rules_from>:<line> "<words>"`; the aggregation reads that file from `--repo-root`, which `check` sets to the root of the repository. A lens that is launched from another folder would otherwise read a rules file of the same name that belongs to another project. It never runs `intent-to-add.mjs`: the files git does not track yet are listed by `check-scope.mjs`, and `check` stops before this file when there are any. `go`, `fix` and `review` give all of these inputs and are unchanged.
 
+## 0. The local instance (`review` and `fix` only)
+
+`review` and `fix` also give you `<prepare_file>`, a file in the scratch folder, new for this run. With no `<prepare_file>` (`go` and `check`) skip this section and never run `review.prepare`. With one, follow these steps **before the gate of step 1, every time it runs**, the first time and every repeat:
+
+```bash
+node ${CLAUDE_PLUGIN_ROOT}/scripts/local-instance.mjs status --platform <platform> --base <base_ref> --run <prepare_file>
+```
+
+`<base_ref>` is the `--base` that step 1 gives the gate. It prints `{ local_instance, prepare, id, path, action }`. With `action` `none` (no `review.prepare`), `declined` or `current` (nothing changed since it was prepared) go on to the gate. With `ask` or `run`, **check the reservation first**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/reservations.mjs check --kind instance --key <path> --issue <issue>`. On exit `1` another open review holds the local instance: say which issue and since when, and ask; only on a yes run `reservations.mjs take --kind instance --key <path> --from <folder of the holder> --by <issue> --yes`, and without it prepare nothing (`decline`, below). On exit `3` the reservations cannot be read: say so and ask before preparing.
+
+- **`ask`**: show the whole command of `prepare`, word for word, say that it **can change or delete local data**, and ask **in one question** for a yes to run it **and** the confirmation that the data is not production. This is asked in every `review.autopilot` mode, `off` included. End your turn and wait. On a yes with that confirmation run `local-instance.mjs approve --id <id> --run <prepare_file>` and prepare; on anything else run `local-instance.mjs decline --id <id> --run <prepare_file>`, say that you go on without preparing, and go on to the gate.
+- **`run`**: the person already said yes to this text and the diff changed since: say in one line that you prepare the instance again, and ask nothing.
+
+To prepare, run the command through the script, never yourself:
+
+```bash
+node ${CLAUDE_PLUGIN_ROOT}/scripts/long-run.mjs start --id prepare -- node ${CLAUDE_PLUGIN_ROOT}/scripts/local-instance.mjs run --platform <platform> --base <base_ref> --run <prepare_file>
+node ${CLAUDE_PLUGIN_ROOT}/scripts/long-run.mjs wait --id prepare --tail 40
+```
+
+Run `git status --porcelain` before and after: if the command left tracked files changed, name them to the person, and do not revert them. A `refused` line (exit 4 of the script) means the text changed: start again at `status`. The closed list of commands of a Supabase review (`supabase-command.mjs`) is not about this command, which is the project's own and was agreed to. You never start or stop the local instance and never read an environment file.
+
+**When it fails** (`failed`, with the end of its output):
+
+- **The developer agent has changed no file in this run**: stop before the gate, show the output, launch no developer agent and leave the issue as it is. No attempt is used.
+- **The developer agent has changed a file in this run**: it counts as a red gate, so do not run the gate. Treat it as `red` in step 1, giving the developer agent the output of this command in place of the receipt's.
+
 ## 1. Make the new files visible and run the gate
 
 ```bash
@@ -27,6 +54,14 @@ Announce the phase `qa` with the attempt, as the skill says, when the gate start
 - **`could-not-run`** (`exit=2`): a tool the profile needs is missing, and the developer agent cannot install one. Do not retry. Take the failure path with the reason `automated validation could not run`, naming what the gate printed as missing.
 - **`red`** (`exit=1`): do not launch any lens. If this is not the last attempt, raise the developer for the retry (see "The model of a retry" below) and launch `relevo:dev` in **fix** mode with that model and the Agent `description` `fix <attempt>` (for example `fix 2`, with the number of the attempt that failed), as one Agent call in the foreground, never in the background, ending no turn while it runs (with the resolved path of `long-run.mjs`, as for the first launch), giving it the end of the output of what failed: `.relevo-receipt/receipt.json` holds, for each command, its exit code and the capped tail of its output; give it that, not a summary of your own. This used an attempt: go back to step 1 with `<n> + 1`. On the last attempt take the failure path with the reason `automated validation failed after the retries` and the tail of the failing command as the first finding.
 - **`green`** (`exit=0`): go on.
+
+**A red `test` with a local instance (`review` and `fix`, and only while the developer agent has changed no file in this run).** Before you launch `relevo:dev` or recommend any command for a red gate, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/local-instance.mjs notice --platform <platform>`. When it prints nothing, go on as above. When it prints a line, show it and offer, once in the run, to bring the instance up to date and repeat the gate, or to go on:
+
+- **Prepare it**, when `status` of section 0 says `ask`, `declined` (ask the question again) or `run`; with `current` or `none` this way is not offered.
+- **The person updates it by hand**: wait until they say it is done.
+- **Go on**: the run behaves as above (the developer agent, or the command you would recommend).
+
+After either of the first two, run step 1 again with the same `<n>`: repeating the gate uses no attempt. If it is still red, follow the usual path. In `fix` the developer agent has always changed something by its first gate, so its offer comes at its end, as the skill says.
 
 ## 2. Plan the lenses
 

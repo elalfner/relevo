@@ -56,6 +56,8 @@ Give every lens the project rules files (`qa.rules_from`) as absolute paths, the
 
 Then compare the tree with the snapshot: `node ${CLAUDE_PLUGIN_ROOT}/scripts/check-scope.mjs --against <scratch>/tree.json`. It exits 1 when a check of the gate rewrote a file of the project (an `analyze` that upgrades a configuration file, for example), and prints which. Report it as a finding of the run, naming the files, and do not revert them: they are the person's to look at. When `receipt-check.mjs` refuses to start the lenses because the diff changed after the gate, run this comparison to say which file changed, instead of only saying that the receipt is not valid.
 
+**A red `test`.** When the gate is red, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/local-instance.mjs notice --platform <platform>` and put the line it prints, if any, in the report under the failing command: it says that the local instance may be outdated and names `review.prepare`. Never run `review.prepare` or anything that prepares the instance: `check` changes nothing.
+
 Skip `progress.mjs`, `run-budget.mjs` and `tree-baseline.mjs`: they belong to a run of `go`. Do not pass `--files` to the gate, since that is what runs `intent-to-add`.
 
 ### 4. The report

@@ -445,3 +445,11 @@ test('Scenario: A stale statement - no page says a limit is refused with the oth
     assert.match(text, /agy plugin install https:\/\/github\.com\/elalfner\/relevo/, f);
   }
 });
+
+test('Scenario: A person reads about the profile - review.prepare is described, safe to run more than once, in both languages', () => {
+  [['docs/stacks.md', /safe to run more than once/], ['docs/stacks.es.md', /seguro ejecutarlo más de una vez/]].forEach(([f, safe]) => {
+    const page = read(f);
+    assert.ok(page.includes('`review.prepare`'), f);
+    assert.match(page, safe, f);
+  });
+});

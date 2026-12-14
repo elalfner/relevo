@@ -42,3 +42,10 @@ test('the check skill and the QA reference both say to aggregate with --attempt 
   assert.match(ref, /never go on to the retry of step 5, and never launch `relevo:dev`/);
   assert.doesNotMatch(skill, /<qa_retries>` 0/, 'the old value is gone');
 });
+
+test('Scenario: Check - a red test carries the notice and nothing is prepared', () => {
+  const skill = read('skills/check/SKILL.md');
+  assert.match(skill, /local-instance\.mjs notice/);
+  assert.match(skill, /Never run `review\.prepare`/);
+  assert.doesNotMatch(skill, /local-instance\.mjs (run|approve)/);
+});

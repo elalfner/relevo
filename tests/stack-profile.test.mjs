@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyChecks, fixedRuleWarnings, mergeProfiles, parseProfile, profileLookups, resolveProfile, splitQuestions } from '../scripts/lib/stack-profile.mjs';
@@ -702,4 +702,29 @@ test('a command that platforms.<name>.checks replaces gives no warning', () => {
   assert.equal(out.commands.test, 'npm run --silent test:core');
   assert.deepEqual(out.warnings, []);
   assert.deepEqual(commandWarnings({ ignored: [{ key: 'interface', value: 'web', kept: 'none' }] }), [], 'only commands are warned about');
+});
+
+test('Scenario: Any stack - review.prepare is accepted and kept', () => {
+  const repo = parseProfile(REVIEW_PROFILE('review:\n  prepare: php artisan migrate\n'));
+  assert.deepEqual(repo.errors, []);
+  assert.equal(mergeProfiles(PLUGIN_REVIEW, repo.profile).review.prepare, 'php artisan migrate');
+});
+
+test('Scenario: Remote target - review.prepare is refused like review.test and named', () => {
+  ['supabase db push', 'supabase db reset --linked', 'x --db-url=postgres://h/db', 'supabase link'].forEach((command) => {
+    const r = parseProfile(REVIEW_PROFILE(`review:\n  prepare: ${command}\n`));
+    assert.match(r.errors.join('\n'), /"review\.prepare" must not target a remote database/, command);
+  });
+});
+
+test('Scenario: Remote address of a declared adapter - review.prepare is refused', () => {
+  const text = "---\nstack: backend\nreview:\n  adapter: api\n  log: 'compose:'\n  test: npm test\n  prepare: migrate https://db.example.com\n---\n";
+  const r = resolveProfile({ platform: { stack: 'backend' }, pluginRoot: '/p', read: (path) => (path === '.relevo/stacks/backend.md' ? text : null) });
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join('\n'), /"review\.prepare" must reach only localhost/);
+});
+
+test('Scenario: No default - no stack of the plugin sets review.prepare', () => {
+  const dir = new URL('../stacks/', import.meta.url);
+  readdirSync(dir).filter((f) => f.endsWith('.md')).forEach((f) => assert.equal(parseProfile(readFileSync(new URL(f, dir), 'utf8')).profile.review.prepare, undefined, f));
 });
