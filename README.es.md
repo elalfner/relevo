@@ -13,7 +13,9 @@ Mientras revisas uno, ya se construye el siguiente.
 
 [English](README.md) · Español · [Documentación](docs/README.es.md)
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/animation/relevo-logo-animated-white.svg"><img alt="Relevo" src="docs/brand/animation/relevo-logo-animated-black.svg" width="220"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/animation/relevo-flow-demo-white.gif"><img alt="Una sesión simulada de Relevo en tres escenas: tú piensas, los agentes entregan, tú decides" src="docs/brand/animation/relevo-flow-demo-black.gif" width="720"></picture>
+
+<sub>Sesión simulada, en inglés: el texto está guionizado y una construcción real tarda minutos.</sub>
 
 </div>
 
@@ -61,14 +63,6 @@ relevo install
 </div>
 
 ## Un relevo entre tú y tus agentes
-
-<div align="center">
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/animation/relevo-flow-demo-white.gif"><img alt="Una sesión simulada de Relevo en tres escenas: tú piensas, los agentes entregan, tú decides" src="docs/brand/animation/relevo-flow-demo-black.gif" width="720"></picture>
-
-<sub>Sesión simulada, en inglés: el texto está guionizado y una construcción real tarda minutos.</sub>
-
-</div>
 
 <table>
 <tr>
@@ -204,8 +198,8 @@ Sí, como red de seguridad y no como camino habitual. El flujo de `/relevo:think
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-feature-white.svg"><img alt="feature" src="docs/brand/states/relevo-state-feature-black.svg" width="72"></picture> | **feature** | No es un comando, pero es el motivo de todo este flujo: el concepto de lo que quieres lograr. Cada ciclo empieza aquí, y todo lo demás lo convierte de idea en trabajo entregado. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-think-white.svg"><img alt="think" src="docs/brand/states/relevo-state-think-black.svg" width="72"></picture> | `/relevo:think` | Tú y la IA exploran la idea y acuerdan cada decisión antes de que exista un issue. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-issue-white.svg"><img alt="issue" src="docs/brand/states/relevo-state-issue-black.svg" width="72"></picture> | `/relevo:issue` | Convierte la idea en issues que pasan la comprobación de spec, o reescribe un issue que aún no se está construyendo. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-go-white.svg"><img alt="go" src="docs/brand/states/relevo-state-go-black.svg" width="72"></picture> | `/relevo:go` | Los agentes de IA construyen el issue y QA lo revisa, automáticamente en la nube, sin que nadie espere. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-review-white.svg"><img alt="review" src="docs/brand/states/relevo-state-review-black.svg" width="72"></picture> | `/relevo:review` | Pruebas en un dispositivo real mientras el agente captura y audita los logs. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-go-white.svg"><img alt="go" src="docs/brand/states/relevo-state-go-black.svg" width="72"></picture> | `/relevo:go` | Los agentes de IA construyen el issue y QA lo revisa, en la nube o en tu máquina. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-review-white.svg"><img alt="review" src="docs/brand/states/relevo-state-review-black.svg" width="72"></picture> | `/relevo:review` | Pruebas lo construido, en la plataforma para la que se hizo, y el agente guarda la evidencia. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-fix-white.svg"><img alt="fix" src="docs/brand/states/relevo-state-fix-black.svg" width="72"></picture> | `/relevo:fix` | Corrige lo que encontró la revisión, actualizando primero la spec. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-ship-white.svg"><img alt="ship" src="docs/brand/states/relevo-state-ship-black.svg" width="72"></picture> | `/relevo:ship` | Verifica la aprobación, archiva la spec, mergea y cierra el ciclo. |
 

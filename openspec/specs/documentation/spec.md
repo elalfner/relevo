@@ -441,7 +441,7 @@ The pages that describe `go`, the commands and the failure comments, in English 
 - **THEN** it defines resume, retry and fix, each with the words to avoid, and holds no implementation detail
 
 ### Requirement: The cover says what Relevo is before explaining it
-The cover, in both languages, SHALL open with the logo, a headline about what the person gains, a line that calls Relevo an AI agent orchestrator from issue to merge, and the animated logo. The install commands SHALL come before the first section heading, followed by the instruction to restart Claude Code and run `/relevo:doctor`.
+The cover, in both languages, SHALL open with the logo, a headline about what the person gains, a line that calls Relevo an AI agent orchestrator from issue to merge, and the demo of a session, which says that it is simulated. The install commands SHALL come before the first section heading, followed by the instruction to restart Claude Code and run `/relevo:doctor`.
 
 #### Scenario: A visitor wants to install
 - **WHEN** a person opens the README
