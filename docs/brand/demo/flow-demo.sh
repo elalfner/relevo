@@ -3,7 +3,7 @@
 # /relevo:think -> /relevo:go -> /relevo:review -> /relevo:ship exchange; it does not run Relevo or any model.
 # Edit the text here, not in flow-demo.tape. Keep each line under 56 characters: the GIF is 960 px wide.
 # Like the real interview, every question comes with a recommended answer and the person only confirms
-# it (or changes it). No times, costs or counts of a real run appear: a real build takes minutes.
+# it. No times, costs or counts of a real run appear: a real build takes minutes.
 
 say() { printf '%s\n' "$1"; sleep "${2:-0.4}"; }
 ask() { printf '%s\n' "$1"; sleep 0.3; printf '%s\n' "$2"; sleep 0.5; }
@@ -20,8 +20,8 @@ ask 'Which route applies the code?' '  Recommended: POST /cart/discount'
 reply 'ok'
 ask 'Can a code combine with other offers?' '  Recommended: no, pricing.ts applies one offer'
 reply 'ok'
-ask 'Limit per customer?' '  Recommended: once, kept in a new table'
-reply 'make it 3 uses'
+ask 'Where do the codes and their limits live?' '  Recommended: database, one row per code'
+reply 'ok'
 ask 'Invalid code: what does the field show?' '  Recommended: inline message, cart unchanged'
 reply 'ok'
 
