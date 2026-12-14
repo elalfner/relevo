@@ -28,7 +28,7 @@ import { testDatabase } from './api-preflight.mjs';
 import { LENSES, ROLES, lensText, profileLocations, profileLookups, repositoryProfilePath, resolveProfile } from './stack-profile.mjs';
 import { buildTimeoutMinutes } from './time-limit.mjs';
 
-export const REQUIRED_SKILLS = ['openspec-explore', 'grill-with-docs', 'grilling', 'domain-modeling'];
+export const REQUIRED_SKILLS = ['openspec-explore', 'grilling', 'domain-modeling'];
 /** Directories where `doctor` looks for the required skills of `think` (project + Claude/Antigravity global folders). */
 export const defaultSkillDirs = (home) => [
   '.claude/skills',
@@ -39,7 +39,6 @@ export const defaultSkillDirs = (home) => [
 ];
 export const SKILL_INSTALL = {
   'openspec-explore': 'run `openspec init` (or `openspec update`) in the project: OpenSpec 1.x writes the skill into the project\'s `.claude/skills`; OpenSpec 2.x writes it into `~/.agents/skills`, for every project on this machine, unless you add `--scope project`',
-  'grill-with-docs': 'run `npx skills add mattpocock/skills` and choose it',
   grilling: 'run `npx skills add mattpocock/skills` and choose it',
   'domain-modeling': 'run `npx skills add mattpocock/skills` and choose it',
   supabase: 'run `npx skills add supabase/agent-skills --skill supabase`',

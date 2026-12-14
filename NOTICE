@@ -11,8 +11,8 @@ reproduced here.
 
 1. mattpocock/skills (https://github.com/mattpocock/skills)
    Copyright (c) 2026 Matt Pocock
-   Used by: skills/think/SKILL.md, which runs the "grill-with-docs" skill, and through it
-   the "grilling" and "domain-modeling" skills.
+   Used by: skills/think/SKILL.md, which runs the "grilling" and
+   "domain-modeling" skills.
 
 2. OpenSpec (https://github.com/Fission-AI/OpenSpec)
    Copyright (c) 2024 OpenSpec Contributors

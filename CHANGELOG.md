@@ -11,6 +11,7 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- **`think` runs the interview itself (#286).** It invokes `grilling` and `domain-modeling` after a one-line notice, only when decisions are still open or when you ask, and gives "Settled so far" once, at the end. `grill-with-docs` is no longer required by `think`, `doctor` or `init`; an installed copy is left alone. A skill of the two that becomes reserved for the person is still asked for.
 - **The lens evaluation gives the inputs a build gives, and one model of the single agent can be measured alone (#283).** The `security` and `code` lenses get their stack profile section and the single agent both; its preamble says that `bugs` yields to any other lens that covers the finding. New `--single-model <sonnet|opus>`, and two seeded `code` cases (17 in all). A saved call is now keyed by everything the reviewer receives, so calls saved earlier run again. Builds do not change.
 - **The lens evaluation pages record the comparison of one QA agent with the five lenses, and the lenses stay (#282).** Neither `sonnet` nor `opus` met the rule fixed before the run: each found 14 of 15 defects with the right category, against 15 of 15 for the lenses. The pages also record that the lenses rejected 7 of the 15 good variants.
 

@@ -1,6 +1,6 @@
 # The interface step of `think`
 
-Read this when the idea has something the person will see. It runs after the exploration and before the interview that the person launches. It decides how the visible part looks and behaves, before an issue exists, so that the issue and the build start from a choice and not from a guess. It never writes application code.
+Read this when the idea has something the person will see. It runs after the exploration and before the interview. It decides how the visible part looks and behaves, before an issue exists, so that the issue and the build start from a choice and not from a guess. It never writes application code.
 
 ## 1. When it runs and when it does not
 
@@ -48,7 +48,7 @@ Each choice goes into the list **Settled so far** that `think` keeps, with the n
 - the constraints it implies as `C<n>` (for example "the table scrolls inside its own container below 640 px");
 - an open question as `Q<n>`.
 
-These items are in the same list that the person takes to the reserved interview and that `/relevo:issue` reads, so they reach the issue with their ids.
+These items are in the same list that goes through the interview and that `/relevo:issue` reads, so they reach the issue with their ids.
 
 ## 6. Previews of the finalists (stacks with an interface only)
 

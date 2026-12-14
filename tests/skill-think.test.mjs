@@ -18,31 +18,38 @@ test('frontmatter uses only documented fields and Claude never starts it on its 
   assert.equal(meta['argument-hint'], '[idea or #issue]');
   assert.equal(meta['disable-model-invocation'], true);
   assert.match(meta.description, /openspec-explore/);
-  assert.match(meta.description, /grill-with-docs/);
+  assert.match(meta.description, /grilling and domain-modeling/);
   assert.ok(String(meta.description).length <= 1536);
 });
 
-test('Scenario: Shape of the idea is clear - it runs openspec-explore and then grill-with-docs', () => {
+test('Scenario: Shape of the idea is clear - it runs openspec-explore and then grilling and domain-modeling', () => {
   assert.ok(body.indexOf('## 2. Explore') < body.indexOf('## 3. Grill'));
   assert.match(body, /Invoke the `openspec-explore` skill with the Skill tool/);
-  assert.match(body, /If `grill-with-docs` is invocable, invoke it with the Skill tool in the same conversation/);
+  assert.match(body, /say in one line that it starts, do not ask whether to start it, and invoke `domain-modeling` and then `grilling` with the Skill tool in the same conversation/);
+  assert.match(body, /Do not invoke `grill-with-docs`, even when it is installed/);
 });
 
 test('Scenario: Idea still vague - it stays in the exploration', () => {
   assert.match(body, /Stay in it while the idea is still shapeless/);
 });
 
+test('Scenario: Nothing left to decide / The person asks for the interview - it starts only with something open, or on request', () => {
+  assert.match(body, /Start the interview when decisions are still open/);
+  assert.match(body, /When nothing is left to decide, as with a simple question, answer it and do not interview/);
+  assert.match(body, /When the person asks for the interview, run it/);
+});
+
 test('it does not restate the rules of the skills it runs', () => {
   assert.match(body, /do not restate them, shorten them or override them/);
-  assert.ok(!/frontier|tree of decisions|Recommended:/.test(body), 'the interview rules belong to grill-with-docs');
-  // The language rules belong to grill-with-docs; think names the glossary and the records only to redirect them.
+  assert.ok(!/frontier|tree of decisions|Recommended:/.test(body), 'the interview rules belong to grilling');
+  // The language rules belong to domain-modeling; think names the glossary and the records only to redirect them.
   const outside = body.replace(/\*\*One exception to its rules\.\*\*[\s\S]*?probing boundaries with concrete scenarios and checking the code\./, '').replace(/- Never write `GLOSSARY\.md` or anything under `docs\/adr\/`[^\n]*/, '');
-  assert.ok(!/GLOSSARY\.md|docs\/adr/.test(outside), 'the language rules belong to grill-with-docs');
+  assert.ok(!/GLOSSARY\.md|docs\/adr/.test(outside), 'the language rules belong to domain-modeling');
 });
 
 test('Scenario: A skill is not installed - it stops and shows how to install them', () => {
   assert.ok(body.indexOf('## 1. Check the skills first') < body.indexOf('## 2. Explore'));
-  for (const name of ['openspec-explore', 'grill-with-docs', 'grilling', 'domain-modeling']) {
+  for (const name of ['openspec-explore', 'grilling', 'domain-modeling']) {
     assert.ok(body.includes(`\`${name}\``), `${name} must be named`);
   }
   assert.match(body, /If any is missing, stop/);
@@ -86,7 +93,7 @@ test('Scenario: The skill would update the glossary - think redirects that one s
   assert.match(body, /Keep the entry in a list called "To document" instead/);
   assert.match(body, /a settled term: its name, a definition of one or two sentences and the words to avoid/);
   assert.match(body, /a decision record the person accepted: a title and its text, without a number/);
-  assert.match(body, /Everything else that skill does stays as it is/);
+  assert.match(body, /Everything else the two skills do stays as it is/);
 });
 
 test('Scenario: Nothing to document / Hand-off - the agreement has a To document part and says nothing was written', () => {
@@ -115,14 +122,14 @@ test('Scenario: A skill is installed but reserved for the person - think does no
 });
 
 test('Scenario: Grilling skill is reserved for the person - think asks for the command and does not replicate the flow', () => {
-  assert.match(body, /If it is reserved for the person, which is how it is published, do \*\*not\*\* try to invoke it/);
-  assert.match(body, /do not run its interview yourself by another route/);
-  assert.match(body, /asks the person to run `\/grill-with-docs` in this same conversation/);
+  assert.match(body, /If one of them sets `disable-model-invocation`, do \*\*not\*\* try to invoke it/);
+  assert.match(body, /do not run its flow yourself by another route/);
+  assert.match(body, /ask the person to run the reserved one in this same conversation \(`\/grilling`, `\/domain-modeling`\)/);
   assert.match(body, /Never invoke a skill whose `SKILL\.md` sets `disable-model-invocation`, and never replace it by running its flow yourself/);
 });
 
 test('Scenario: Hand-off when the person launches the skill - the same message gives the next command and says nothing was written', () => {
-  assert.match(body, /Because you may not regain control when that skill ends, put the hand-off in that same message/);
+  assert.match(body, /put it in the message that asks, together with the hand-off/);
   assert.match(body, /they are offered to save the agreement in a file outside the repository and continue with `\/relevo:issue <path>` in a new conversation/);
   assert.match(body, /stay in "To document", and that you wrote nothing to the repository/);
 });
@@ -137,8 +144,8 @@ test('Scenario: Interview reserved for the person - the list of what was settled
   };
   assert.match(body, /\*\*Settled so far\*\*/);
   assert.match(body, /decisions `D1`, `D2`\.\.\., constraints `C1`\.\.\., assumptions `A1`\.\.\. and questions still open `Q1`/);
-  assert.ok(at('Settled so far') < at('asks the person to run `/grill-with-docs`'), 'the list comes before the request');
-  assert.match(body, /Then end your turn with one message that holds this list/);
+  assert.ok(at('first write down what is settled') < at('put it in the message that asks'), 'the list comes before the request');
+  assert.match(body, /When the interview ends, give \*\*Settled so far\*\* once/);
   assert.match(body, /checks that every id reaches an issue or is discarded on purpose/);
 });
 
@@ -253,9 +260,9 @@ test('Scenario: A preview after a yes - the one exception to "writes no file", a
 });
 
 test('Scenario: The interview is reserved for the person - the step does not change the order, the interview or the hand-off, and its decisions are in the list', () => {
-  assert.match(body, /does not change the order of exploration and interview, the interview that is reserved for the person, or the hand-off/);
+  assert.match(body, /does not change the order of exploration and interview, how the interview starts, or the hand-off/);
   assert.match(body, /the decisions it records .* go into \*\*Settled so far\*\*/);
-  assert.ok(body.includes('/grill-with-docs'));
+  assert.ok(body.includes('/grilling'));
 });
 
 // ---------- local-tracker: depth and a files project

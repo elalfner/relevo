@@ -7,7 +7,7 @@ Distributed as a plugin named `relevo`, for Claude Code and for Antigravity:
 | Command | What it does |
 |---|---|
 | `/relevo:init` | Sets up config (including the [platforms and their stacks](stacks.md)), labels, branch protection and workflows (idempotent, shows a plan first) |
-| `/relevo:think` | Prepares the context before any issue exists: it runs the `openspec-explore` skill and then the `grill-with-docs` skill, one after the other, in the same conversation. The skills do the work; `think` only chains them and hands off to `issue`. `grill-with-docs` is published so that only you can launch it, so when it is time `think` asks you to run `/grill-with-docs` in the same conversation. It writes nothing to the repository (the only files it ever writes are HTML previews, outside it, after your yes): the glossary entries and decision records it settles travel in the issue's `Documentation` section, so nobody has to commit them by hand |
+| `/relevo:think` | Prepares the context before any issue exists: it runs the `openspec-explore` skill and then the `grilling` and `domain-modeling` skills, in the same conversation. The skills do the work; `think` only chains them and hands off to `issue`. When decisions are still open the interview starts on its own, after a one-line notice; a simple question is just answered, and you can always ask for the interview. It writes nothing to the repository (the only files it ever writes are HTML previews, outside it, after your yes): the glossary entries and decision records it settles travel in the issue's `Documentation` section, so nobody has to commit them by hand |
 | `/relevo:issue` | Turns an idea into issues that pass the spec check: asks only what is missing, checks, shows, then creates (never starts a build). With an issue number it rewrites that issue instead, only while it is not queued, being built or built |
 | `/relevo:go` | Builds a ready issue: spec check, build, QA with one retry (runs automatically in the cloud). It verifies the issue text is the one that was approved, refuses protected paths, and says what to do when the branch already exists |
 | `/relevo:review` | Guided on-device review: the person drives, the agent captures and audits logs |
@@ -180,7 +180,7 @@ It counts only what has a record: not the QA of `review`, not a run cut before i
 
 `/relevo:issue` writes the issue and `/relevo:go` builds it, so the issue is the only thing the builder is given. Besides the scenarios and edge cases, it can carry what the agreement settled, in optional sections: `Outcome`, `Decisions` (each with an id `D1`, what was decided, why and what was discarded), `Constraints` (`C1`), `Code pointers`, `Verification`, `Assumptions` and `Open questions`. `go` copies them word for word into the change's design, and QA rejects a build that breaks a decision or a constraint, citing its id. An issue with an open question, or with the text `NEEDS CLARIFICATION`, is sent back to its writer as ambiguous. The format is in [Writing an issue Relevo can build](issue-format.md).
 
-- `/relevo:think` writes what it settled with ids before it asks you to run the interview, and `/relevo:issue` shows a table of which id went to which section; an id is dropped only if you say so.
+- `/relevo:think` gives what it settled with ids when the interview ends, and `/relevo:issue` shows a table of which id went to which section; an id is dropped only if you say so.
 - `/relevo:think #42` starts from an issue that came back with an open question.
 - After creating issues, `/relevo:issue` asks one separate question: apply nothing, `ready`, or `ready` and `go`? `ready` alone starts nothing; nothing is applied without your answer.
 - Before drafting, `/relevo:issue` searches the open issues for similar ones.
@@ -276,13 +276,12 @@ Nothing is pushed: the merge exists only in this repository.
 
 ## Skills that `think` uses
 
-`/relevo:think` does not reimplement anything: it runs two existing skills directly, so their behaviour is exactly theirs.
+`/relevo:think` does not reimplement anything: it runs existing skills directly, so their behaviour is exactly theirs.
 
 | Skill | Comes from | Role in `think` |
 |---|---|---|
 | `openspec-explore` | [OpenSpec](https://github.com/Fission-AI/OpenSpec) (`openspec init`) | explores the idea and the code |
-| `grill-with-docs` | [mattpocock/skills](https://github.com/mattpocock/skills) | interviews you until every decision is made; you launch it yourself with `/grill-with-docs` when `think` asks, because its author reserved it for the person; the glossary and decision-record entries it settles are handed to `create`, not written |
-| `grilling`, `domain-modeling` | [mattpocock/skills](https://github.com/mattpocock/skills) | used by `grill-with-docs` |
+| `grilling`, `domain-modeling` | [mattpocock/skills](https://github.com/mattpocock/skills) | interview you until every decision is made; `think` starts them, and asks you to launch one only if its author reserves it for the person; the glossary and decision-record entries they settle are handed to `issue`, not written |
 
 The plugin does not contain them: what is installed is the plugin only: its scripts, skills, agents, stack profiles and templates. Install them in your project (`openspec init`, and `npx skills add mattpocock/skills`); if one is missing, `think` stops and says which. `openspec init` writes the `openspec-explore` skill into the project's `.claude/skills` on OpenSpec 1.x, and into `~/.agents/skills`, for every project on your machine, on OpenSpec 2.x; add `--scope project` to keep it in the repository.
 
