@@ -2,6 +2,7 @@
 #
 # This is a simulated session. flow-demo.sh prints a made-up /relevo:think, /relevo:go,
 # /relevo:review and /relevo:ship exchange; it does not run Relevo or a model. Say so wherever the GIF is shown.
+# The person's lines are black blocks (reverse video): the circle of the logo is black while a person holds the baton.
 #
 # Record it (needs vhs, ttyd and ffmpeg; the script uses pv when it is installed):
 #   vhs docs/brand/demo/flow-demo.tape
@@ -26,5 +27,5 @@ Type "clear && bash docs/brand/demo/flow-demo.sh"
 Enter
 Show
 
-# The script is about 22 seconds long; the GIF holds the last frame for a moment.
-Sleep 24s
+# The script is about 21 seconds long; the GIF holds the last frame for a moment.
+Sleep 23s
