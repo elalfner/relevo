@@ -19,7 +19,7 @@ QA is already independent of the build. `skills/go/references/qa-run.md` is read
 2. **Read-only by construction.** `check` never launches `relevo:dev`, so the retry branch of the reference is unreachable. It passes no `<qa_log>`, as `review` does, because nothing is retried. The receipt is written under `.relevo-receipt/`, which git ignores. New files are made visible to the diff with `intent-to-add.mjs`, which changes the index: `check` must not use it. Instead the gate and the lenses see untracked files through `git diff` of the working tree plus the list of untracked files; this is the open point below.
 3. **The base branch** is the base of `relevo.yml`, and the diff is the committed branch plus the working tree. Nothing to review when it is empty.
 4. **The text of the change** is optional input: free text or an issue number read through the tracker. It goes to the lenses as data, in the same place as `issue_file` today. A bug fix is recognised from that text, from the branch name or from the commit messages (`fix`, `bug`, `hotfix`).
-5. **The regression rule lives in the `code` lens**, with the flag "this change fixes a bug" given by the orchestrator, so it also works in `go` and `fix`. It is a finding, not a gate, so a person can still ship a text-only fix.
+5. **The regression rule lives in the `code` lens**, with the flag "this change fixes a bug" given by the orchestrator. Only `check` gives it today; `go` and `fix` would have to give it for the rule to apply there. It is a finding, not a gate, so a person can still ship a text-only fix.
 6. **No automatic verdict beyond QA.** `check` does not label or move any issue; the output names what a person may do next (fix and run `check` again, open a pull request).
 
 ## Risks and open points

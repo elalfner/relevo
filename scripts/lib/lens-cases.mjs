@@ -2,6 +2,7 @@
 // A case is a folder <lens>/<stack>/<case>/ with case.json and either
 // bad/ and good/ folders, or a `from` pointing at an interface-defects folder
 // that holds one bad.* and one good.* file.
+// An optional base/ folder holds what was there before the change, for a case about what the change does.
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
@@ -38,7 +39,8 @@ export function loadCases(root = process.cwd(), dir = CASES_DIR) {
           bad = filesOf(join(folder, 'bad'));
           good = filesOf(join(folder, 'good'));
         }
-        cases.push({ id: `${lens}/${stack}/${name}`, folder, meta, bad, good });
+        const before = join(folder, 'base');
+        cases.push({ id: `${lens}/${stack}/${name}`, folder, meta, bad, good, ...(existsSync(before) && { base: filesOf(before) }) });
       }
     }
   }

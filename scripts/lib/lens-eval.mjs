@@ -61,19 +61,24 @@ export function lensPrompt(body, opts, root = process.cwd()) {
 
 /**
  * Lays a variant out the way the orchestrator leaves a change for a lens: a git repository whose base branch `main` is
- * empty and whose working tree holds the files (new files marked with intent-to-add, as the gate does), and a receipt of
+ * empty, or holds the base files of the case, and whose working tree holds the files (new files marked with intent-to-add, as the gate does), and a receipt of
  * the validation gate that is green and matches the diff. The receipt is SIMULATED: the harness does not run the analysis
  * or the tests of the stack, so it records that. Returns the folder.
  */
-export function materialize(files, dir = mkdtempSync(join(tmpdir(), 'relevo-lens-case-'))) {
+export function materialize(files, dir = mkdtempSync(join(tmpdir(), 'relevo-lens-case-')), base = {}) {
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   git('init', '-q', '-b', 'main');
+  const lay = (entries) => {
+    for (const [path, text] of Object.entries(entries)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+  };
+  lay(base);
+  git('add', '-A');
   git('-c', 'user.name=harness', '-c', 'user.email=harness@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'base');
   appendFileSync(join(dir, '.git', 'info', 'exclude'), `${RECEIPT_DIR}/\n`);
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), text);
-  }
+  lay(files);
   git('add', '-N', '.');
   const hash = diffHash(git('diff', 'main', '--', '.'));
   const receipt = buildReceipt({
@@ -141,15 +146,18 @@ export const ORCHESTRATOR_NOTE = orchestratorNote();
  * The complete note of one call: what a build would give that reviewer. The single agent gets the sections of every lens that
  * has one, each named after its lens.
  */
-export function noteFor({ lens, single, stack, files, wantsRules }, root = process.cwd()) {
+export function noteFor({ lens, single, stack, files, wantsRules, fix }, root = process.cwd()) {
   const lenses = single ? PROFILE_LENSES : PROFILE_LENSES.filter((l) => l === lens);
   const sections = lenses.map((l) => `## Stack profile section for the ${l} lens\n\n${profileSection(stack, l, root)}`).join('\n\n');
-  return orchestratorNote(files, (wantsRules ?? lens === 'interface') ? interfaceRules(stack, files, root) : '', sections);
+  const note = orchestratorNote(files, (wantsRules ?? lens === 'interface') ? interfaceRules(stack, files, root) : '', sections);
+  // As `check` does, only the code lens (and the single agent, which is also it) is told that the change fixes a bug.
+  return fix && (single || lens === 'code') ? `${note}\nThis change fixes a bug.\n` : note;
 }
 
-export function casePrompt(lensText, variantFiles) {
-  const files = Object.entries(variantFiles).map(([p, t]) => `### ${p}\n\`\`\`\n${t}\`\`\``).join('\n\n');
-  return `${lensText}\n\n## Change to review\n\nThe change is exactly these files. Review them as your lens.\n\n${files}\n`;
+export function casePrompt(lensText, variantFiles, base) {
+  const listed = (entries) => Object.entries(entries).map(([p, t]) => `### ${p}\n\`\`\`\n${t}\`\`\``).join('\n\n');
+  const before = base ? `\n\n## Before the change\n\nThe files of the base branch, as they were.\n\n${listed(base)}` : '';
+  return `${lensText}\n\n## Change to review\n\nThe change is exactly these files. Review them as your lens.\n\n${listed(variantFiles)}${before}\n`;
 }
 
 // "found" = verdict REJECTED and a finding that matches the expected text.
@@ -244,8 +252,8 @@ export function estimate(cases, opts, root = process.cwd()) {
     for (const c of cases) {
       for (const files of [c.bad, c.good]) {
         const stack = c.meta.stack;
-        for (const l of lensesFor(c, root)) { inTok += tokensOf(casePrompt(bodies[l], files)) + tokensOf(noteFor({ lens: l, stack, files }, root)); runs++; }
-        const singleTok = tokensOf(casePrompt(single, files)) + tokensOf(noteFor({ lens: 'single', single: true, stack, files, wantsRules: stackHasInterface(stack, root) }, root));
+        for (const l of lensesFor(c, root)) { inTok += tokensOf(casePrompt(bodies[l], files, c.base)) + tokensOf(noteFor({ lens: l, stack, files, fix: c.meta.fix }, root)); runs++; }
+        const singleTok = tokensOf(casePrompt(single, files, c.base)) + tokensOf(noteFor({ lens: 'single', single: true, stack, files, wantsRules: stackHasInterface(stack, root), fix: c.meta.fix }, root));
         for (let i = 0; i < singleModelsOf(opts).length; i++) { inTok += singleTok; runs++; }
       }
     }
@@ -256,7 +264,7 @@ export function estimate(cases, opts, root = process.cwd()) {
   for (const c of cases) {
     bodies[c.meta.lens] ??= lensPrompt(readLens(c.meta.lens, root).body, opts, root);
     for (const files of [c.bad, c.good]) {
-      inTok += tokensOf(casePrompt(bodies[c.meta.lens], files)) + tokensOf(noteFor({ lens: c.meta.lens, stack: c.meta.stack, files }, root));
+      inTok += tokensOf(casePrompt(bodies[c.meta.lens], files, c.base)) + tokensOf(noteFor({ lens: c.meta.lens, stack: c.meta.stack, files, fix: c.meta.fix }, root));
       runs++;
     }
   }
@@ -276,8 +284,8 @@ export async function evaluate(cases, opts, runner, root = process.cwd(), now = 
     const row = { id: c.id, lens };
     for (const variant of ['bad', 'good']) {
       const started = now();
-      const note = noteFor({ lens, stack: c.meta.stack, files: c[variant] }, root);
-      const r = await runner({ note, lens, model: opts.model ?? lensInfo[lens].model, effort: lensInfo[lens].effort, disallowedTools: lensInfo[lens].disallowedTools, caseId: c.id, variant, prompt: casePrompt(lensInfo[lens].text, c[variant]), lensText: lensInfo[lens].text, stack: c.meta.stack, files: c[variant] });
+      const note = noteFor({ lens, stack: c.meta.stack, files: c[variant], fix: c.meta.fix }, root);
+      const r = await runner({ note, lens, model: opts.model ?? lensInfo[lens].model, effort: lensInfo[lens].effort, disallowedTools: lensInfo[lens].disallowedTools, caseId: c.id, variant, prompt: casePrompt(lensInfo[lens].text, c[variant], c.base), lensText: lensInfo[lens].text, stack: c.meta.stack, files: c[variant], base: c.base });
       const seconds = r.seconds ?? Math.max(0, (now() - started) / 1000);
       const judged = judge(r.report, c.meta.expected);
       row[variant] = { ...judged, confirmed: confirmedOf(r.report, judged), cost: r.cost ?? 0, seconds, report: r.report };
@@ -336,7 +344,7 @@ export async function evaluateSingle(cases, opts, runner, root = process.cwd(), 
         const own = lens === c.meta.lens;
         const info = lensInfo[lens];
         row.lenses[variant][lens] = await runUnit(
-          { note: noteFor({ lens, stack: c.meta.stack, files: c[variant] }, root), lens, model: info.model, effort: info.effort, disallowedTools: info.disallowedTools, caseId: c.id, variant, prompt: casePrompt(info.text, c[variant]), lensText: info.text, stack: c.meta.stack, files: c[variant] },
+          { note: noteFor({ lens, stack: c.meta.stack, files: c[variant], fix: c.meta.fix }, root), lens, model: info.model, effort: info.effort, disallowedTools: info.disallowedTools, caseId: c.id, variant, prompt: casePrompt(info.text, c[variant], c.base), lensText: info.text, stack: c.meta.stack, files: c[variant], base: c.base },
           runner, now,
           (r) => {
             const j = judge(r.report ?? '', c.meta.expected);
@@ -345,11 +353,11 @@ export async function evaluateSingle(cases, opts, runner, root = process.cwd(), 
           },
         );
       }
-      const note = noteFor({ lens: 'single', single: true, stack: c.meta.stack, files: c[variant], wantsRules: hasInterface }, root);
+      const note = noteFor({ lens: 'single', single: true, stack: c.meta.stack, files: c[variant], wantsRules: hasInterface, fix: c.meta.fix }, root);
       for (const model of models) {
         row.single[model] ??= {};
         row.single[model][variant] = await runUnit(
-          { note, lens: 'single', single: true, model, effort: SINGLE_EFFORT, disallowedTools: single.disallowedTools, caseId: c.id, variant, prompt: casePrompt(single.text, c[variant]), lensText: single.text, stack: c.meta.stack, files: c[variant], wantsRules: hasInterface, category: c.meta.lens, ...SINGLE_CAPS },
+          { note, lens: 'single', single: true, model, effort: SINGLE_EFFORT, disallowedTools: single.disallowedTools, caseId: c.id, variant, prompt: casePrompt(single.text, c[variant], c.base), lensText: single.text, stack: c.meta.stack, files: c[variant], base: c.base, wantsRules: hasInterface, category: c.meta.lens, ...SINGLE_CAPS },
           runner, now,
           (r) => {
             if (r.cut) return { rejected: false, matched: false, wrongCategory: false, confirmed: false, cut: true, key: 'cut', unexpected: false };
@@ -477,7 +485,7 @@ export function claudeRunner(spawn, { maxTurns = 12, maxBudgetUsd = 1, make = ma
     if (effort) args.push('--effort', effort);
     // --allowedTools only grants permissions: this is what takes the tools of the agent file away, as a real launch does.
     if (disallowedTools.length) args.push('--disallowedTools', disallowedTools.join(','));
-    const cwd = make(files);
+    const cwd = make(files, undefined, call.base);
     // The evaluation composes the note before the call, so that a saved call is keyed by all of it.
     const prompt = `${lensText}\n\n${call.note ?? noteFor(call)}`;
     const r = spawn('claude', args, { input: prompt, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, cwd });

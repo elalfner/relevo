@@ -6,7 +6,7 @@
 - [x] 1.2 In `scripts/lens-plan.mjs`, record `spec` as `SKIPPED` with a reason when there is no change folder, and decide `interface` from the text given or from the changed paths when there is no issue; add tests.
 - [x] 1.3 Add a way to resolve the platform from the changed paths (extend `scripts/platform-of.mjs` or a new script) that reports the ambiguity when several match; add tests.
 - [x] 1.4 Make `agents/qa-security.md`, `agents/qa-bugs.md`, `agents/qa-code.md` and `agents/qa-interface.md` accept no change directory and no issue file, and run no `openspec` command in that case; update `tests/agents.test.mjs`.
-- [ ] 1.5 Add to `agents/qa-code.md` the regression test rule and the flag that says the change fixes a bug; add an evaluation case to `scripts/eval-lenses.mjs` for a fix with no test and for a text-only change.
+- [x] 1.5 Add to `agents/qa-code.md` the regression test rule and the flag that says the change fixes a bug; add an evaluation case to `scripts/eval-lenses.mjs` for a fix with no test and for a text-only change.
 
 ## 2. The `check` skill
 

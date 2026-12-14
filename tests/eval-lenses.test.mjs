@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseArgs, loadCases, selectCases, estimate, evaluate, stubRunner, lensPrompt, readLens, judge, confirmedOf } from '../scripts/lib/lens-eval.mjs';
+import { parseArgs, loadCases, selectCases, estimate, evaluate, stubRunner, lensPrompt, readLens, judge, confirmedOf, casePrompt } from '../scripts/lib/lens-eval.mjs';
 
 const run = (args, opts = {}) => spawnSync(process.execPath, ['scripts/eval-lenses.mjs', ...args], { encoding: 'utf8', input: '', ...opts });
 
@@ -36,7 +36,7 @@ test('a dry run writes a dated report and spends nothing', () => {
   assert.ok(files.some((f) => /^lens-evaluation-\d{4}-\d{2}-\d{2}-dry-run\.md$/.test(f)));
   const md = readFileSync(join(out, files.find((f) => f.endsWith('.md'))), 'utf8');
   assert.match(md, /dry run/);
-  assert.match(md, /\| code \| 3\/3 \| 0\/3 \| 0\.00 \|/);
+  assert.match(md, /\| code \| 5\/5 \| 0\/5 \| 0\.00 \|/);
   assert.match(md, /USD/);
 });
 
@@ -45,7 +45,7 @@ test('the report counts misses and false positives', async () => {
   const cases = selectCases(loadCases(), opts);
   const runner = stubRunner({ cases, miss: ['code/flutter/state-update-after-await'], falsePositive: ['security/laravel/unescaped-output'] });
   const result = await evaluate(cases, opts, runner);
-  assert.equal(result.per.code.found, 2);
+  assert.equal(result.per.code.found, 4);
   assert.equal(result.per.security.falsePositives, 1);
   assert.equal(result.per.security.found, cases.filter((c) => c.meta.lens === 'security').length);
 });
@@ -395,7 +395,7 @@ test('the estimate counts the runs of both sides and says repeated cases may add
   const expected = cases.reduce((n, c) => n + 2 * (lensesFor(c).length + 2), 0);
   assert.equal(e.runs, expected);
   assert.equal(e.repeatsMayAdd, true);
-  assert.equal(cases.length, 17);
+  assert.equal(cases.length, 19);
   assert.equal(estimate(cases, parseArgs([])).repeatsMayAdd, undefined);
 });
 
@@ -473,7 +473,7 @@ test('a second run with the same --out reuses every call', () => {
   const out = mkdtempSync(join(tmpdir(), 'lens-eval-test-'));
   const args = ['--dry-run', '--lens', 'code', '--out', out];
   assert.equal(run(args).status, 0);
-  assert.match(run(args).stdout, /6 calls were reused/);
+  assert.match(run(args).stdout, /10 calls were reused/);
 });
 
 // ---- the inputs of a build, the priority of the category and one model (lens-eval-profile-sections)
@@ -569,13 +569,27 @@ test('--single-model is refused with another value or without --single-agent', (
   }
 });
 
-test('a dry run of one model covers the 17 cases, spends nothing and names that model only', () => {
+test('a dry run of one model covers the 19 cases, spends nothing and names that model only', () => {
   const out = mkdtempSync(join(tmpdir(), 'lens-eval-one-'));
   const r = run(['--single-agent', '--single-model', 'sonnet', '--dry-run', '--out', out]);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /over 17 cases/);
+  assert.match(r.stdout, /over 19 cases/);
   assert.match(r.stdout, /Single agent: sonnet\./);
   const md = readFileSync(join(out, readdirSync(out).find((f) => f.endsWith('.md'))), 'utf8');
-  assert.match(md, /17\/17/);
+  assert.match(md, /19\/19/);
   assert.doesNotMatch(md, /opus`|Single agent, opus/);
+});
+
+test('a fix case tells only the code lens and the single agent, and its diff is the change alone', () => {
+  const c = loadCases().find((x) => x.id === 'code/vue/fix-without-regression-test');
+  const call = { stack: c.meta.stack, files: c.bad, fix: c.meta.fix };
+  assert.match(noteFor({ ...call, lens: 'code' }), /This change fixes a bug\./);
+  assert.match(noteFor({ ...call, lens: 'single', single: true }), /This change fixes a bug\./);
+  assert.doesNotMatch(noteFor({ ...call, lens: 'security' }), /fixes a bug/);
+  assert.doesNotMatch(noteFor({ ...call, lens: 'code', fix: undefined }), /fixes a bug/);
+  assert.match(casePrompt('LENS', c.bad, c.base), /## Before the change/);
+  const dir = materialize(c.bad, undefined, c.base);
+  const diff = spawnSync('git', ['diff', 'main', '--stat'], { cwd: dir, encoding: 'utf8' }).stdout;
+  assert.match(diff, /src\/discount\.js/);
+  assert.doesNotMatch(diff, /discount\.spec\.js/);
 });
