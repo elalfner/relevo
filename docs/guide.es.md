@@ -52,6 +52,10 @@ Antes de que haya un issue, `/relevo:think` explora la idea y `/relevo:issue` lo
 
 ## Qué hago cuando…
 
+### Corregí algo a mano y quiero que se revise
+
+Ejecuta `/relevo:check` en la rama, con una línea sobre lo que hace el cambio. Corre el gate y los revisores que no necesitan especificación, informa `QA PASSED` o `QA REJECTED` y no cambia nada. Para un bug cuya causa aún no entiendes, o que toca autenticación, datos o dinero, usa el flujo completo (`/relevo:think`, `/relevo:issue`, `/relevo:go`): `check` revisa un cambio, no te ayuda a decidir qué cambiar.
+
 ### La revisión encontró una falla
 
 No edites el código tú. Escribe qué salió mal en la línea de la lista (`fail <número> <qué pasó>`), y ejecuta `/relevo:fix <n> <qué salió mal>`. Corrige primero la especificación y después el código, y el issue vuelve a donde estaba. Empieza `/relevo:review <n>` otra vez: las líneas que confirmaste siguen confirmadas, la que falló se prueba de nuevo.

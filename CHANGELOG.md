@@ -4,6 +4,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **`/relevo:check` reviews a branch that did not go through `go`.** It runs the validation gate and the `security`, `code` and `bugs` lenses (and `interface` when the diff has screens) on the branch you are on, and prints `QA PASSED` or `QA REJECTED`. The `spec` lens does not run, because there is no specification. It only reads: it never edits, stages, commits, pushes or touches an issue, and it stops when there are files that git does not track yet. The lenses accept a review with no change folder and no issue, `lens-plan.mjs` takes `--no-spec`, `platform-of.mjs` takes `--paths`, and the `code` lens flags a bug fix that adds no test.
+
 ### Changed
 
 - **The lens evaluation pages record the comparison of one QA agent with the five lenses, and the lenses stay (#282).** Neither `sonnet` nor `opus` met the rule fixed before the run: each found 14 of 15 defects with the right category, against 15 of 15 for the lenses. The pages also record that the lenses rejected 7 of the 15 good variants.

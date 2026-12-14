@@ -13,6 +13,7 @@ Se distribuye como un plugin llamado `relevo`, para Claude Code y para Antigravi
 | `/relevo:review` | Revisión guiada en dispositivo: la persona maneja, el agente captura y audita los logs |
 | `/relevo:fix` | Corrige lo que salió de la revisión, actualizando primero la spec |
 | `/relevo:ship` | Verifica la aprobación, archiva la spec, mergea y cierra el ciclo |
+| `/relevo:check` | Revisa la rama en la que estás con el gate y los revisores de `go`, para un cambio que no pasó por `go` (un bug corregido a mano). Solo lee e informa |
 | `/relevo:status` | Quién espera a quién, más un resumen diario |
 | `/relevo:doctor` | Comprueba que el entorno y los ajustes del repositorio son correctos, incluidas las herramientas y skills que pide cada [perfil de stack](stacks.es.md) |
 
@@ -117,6 +118,17 @@ El número de un issue `pr-open` cuyo pull request aprobó alguien que no es el 
 ```
 
 **O pon la etiqueta `relevo:ship` al issue.** Con el workflow de ship instalado, GitHub hace los mismos pasos sin modelo y sin copia local, así que puedes fusionar desde el navegador o el celular. La etiqueta es tu confirmación escrita, y lo demás se comprueba igual que en el comando. Solo puede usarla quien fusiona según `review.merger`: quien aprobó, o el autor con `merger: author`. Quien es elegible pero no aprobó usa el comando, que le pide confirmarlo. Cuando algo lo detiene (no hay aprobación sobre el código actual, checks que fallan, conflictos, una tarea abierta, ningún check, o una rama base que exige checks sin la App), la ejecución comenta por qué, te menciona y quita la etiqueta. Si solo necesitaba tiempo (checks aún en curso pasado el límite, una fusión rechazada dos veces), el comentario dice que volver a poner la etiqueta reintenta; si no, resuelve primero lo que nombra. Una etiqueta puesta mientras los checks siguen corriendo los espera en vez de detenerse. [Dónde corre `go`](execution.es.md#fusionar-con-una-etiqueta) explica los checks y la App.
+
+### `/relevo:check [what the change does | #issue] [--platform name]`
+
+Revisa la rama en la que estás, para un cambio que no pasó por `/relevo:go`: un bug corregido a mano, un parche rápido, el trabajo de alguien que no usa Relevo. Ejecuta el validation gate y luego las lentes `security`, `code` y `bugs` (y `interface` cuando el diff tiene pantallas), e imprime `QA PASSED` o `QA REJECTED` con los hallazgos y las notas. La lente `spec` no corre, porque no hay especificación, y el informe lo dice. El texto que des (la descripción del bug, o el número de un issue) se pasa a las lentes como lo que el cambio debe hacer; cuando el cambio corrige un bug, la lente `code` señala un arreglo que no añade un test que habría fallado antes.
+
+Solo lee. Nunca edita un archivo, añade al índice, hace commit, push ni merge, ni toca un issue, y nunca corrige lo que encuentra: decides tú. Se detiene, pidiéndote que los comitees o que ejecutes `git add -N <archivo>`, cuando hay archivos que git todavía no sigue, porque el diff que leen los revisores no los muestra. Un pase es una salvaguarda, no una garantía: lee tú el diff.
+
+```text
+/relevo:check el descuento nunca se aplicaba al último artículo
+/relevo:check #42 --platform api
+```
 
 ### `/relevo:status`
 

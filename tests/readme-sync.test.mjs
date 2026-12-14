@@ -51,9 +51,9 @@ test('the install commands and every other shell block are identical', () => {
   for (const p of ['README.md', 'docs/install.md']) assert.ok(sh(read(p)).join('').includes('claude plugin install relevo@relevo'), p);
 });
 
-test('the commands page lists the nine commands in the same order in both languages', () => {
+test('the commands page lists the ten commands in the same order in both languages', () => {
   assert.deepEqual(docCommands(read('docs/commands.es.md')), docCommands(read('docs/commands.md')));
-  assert.equal(docCommands(read('docs/commands.md')).length, 9);
+  assert.equal(docCommands(read('docs/commands.md')).length, 10);
 });
 
 test('the cover shows the seven commands of the flow, in order, with the same picture for each', () => {

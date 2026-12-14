@@ -109,3 +109,22 @@ test('the command reads qa.bugs of relevo.yml', () => {
   assert.equal(off.lenses.find((l) => l.lens === 'bugs').active, false);
   assert.ok(off.skipped.includes('SKIPPED bugs: qa.bugs is off'));
 });
+
+test('Scenario: The spec lens with no specification - it is recorded as SKIPPED and no agent is launched for it', () => {
+  const plan = planLenses({ interfaceKind: 'none', specification: false });
+  assert.deepEqual(active(plan), ['security', 'code', 'bugs']);
+  assert.deepEqual(plan.find((p) => p.lens === 'spec'), { lens: 'spec', active: false, reason: 'there is no specification to compare the change with' });
+  assert.ok(skippedLines(plan).includes('SKIPPED spec: there is no specification to compare the change with'));
+  assert.deepEqual(batchLenses(plan), [['security', 'code', 'bugs']]);
+  assert.deepEqual(active(planLenses({ interfaceKind: 'none' })), ['spec', 'security', 'code', 'bugs'], 'the default is unchanged');
+});
+
+test('--no-spec on the command skips the spec lens', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relevo-lens-'));
+  writeFileSync(join(dir, 'relevo.yml'), 'limits:\n  run_max_cost: 5\nplatforms:\n  app:\n    path: .\n    stack: vue\n    targets: [web]\n');
+  const r = spawnSync('node', [new URL('../scripts/lens-plan.mjs', import.meta.url).pathname, '--config', join(dir, 'relevo.yml'), '--no-spec'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(out.lenses.filter((l) => l.active).map((l) => l.lens), ['security', 'code', 'bugs']);
+  assert.ok(out.skipped.some((s) => s.startsWith('SKIPPED spec: ')));
+});

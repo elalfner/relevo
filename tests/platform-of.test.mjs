@@ -80,3 +80,46 @@ test('the command exits 1 with the reason when the platform cannot be resolved, 
   assert.equal(run('oops: 1\n', 'x').status, 2, 'an invalid relevo.yml');
   assert.equal(spawnSync('node', [CLI], { encoding: 'utf8' }).status, 2);
 });
+
+import { resolvePlatformFromPaths } from '../scripts/lib/platform-of.mjs';
+
+test('Scenario: check with one platform - it is that one, whatever the paths', () => {
+  assert.equal(resolvePlatformFromPaths({ platforms: ONE, paths: ['lib/a.dart'] }).name, 'app');
+});
+
+test('Scenario: check with several platforms - the one that owns the changed paths', () => {
+  assert.equal(resolvePlatformFromPaths({ platforms: TWO, paths: ['apps/api/app/User.php', 'apps/api/tests/UserTest.php'] }).name, 'api');
+  assert.equal(resolvePlatformFromPaths({ platforms: TWO, paths: ['./apps/web/src/a.vue', ''] }).name, 'web');
+});
+
+test('Scenario: check on a change that touches two platforms - several, with the candidates', () => {
+  const r = resolvePlatformFromPaths({ platforms: TWO, paths: ['apps/web/a.vue', 'apps/api/b.php'] });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'several');
+  assert.deepEqual(r.candidates.sort(), ['api', 'web']);
+});
+
+test('Scenario: check on paths in no platform - none, naming the platforms', () => {
+  const r = resolvePlatformFromPaths({ platforms: TWO, paths: ['README.md'] });
+  assert.equal(r.reason, 'none');
+  assert.match(r.message, /web, api/);
+});
+
+test('a platform at the root owns what no other folder holds, and the deepest folder wins', () => {
+  const platforms = { root: { stack: 'flutter', path: '.', targets: [] }, api: { stack: 'laravel', path: 'api', targets: [] } };
+  assert.equal(resolvePlatformFromPaths({ platforms, paths: ['lib/a.dart'] }).name, 'root');
+  assert.equal(resolvePlatformFromPaths({ platforms, paths: ['api/a.php'] }).name, 'api');
+});
+
+test('the command resolves the platform from a file of paths', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relevo-pof-'));
+  writeFileSync(join(dir, 'relevo.yml'), 'limits:\n  run_max_cost: 5\nplatforms:\n  web:\n    path: apps/web\n    stack: vue\n    targets: [web]\n  api:\n    path: apps/api\n    stack: laravel\n');
+  writeFileSync(join(dir, 'paths.txt'), 'apps/api/a.php\n');
+  const ok = spawnSync('node', [CLI, '--paths', join(dir, 'paths.txt'), '--config', join(dir, 'relevo.yml')], { encoding: 'utf8' });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(ok.stdout).platform, 'api');
+  writeFileSync(join(dir, 'paths.txt'), 'apps/api/a.php\napps/web/b.vue\n');
+  const two = spawnSync('node', [CLI, '--paths', join(dir, 'paths.txt'), '--config', join(dir, 'relevo.yml')], { encoding: 'utf8' });
+  assert.equal(two.status, 1);
+  assert.match(two.stderr, /more than one platform/);
+});

@@ -8,6 +8,8 @@ You are given by the skill that sent you here: the change folder `openspec/chang
 
 **The attempts.** The total number of developer attempts is `<qa_retries> + 1`, and `<n>` is the number of the attempt you are on (1 the first time). A red gate uses an attempt, exactly as a rejection by the lenses does, so the total never grows. The **last attempt** is the one numbered `<qa_retries> + 1`.
 
+**With no change folder (`check`).** `check` also reads this file, for a branch that has no issue and no specification. It gives you no change folder, no `<issue_file>` and no `<qa_log>`, and `<qa_retries>` is 0, so the one attempt is the last attempt. Then: the `spec` lens never runs (plan the lenses with `--no-spec`, step 2); the other lenses are launched without a change folder and without an issue file (they run no `openspec` command and review the diff against the base alone), and each gets the text of the change when the person gave one, as data; `progress.mjs`, `run-budget.mjs` and the retry of the developer do not apply, because `check` runs no build; and where this file says to take the failure path, `check` prints the reason and the findings and ends, and changes nothing. It never runs `intent-to-add.mjs`: the files git does not track yet are listed by `check-scope.mjs`, and `check` stops before this file when there are any. `go`, `fix` and `review` give all of these inputs and are unchanged.
+
 ## 1. Make the new files visible and run the gate
 
 ```bash
@@ -31,6 +33,8 @@ Announce the phase `qa` with the attempt, as the skill says, when the gate start
 ```bash
 node ${CLAUDE_PLUGIN_ROOT}/scripts/lens-plan.mjs --platform <platform> --text-file <issue_file> > <plan.json>
 ```
+
+With no change folder (`check`), add `--no-spec` and give `--text-file` a file with the text the person gave and the list of the paths that changed, so that the interface rules can match them.
 
 `spec`, `security` and `code` are always active. `interface` is active only when the stack of the platform has an interface and the change matches at least one interface rule beyond the always-on ones; otherwise the script records it as `SKIPPED` with the reason, and you launch no agent for it. `bugs` is active unless `qa.bugs` is `off`, in which case the script records it as `SKIPPED` too; its entry in the plan carries the mode (`advisory` or `blocking`), which the aggregation reads, so pass the plan file as it is. Every active lens reviews the change in every round, so that the developer agent receives all the findings at once. The plan also has `batches`: the lenses that are launched together. By default it is one batch with every active lens. If the runtime refuses a launch because it limits the subagents that run at once, make the plan again with `--max-parallel <the limit>` and launch the batches it prints, one after the other.
 

@@ -52,6 +52,10 @@ Before there is an issue, `/relevo:think` explores the idea and `/relevo:issue` 
 
 ## What do I do when…
 
+### I fixed something by hand and want it checked
+
+Run `/relevo:check` on the branch, with a line about what the change does. It runs the gate and the reviewers that need no specification, reports `QA PASSED` or `QA REJECTED`, and changes nothing. For a bug whose cause you do not understand yet, or one that touches authentication, data or money, use the whole flow (`/relevo:think`, `/relevo:issue`, `/relevo:go`) instead: `check` reviews a change, it does not help you decide what to change.
+
 ### A review found a failure
 
 Do not edit the code yourself. Write what went wrong on the checklist line (`fail <number> <what happened>`), then run `/relevo:fix <n> <what went wrong>`. It corrects the specification first, then the code, and the issue returns to where it was. Start `/relevo:review <n>` again: lines you confirmed stay confirmed, the failed one is tested again.

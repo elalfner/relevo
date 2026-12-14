@@ -11,10 +11,11 @@ export const ALWAYS = ['spec', 'security', 'code'];
  * interfaceKind   'web' | 'mobile' | 'none' | null  (null when the interface knowledge is not installed)
  * extraRules      how many rules the selection returns beyond the always-on ones (core), or null when it could not be asked
  * bugsMode         the value of `qa.bugs`: 'advisory' (the default), 'blocking' or 'off'
+ * specification    false when there is no specification to compare with (`check`): the `spec` lens is then skipped
  * Returns [{ lens, active, reason?, mode? }] in the order of LENSES. A skipped lens carries the reason, written by this script.
  */
-export function planLenses({ interfaceKind = null, extraRules = null, bugsMode = 'advisory' } = {}) {
-  const plan = ALWAYS.map((lens) => ({ lens, active: true }));
+export function planLenses({ interfaceKind = null, extraRules = null, bugsMode = 'advisory', specification = true } = {}) {
+  const plan = ALWAYS.map((lens) => (lens === 'spec' && !specification ? { lens, active: false, reason: 'there is no specification to compare the change with' } : { lens, active: true }));
   let reason = null;
   if (interfaceKind === null) reason = 'the interface knowledge is not installed';
   else if (interfaceKind === 'none') reason = 'the stack has no interface';

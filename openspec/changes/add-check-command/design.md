@@ -24,7 +24,7 @@ QA is already independent of the build. `skills/go/references/qa-run.md` is read
 
 ## Risks and open points
 
-- **The index.** `intent-to-add` stages empty entries so that new files appear in a diff. `check` promises not to change the index. To be settled while implementing: pass the untracked files to the lenses as a list and have the gate hash them, or run `check` on a throwaway worktree. The spec requires only that the tree and the index are left as found.
+- **The index (settled while implementing).** `intent-to-add` stages empty entries so that new files appear in a diff, and `check` promises not to change the index. Neither option considered was needed: `scripts/check-scope.mjs` lists the files git does not track yet, and `check` stops before the gate when there are any, asking the person to commit them or run `git add -N`. It fails closed rather than review a diff that leaves a file out without saying so. A test proves that the status and the index are the same before and after.
 - **Cost.** Three or four lenses plus the gate is cheaper than a `go` but is not free; the output says which lenses ran.
 - **A false sense of safety.** `check` does not review conformance to a specification and does not replace a person; the report says so.
 - **Unknown platform.** A monorepo with several platforms needs the person to name one; `check` asks.

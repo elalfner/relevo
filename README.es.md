@@ -205,7 +205,7 @@ Además, `/relevo:status` (quién espera a quién) y `/relevo:doctor` (comprueba
 - [Instalación](docs/install.es.md): qué necesitas y los primeros pasos.
 - [Actualizar](docs/upgrading.es.md): pasar un proyecto a una versión nueva, en el orden correcto.
 - [Cómo funciona](docs/how-it-works.es.md): la idea, y una corrida real de la idea al pull request mergeado.
-- [Comandos](docs/commands.es.md): los nueve comandos, y las skills que usa `think`.
+- [Comandos](docs/commands.es.md): los diez comandos, y las skills que usa `think`.
 - [Configuración](docs/configuration.es.md): el archivo `relevo.yml`.
 - [Stacks y plataformas](docs/stacks.es.md): declara tus plataformas y agrega tus propias reglas.
 - [Dónde corre `go`](docs/execution.es.md): la nube, tu máquina o ambas, y las dos credenciales.

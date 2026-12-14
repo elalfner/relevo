@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // Says which QA lenses are active for a change, as JSON. Usage:
-//   node scripts/lens-plan.mjs [--platform name] [--text-file issue.md] [--config relevo.yml] [--max-parallel n]
+//   node scripts/lens-plan.mjs [--platform name] [--text-file issue.md] [--config relevo.yml] [--max-parallel n] [--no-spec]
 // Prints { lenses: [{ lens, active, reason? }], skipped: ["SKIPPED interface: ..."], batches: [[lens, ...]] }. The batches are the
 // launch groups: all the active lenses together, or groups of at most --max-parallel when the runtime limits the subagents. The interface lens is active only when the
 // stack of the platform has an interface and the change matches at least one interface rule beyond the always-on ones. The bugs lens is
 // active unless `qa.bugs` is `off`; its entry carries the mode.
+// --no-spec is for a change with no specification (`check`): the spec lens is recorded as SKIPPED. --text-file then holds the text
+// the person gave and the paths that changed, so that the interface rules can match them.
 // Without the interface knowledge of the plugin the lens is skipped, never an error.
 //   exit 0: printed   exit 2: bad arguments or an invalid relevo.yml
 
@@ -54,5 +56,5 @@ if (existsSync(resolve(root, 'scripts/lib/interface-rules.mjs')) && typeof resol
     }
   }
 }
-const lenses = planLenses({ interfaceKind, extraRules, bugsMode: loaded.config.qa.bugs });
+const lenses = planLenses({ interfaceKind, extraRules, bugsMode: loaded.config.qa.bugs, specification: !process.argv.includes('--no-spec') });
 console.log(JSON.stringify({ lenses, skipped: skippedLines(lenses), batches: batchLenses(lenses, maxParallel) }, null, 2));

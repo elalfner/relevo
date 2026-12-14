@@ -13,6 +13,7 @@ Distributed as a plugin named `relevo`, for Claude Code and for Antigravity:
 | `/relevo:review` | Guided on-device review: the person drives, the agent captures and audits logs |
 | `/relevo:fix` | Fixes review feedback, updating the spec first |
 | `/relevo:ship` | Verifies approval, archives the spec, merges, closes the loop |
+| `/relevo:check` | Reviews the branch you are on with the gate and the reviewers of `go`, for a change that did not go through `go` (a bug fixed by hand). It only reads and reports |
 | `/relevo:status` | Who is waiting on what, plus a daily digest |
 | `/relevo:doctor` | Checks that the environment and repo settings are correct, including the tools and skills each [stack profile](stacks.md) asks for |
 
@@ -117,6 +118,17 @@ The number of a `pr-open` issue whose pull request someone other than the author
 ```
 
 **Or apply the label `relevo:ship` to the issue.** When the ship workflow is installed, GitHub runs the same steps with no model and no local copy, so you can ship from the browser or a phone. The label is your written confirmation, and the rest is checked as in the command. Only the person who ships under `review.merger` may use it: the approver, or the author with `merger: author`. Someone eligible who did not approve uses the command, which asks them to confirm that. When anything stops it (no approval on the current code, failing checks, conflicts, an open task, no checks at all, or a base branch that requires checks without the App), the run comments why, mentions you and removes the label. If it only needed time (checks still running past the limit, a merge refused twice), the comment says that applying the label again retries; otherwise solve what it names first. A label applied while checks are still running waits for them instead of stopping. [Where `go` runs](execution.md#shipping-with-a-label) explains the checks and the App.
+
+### `/relevo:check [what the change does | #issue] [--platform name]`
+
+Reviews the branch that is checked out, for a change that did not go through `/relevo:go`: a bug fixed by hand, a quick patch, the work of someone who does not use Relevo. It runs the validation gate and then the `security`, `code` and `bugs` lenses (and `interface` when the diff has screens), and prints `QA PASSED` or `QA REJECTED` with the findings and the notes. The `spec` lens does not run, because there is no specification, and the report says so. The text you give (the description of the bug, or the number of an issue) is passed to the lenses as what the change is meant to do; when the change is a bug fix, the `code` lens flags a fix that adds no test that would have failed before it.
+
+It only reads. It never edits a file, stages, commits, pushes, merges or touches an issue, and it never fixes what it finds: you decide. It stops, asking you to commit them or to run `git add -N <file>`, when there are files that git does not track yet, because the diff the reviewers read does not show them. A pass is a safeguard, not a guarantee: read the diff yourself.
+
+```text
+/relevo:check the discount was never applied to the last item
+/relevo:check #42 --platform api
+```
 
 ### `/relevo:status`
 
