@@ -60,6 +60,33 @@ relevo install
 
 </div>
 
+## A relay between you and your agents
+
+<table>
+<tr>
+<td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-think-white.svg"><img alt="think" src="docs/brand/states/relevo-state-think-black.svg" width="96"></picture><br><b>You think</b><br>Decide what to build and approve the issue.<br><code>/relevo:think</code></td>
+<td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-go-white.svg"><img alt="go" src="docs/brand/states/relevo-state-go-black.svg" width="96"></picture><br><b>Agents deliver</b><br>One agent builds and a team of agents reviews it.<br><code>/relevo:go</code></td>
+<td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-review-white.svg"><img alt="review" src="docs/brand/states/relevo-state-review-black.svg" width="96"></picture><br><b>You decide</b><br>Test, ask for fixes or approve the merge.<br><code>/relevo:review</code></td>
+</tr>
+</table>
+
+<details>
+<summary><b>What comes next at each step</b></summary>
+
+- `draft`: `/relevo:issue <n>` · the spec writer
+- `ready`: `/relevo:go <n>` · the assignee
+- `built`: `/relevo:review <n>` · the assignee
+- `in-review`, to continue it: `/relevo:review <n>` · the assignee
+- `pr-open`, after someone other than the author approves: `/relevo:ship <n>` · whoever merges
+- `needs-spec`: `/relevo:issue <n>` · the spec writer
+- `build-failed`, when QA rejected the work: `/relevo:fix <n>` · the assignee
+- `changes-requested`: `/relevo:fix <n>` · the author
+- `needs-reviewer`: no command, assign a reviewer or ask someone to take it · the spec writer
+
+The other states are waits: the rest is in [The life of an issue](docs/guide.md#the-life-of-an-issue).
+
+</details>
+
 ## Relevo catches mistakes before you start testing
 
 <div align="center">
@@ -87,33 +114,6 @@ Ask for several builds and the queue takes it from there. You test what is ready
 - Pauses when you have too much waiting for review.
 - Retries later when the model usage limit runs out.
 - Urgent work jumps ahead.
-
-## A relay between you and your agents
-
-<table>
-<tr>
-<td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-think-white.svg"><img alt="think" src="docs/brand/states/relevo-state-think-black.svg" width="96"></picture><br><b>You think</b><br>Decide what to build and approve the issue.<br><code>/relevo:think</code></td>
-<td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-go-white.svg"><img alt="go" src="docs/brand/states/relevo-state-go-black.svg" width="96"></picture><br><b>Agents deliver</b><br>One agent builds and a team of agents reviews it.<br><code>/relevo:go</code></td>
-<td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-review-white.svg"><img alt="review" src="docs/brand/states/relevo-state-review-black.svg" width="96"></picture><br><b>You decide</b><br>Test, ask for fixes or approve the merge.<br><code>/relevo:review</code></td>
-</tr>
-</table>
-
-<details>
-<summary><b>What comes next at each step</b></summary>
-
-- `draft`: `/relevo:issue <n>` · the spec writer
-- `ready`: `/relevo:go <n>` · the assignee
-- `built`: `/relevo:review <n>` · the assignee
-- `in-review`, to continue it: `/relevo:review <n>` · the assignee
-- `pr-open`, after someone other than the author approves: `/relevo:ship <n>` · whoever merges
-- `needs-spec`: `/relevo:issue <n>` · the spec writer
-- `build-failed`, when QA rejected the work: `/relevo:fix <n>` · the assignee
-- `changes-requested`: `/relevo:fix <n>` · the author
-- `needs-reviewer`: no command, assign a reviewer or ask someone to take it · the spec writer
-
-The other states are waits: the rest is in [The life of an issue](docs/guide.md#the-life-of-an-issue).
-
-</details>
 
 ## A small fix? Skip the issue
 
