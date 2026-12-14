@@ -115,6 +115,16 @@ Los demás estados son esperas: el resto está en [La vida de un issue](docs/gui
 
 </details>
 
+## ¿Una corrección pequeña? Sáltate el issue
+
+Para arreglar una línea no necesitas todo el flujo.
+
+1. **Piénsalo, si no tienes claro qué cambiar.** `/relevo:think` explora el código y pregunta hasta cerrar las decisiones. No cambia nada. Si ya sabes el arreglo, sáltate este paso.
+2. **Dile a tu agente que lo aplique,** en la misma conversación, para que tenga el contexto.
+3. **Compruébalo.** `/relevo:check` corre los checks de tu proyecto y los revisores que no necesitan especificación, y responde `QA PASSED` o `QA REJECTED`. Nunca edita nada: decides tú.
+
+Para un bug que todavía no entiendes, o cualquier cosa que toque autenticación, datos o dinero, usa mejor el flujo completo. Más en [Corregí algo a mano y quiero que se revise](docs/guide.es.md#corregí-algo-a-mano-y-quiero-que-se-revise).
+
 ## ¿Por qué usar Relevo?
 
 - **Tú tienes la última palabra.** Aprobar y mergear son decisiones de una persona.

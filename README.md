@@ -115,6 +115,16 @@ The other states are waits: the rest is in [The life of an issue](docs/guide.md#
 
 </details>
 
+## A small fix? Skip the issue
+
+You do not need the whole flow for a one-line fix.
+
+1. **Think it through, if you are not sure what to change.** `/relevo:think` explores the code and asks until the decisions are made. It changes nothing. If you already know the fix, skip this step.
+2. **Tell your agent to apply it,** in the same conversation, so it has the context.
+3. **Check it.** `/relevo:check` runs your project's checks and the reviewers that need no specification, then says `QA PASSED` or `QA REJECTED`. It never edits anything: you decide.
+
+For a bug you do not understand yet, or anything that touches authentication, data or money, use the whole flow instead. More in [I fixed something by hand and want it checked](docs/guide.md#i-fixed-something-by-hand-and-want-it-checked).
+
 ## Why Relevo?
 
 - **You have the last word.** Approving and merging are a person's decisions.
