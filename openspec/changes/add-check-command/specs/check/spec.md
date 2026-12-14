@@ -82,3 +82,9 @@ When the text given with `check` says that the change fixes a bug, or the branch
 - **WHEN** a lens is started in a folder that has a `CLAUDE.md` of its own
 - **THEN** it reads the rules file of the repository under review, and a rule it cites is found on that line of that file
 
+### Requirement: The `interface` lens blocks in `check`
+The `interface` lens SHALL block in `check`, as it does before the last attempt of `go`, because `check` has no earlier attempt and a person reads the result. `check` SHALL aggregate with `--attempt 1 --retries 1`, although it never retries.
+
+#### Scenario: A visual defect
+- **WHEN** the `interface` lens rejects a change for a real defect (a contrast under the required ratio, for example) and no other lens rejects
+- **THEN** `check` says `QA REJECTED` and lists the finding as blocking, not as a note
