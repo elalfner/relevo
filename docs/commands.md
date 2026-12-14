@@ -227,9 +227,9 @@ For a platform whose target is `ios` (Flutter, or a SwiftUI stack defined in `.r
 
 A project with a local instance (a `compose:` log, a declared adapter or the `supabase` stack) can fail `test` because the instance lags behind the branch. Relevo does not claim that is the cause, but says it may be:
 
-- **`review` and `fix`** offer `review.prepare` of the [stack profile](stacks.md#preparing-the-local-instance) before the gate, when your profile declares it, after checking that no other open review holds the instance. You can say no, and the run goes on.
+- **`review` and `fix`** offer `review.prepare` of the [stack profile](stacks.md#preparing-the-local-instance) when your profile declares it (`review` before the gate, `fix` before the developer agent runs anything), after checking that no other open review holds the instance. You can say no, and the run goes on.
 - **`review`**: while the developer agent has changed nothing, a failing `test` offers to prepare (or to wait while you update the instance) and repeat the gate before any developer attempt or `/relevo:fix`.
-- **`fix`**: when it ends with `test` still failing, it makes the same offer before it saves your work and recommends a next step.
+- **`fix`**: when it ends with `test` still failing, after its retries, it makes the same offer, even if you had said no, before it saves your work and recommends a next step.
 - **`go` and `check`** run nothing: they only say that the instance may be outdated.
 
 ## Letting the agent help with the review

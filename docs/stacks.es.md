@@ -150,7 +150,7 @@ review:
   prepare: supabase db reset     # cualquier stack; ningún stack del plugin trae uno
 ```
 
-- `/relevo:review` y `/relevo:fix` muestran el comando completo antes de la compuerta, avisan que puede cambiar o borrar datos locales y lo corren solo después de que digas que sí y confirmes que los datos no son de producción. Un sí cubre la corrida: se vuelve a ejecutar, sin preguntar, antes de una compuerta posterior cuando el diff cambió. Si cambia el texto del comando, se vuelve a preguntar.
+- `/relevo:review` y `/relevo:fix` muestran el comando completo (`review` antes de la compuerta, `fix` antes del agente desarrollador), avisan que puede cambiar o borrar datos locales y lo corren solo después de que digas que sí y confirmes que los datos no son de producción. Un sí cubre la corrida: se vuelve a ejecutar, sin preguntar, antes de una compuerta posterior cuando el diff cambió. Si cambia el texto del comando, se vuelve a preguntar.
 - **Debe ser seguro ejecutarlo más de una vez.**
 - Puede borrar datos locales, por ejemplo para reconstruir una base que tiene migraciones de otra rama. Corre desde la carpeta de la plataforma.
 - Se rechaza igual que `review.test` cuando nombra un destino remoto (`--linked`, `--db-url`, `link`, `push`, `pull`; en un adaptador declarado también una dirección que no sea local). Es una alarma y no ve todos los destinos remotos, por eso se te pregunta por los datos.

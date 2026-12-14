@@ -225,9 +225,9 @@ Para una plataforma cuyo destino es `ios` (Flutter, o un stack SwiftUI definido 
 
 Un proyecto con instancia local (un log `compose:`, un adaptador declarado o el stack `supabase`) puede fallar en `test` porque la instancia va atrasada respecto de la rama. Relevo no afirma que esa sea la causa, pero avisa que puede serlo:
 
-- **`review` y `fix`** ofrecen `review.prepare` del [perfil del stack](stacks.es.md#preparar-la-instancia-local) antes de la compuerta, cuando tu perfil lo declara, después de comprobar que ninguna otra revisión abierta tenga la instancia. Puedes decir que no y la corrida sigue.
+- **`review` y `fix`** ofrecen `review.prepare` del [perfil del stack](stacks.es.md#preparar-la-instancia-local) cuando tu perfil lo declara (`review` antes de la compuerta, `fix` antes de que el agente desarrollador ejecute nada), después de comprobar que ninguna otra revisión abierta tenga la instancia. Puedes decir que no y la corrida sigue.
 - **`review`**: mientras el agente desarrollador no haya cambiado nada, un `test` que falla ofrece preparar (o esperar a que actualices la instancia) y repetir la compuerta antes de cualquier intento del desarrollador o de `/relevo:fix`.
-- **`fix`**: cuando termina con `test` todavía en rojo, hace la misma oferta antes de guardar tu trabajo y recomendar el siguiente paso.
+- **`fix`**: cuando termina con `test` todavía en rojo, después de sus reintentos hace la misma oferta, aunque hayas dicho que no, antes de guardar tu trabajo y recomendar el siguiente paso.
 - **`go` y `check`** no ejecutan nada: solo avisan que la instancia puede estar desactualizada.
 
 ## Dejar que el agente ayude con la revisión

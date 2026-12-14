@@ -7,7 +7,7 @@ Keeps the gate from judging code against a local instance that lags behind the c
 ## ADDED Requirements
 
 ### Requirement: Preparation is offered before the gate of review and fix
-When the profile declares `review.prepare`, `review` (after integrating the base branch) and `fix` SHALL offer to run it before their first gate, in every run and in every `review.autopilot` mode, whether or not the instance matches the folder and branch.
+When the profile declares `review.prepare`, `review` (after integrating the base branch, before its first gate) and `fix` (before it first launches the developer agent) SHALL offer to run it, in every run and in every `review.autopilot` mode, whether or not the instance matches the folder and branch.
 
 #### Scenario: Review
 - **WHEN** the profile declares `review.prepare` and `review` has integrated the base branch and is about to run the gate
@@ -18,8 +18,8 @@ When the profile declares `review.prepare`, `review` (after integrating the base
 - **THEN** the same question is asked
 
 #### Scenario: Fix
-- **WHEN** `fix` is about to run its first gate and the profile declares `review.prepare`
-- **THEN** the same question is asked and the command runs only after a yes, before the gate
+- **WHEN** `fix` is about to launch the developer agent for the first time and the profile declares `review.prepare`
+- **THEN** the same question is asked and the command runs only after a yes, before the developer and the first gate
 
 #### Scenario: Nothing declared
 - **WHEN** the profile declares no `review.prepare`
@@ -57,6 +57,10 @@ A failed `review.prepare` before the developer agent changed a file in the run S
 #### Scenario: Before any change
 - **WHEN** the command fails and the developer has changed no file in this run
 - **THEN** the run stops before the gate, shows the output and launches no developer
+
+#### Scenario: Fix before the developer
+- **WHEN** the command fails in `fix` before the developer agent was launched
+- **THEN** `fix` saves the specification changes so they can be restored, and stops with no attempt used
 
 #### Scenario: After a change
 - **WHEN** the command fails and the developer has changed something in this run
@@ -112,11 +116,15 @@ While the developer agent has changed no file in the run, a `test` failure in `r
 - **THEN** the run follows its usual failure path
 
 ### Requirement: Fix ends with the notice and the offer
-When `fix` ends with `test` still failing and the project has a local instance, it SHALL show the notice before the next command it recommends and SHALL offer to prepare or update and repeat the gate, before it saves the unfinished work away.
+When `fix` ends with `test` still failing and the project has a local instance, it SHALL show the notice before the next command it recommends and SHALL offer to prepare or update and repeat the gate, before it saves the unfinished work away. A declared `review.prepare` SHALL be offered even when the person said no earlier in the run. The notice SHALL NOT shorten the retries of `fix`.
 
 #### Scenario: Fix ends red
 - **WHEN** `fix` ends with `test` still failing and the project has a local instance
 - **THEN** the notice comes before the next command and offers to prepare or update and repeat the gate
+
+#### Scenario: After a no
+- **WHEN** the person said no before the developer and `fix` ends with `test` still failing
+- **THEN** the offer includes preparing, asked with the whole command and the data again
 
 #### Scenario: The repeated gate passes
 - **WHEN** the person prepares or updates and the repeated gate is green

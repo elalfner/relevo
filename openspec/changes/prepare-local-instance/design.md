@@ -29,11 +29,11 @@ Alternative: prose in the skills. Rejected: "ask again when the text changed" an
 
 A new step before the gate, applied only when the calling skill hands over a `<prepare_file>`: `review` and `fix` do, `go` and `check` do not. A failure with no developer change stops; after one, it is treated as `red` with the command's output, without running the gate.
 
-The offer after a red `test` is also there, between the red result and the retry, gated by "the developer has changed no file in this run" (which for `fix` is false before its first gate, so `fix` gets the offer only at its end, before `fix-stash.mjs save`). Repeating the gate keeps the same attempt number.
+The offer after a red `test` is also there, between the red result and the retry, gated by "the developer has changed no file in this run" (which for `fix` is false before its first gate, so `fix` gets the offer only at its end, after its retries and before `fix-stash.mjs save`; a no given earlier does not remove it). Repeating the gate keeps the same attempt number.
 
-### The question comes right before the gate
+### `fix` asks before the developer
 
-As the issue says (D3). In `fix` the developer has already run the tests once by then, possibly against the outdated instance. Asking before the developer would avoid that, but moves the question away from what the issue specifies; the command still runs again before a gate whenever the diff changed.
+`review` asks right before its gate, as the issue says (D3). `fix` asks before it first launches the developer agent: the developer runs the tests, and a trial with a real session showed it doing so against the outdated instance. It is still before the first gate, and section 0 runs again before each gate, so a migration the developer adds is applied when the diff changed.
 
 ### Reservation
 

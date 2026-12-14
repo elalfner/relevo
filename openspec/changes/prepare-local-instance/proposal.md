@@ -7,7 +7,7 @@ A review of a backend with its own local instance can run the tests against a da
 ## What Changes
 
 - A stack profile can declare `review.prepare`: a project command that brings the local instance up to date with the checkout. It is valid for every stack, refused when it names a remote target (the rules of `review.test`), and no stack of Relevo ships it.
-- `/relevo:review` and `/relevo:fix` offer to run it before the gate, after one question that shows the whole command, warns that it can change or delete local data and asks to confirm the data is not production. One yes covers the run; the command runs again before a later gate when the diff changed.
+- `/relevo:review` and `/relevo:fix` offer to run it (`review` before its gate, `fix` before the developer agent), after one question that shows the whole command, warns that it can change or delete local data and asks to confirm the data is not production. One yes covers the run; the command runs again before a later gate when the diff changed.
 - Both check the reservation of the local instance before preparing, `fix` included.
 - When the `test` check of the gate fails in a project with a local instance, Relevo says the instance may be outdated. `review` asks before spending the first developer attempt; `review` and `fix` offer to prepare or update and repeat the gate; `go` and `check` only say it.
 - The documentation of the stack profile describes `review.prepare` (English and Spanish), and `GLOSSARY.md` defines **Local instance**.

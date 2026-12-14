@@ -150,7 +150,7 @@ review:
   prepare: supabase db reset     # any stack; no stack of the plugin sets one
 ```
 
-- `/relevo:review` and `/relevo:fix` show the whole command before the gate, warn that it can change or delete local data, and run it only after you say yes and confirm that the data is not production. One yes covers the run: it runs again, without asking, before a later gate when the diff changed. A change of the command's text asks again.
+- `/relevo:review` and `/relevo:fix` show the whole command (`review` before the gate, `fix` before the developer agent), warn that it can change or delete local data, and run it only after you say yes and confirm that the data is not production. One yes covers the run: it runs again, without asking, before a later gate when the diff changed. A change of the command's text asks again.
 - **It must be safe to run more than once.**
 - It may delete local data, for example to rebuild a database that holds migrations of another branch. It runs from the folder of the platform.
 - It is refused like `review.test` when it names a remote target (`--linked`, `--db-url`, `link`, `push`, `pull`; for a declared adapter also an address that is not local). This is a tripwire and does not see every remote target, which is why you are asked about the data.

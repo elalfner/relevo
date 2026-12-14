@@ -227,5 +227,12 @@ test('Scenario: the local instance - fix hands over the preparation file and off
   assert.match(body, /`<prepare_file>`/);
   assert.match(body, /checking the reservation of the local instance/);
   assert.match(body, /local-instance\.mjs notice/);
-  assert.ok(body.indexOf('local-instance.mjs notice') < body.indexOf('fix-stash.mjs save'), 'the offer comes before the work is saved away');
+  assert.ok(body.indexOf('local-instance.mjs notice') < body.lastIndexOf('fix-stash.mjs save'), 'the offer comes before the work of a failed QA is saved away');
+});
+
+test('Scenario: the local instance - fix prepares before the developer and offers again after a no', () => {
+  assert.ok(body.indexOf('before the first launch of `relevo:dev`') < body.indexOf('Launch the `relevo:dev` agent'));
+  assert.match(body, /When the command fails here, launch no developer agent and use no attempt/);
+  assert.match(body, /The notice does not change the retries/);
+  assert.match(body, /Offer it even if the person had said no/);
 });

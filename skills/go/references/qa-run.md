@@ -12,7 +12,7 @@ You are given by the skill that sent you here: the change folder `openspec/chang
 
 ## 0. The local instance (`review` and `fix` only)
 
-`review` and `fix` also give you `<prepare_file>`, a file in the scratch folder, new for this run. With no `<prepare_file>` (`go` and `check`) skip this section and never run `review.prepare`. With one, follow these steps **before the gate of step 1, every time it runs**, the first time and every repeat:
+`review` and `fix` also give you `<prepare_file>`, a file in the scratch folder, new for this run. With no `<prepare_file>` (`go` and `check`) skip this section and never run `review.prepare`. With one, follow these steps **before the gate of step 1, every time it runs**, the first time and every repeat. `fix` also follows them once before it first launches the developer agent:
 
 ```bash
 node ${CLAUDE_PLUGIN_ROOT}/scripts/local-instance.mjs status --platform <platform> --base <base_ref> --run <prepare_file>
@@ -20,7 +20,7 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/local-instance.mjs status --platform <platfor
 
 `<base_ref>` is the `--base` that step 1 gives the gate. It prints `{ local_instance, prepare, id, path, action }`. With `action` `none` (no `review.prepare`), `declined` or `current` (nothing changed since it was prepared) go on to the gate. With `ask` or `run`, **check the reservation first**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/reservations.mjs check --kind instance --key <path> --issue <issue>`. On exit `1` another open review holds the local instance: say which issue and since when, and ask; only on a yes run `reservations.mjs take --kind instance --key <path> --from <folder of the holder> --by <issue> --yes`, and without it prepare nothing (`decline`, below). On exit `3` the reservations cannot be read: say so and ask before preparing.
 
-- **`ask`**: show the whole command of `prepare`, word for word, say that it **can change or delete local data**, and ask **in one question** for a yes to run it **and** the confirmation that the data is not production. This is asked in every `review.autopilot` mode, `off` included. End your turn and wait. On a yes with that confirmation run `local-instance.mjs approve --id <id> --run <prepare_file>` and prepare; on anything else run `local-instance.mjs decline --id <id> --run <prepare_file>`, say that you go on without preparing, and go on to the gate.
+- **`ask`**: show the whole command of `prepare`, word for word, say that it **can change or delete local data**, and ask **in one question** for a yes to run it **and** the confirmation that the data is not production. This is asked in every `review.autopilot` mode, `off` included. End your turn and wait. On a yes with that confirmation run `local-instance.mjs approve --id <id> --run <prepare_file>` and prepare; on anything else run `local-instance.mjs decline --id <id> --run <prepare_file>`, say that you go on without preparing, and go on.
 - **`run`**: the person already said yes to this text and the diff changed since: say in one line that you prepare the instance again, and ask nothing.
 
 To prepare, run the command through the script, never yourself:
@@ -61,7 +61,7 @@ Announce the phase `qa` with the attempt, as the skill says, when the gate start
 - **The person updates it by hand**: wait until they say it is done.
 - **Go on**: the run behaves as above (the developer agent, or the command you would recommend).
 
-After either of the first two, run step 1 again with the same `<n>`: repeating the gate uses no attempt. If it is still red, follow the usual path. In `fix` the developer agent has always changed something by its first gate, so its offer comes at its end, as the skill says.
+After either of the first two, run step 1 again with the same `<n>`: repeating the gate uses no attempt. If it is still red, follow the usual path. In `fix` the developer agent has always changed something by its first gate, so its offer comes at its end, after the retries, as the skill says.
 
 ## 2. Plan the lenses
 
