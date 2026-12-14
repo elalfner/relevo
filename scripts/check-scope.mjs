@@ -9,10 +9,17 @@
 // `onBase` is true when the current branch is the base branch. `empty` is true when nothing differs from the base ref.
 // `untracked` are files that git neither tracks nor ignores: the diff of the gate and of the lenses does not show them, so
 // `check` stops and asks the person to commit them or mark them with `git add -N`, and never does it itself.
-//   exit 0: printed   exit 2: bad arguments, not a git repository, or the base cannot be found
+//   node scripts/check-scope.mjs --snapshot <file> [--cwd dir]     records what the work tree and the index hold
+//   node scripts/check-scope.mjs --against <file> [--cwd dir]      compares the tree with that record
+// `check` takes the snapshot before the gate and compares after the lenses: a check that rewrites a file of the project (an
+// `analyze` that upgrades a config) would otherwise leave changes that the person did not make. --against prints
+// { same, changed: [paths], indexChanged } and never reverts anything; the snapshot goes in the scratch folder, not the project.
+//   exit 0: printed (--against: the tree is as recorded)   exit 1: --against found a difference
+//   exit 2: bad arguments, not a git repository, or the base cannot be found
 
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig } from './lib/config.mjs';
 import { baseRef as refOf, readLocal } from './lib/base-ref.mjs';
@@ -24,6 +31,35 @@ const fail = (m) => { console.error(m); process.exit(2); };
 const cwd = resolve(arg('cwd') ?? '.');
 const git = (args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 const ok = (args) => { try { git(args); return true; } catch { return false; } };
+
+/** What the work tree and the index hold: the hash of every file that differs from HEAD or is not tracked yet, and of the index. */
+function snapshot() {
+  const lines = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean);
+  const paths = [...new Set([...lines(git(['diff', '--name-only', 'HEAD'])), ...lines(git(['ls-files', '--others', '--exclude-standard']))])].sort();
+  const files = Object.fromEntries(paths.map((p) => [p, existsSync(resolve(cwd, p)) ? git(['hash-object', '--', p]).trim() : 'deleted']));
+  const index = createHash('sha256').update(git(['ls-files', '-s'])).digest('hex');
+  return { files, index };
+}
+
+if (arg('snapshot') || arg('against')) {
+  try {
+    git(['rev-parse', '--git-dir']);
+    const now = snapshot();
+    if (arg('snapshot')) {
+      writeFileSync(resolve(arg('snapshot')), `${JSON.stringify(now)}\n`);
+      console.log(JSON.stringify({ recorded: Object.keys(now.files).length }));
+      process.exit(0);
+    }
+    let before;
+    try { before = JSON.parse(readFileSync(resolve(arg('against')), 'utf8')); } catch (err) { fail(`cannot read the snapshot ${arg('against')}: ${err.message}`); }
+    const changed = [...new Set([...Object.keys(before.files), ...Object.keys(now.files)])].filter((p) => before.files[p] !== now.files[p]).sort();
+    const out = { same: changed.length === 0 && before.index === now.index, changed, indexChanged: before.index !== now.index };
+    console.log(JSON.stringify(out, null, 2));
+    process.exit(out.same ? 0 : 1);
+  } catch (err) {
+    fail(String(err.stderr ?? err.message).trim());
+  }
+}
 
 let base = arg('base');
 if (!base) {

@@ -64,3 +64,21 @@ When the text given with `check` says that the change fixes a bug, or the branch
 - **WHEN** the diff adds a test that fails on the old code and passes on the new
 - **THEN** no finding is made about regression tests
 
+### Requirement: `check` reports what the checks themselves changed
+`check` SHALL record what the work tree and the index hold before the gate runs and compare it after the lenses. When a check of the gate changed a file of the project (an `analyze` that upgrades a configuration file, for example), `check` SHALL name the files in its report and SHALL NOT revert them. When the gate's receipt is no longer valid because the diff changed after the gate, `check` SHALL say which file changed.
+
+#### Scenario: A check that rewrites a file
+- **WHEN** the `analyze` command rewrites `analysis_options.yaml` while the gate runs
+- **THEN** the report lists `analysis_options.yaml` as changed by the checks, the file is left as it is, and no lens starts on the stale receipt
+
+#### Scenario: Checks that change nothing
+- **WHEN** the gate runs and no check touches the project
+- **THEN** the comparison finds the tree and the index as recorded and the report has no such section
+
+### Requirement: `check` gives the lenses the project rules by absolute path
+`check` SHALL give each lens the project rules files (`qa.rules_from`) as absolute paths from the root of the repository, SHALL tell it to cite a broken rule by the name written in `qa.rules_from`, and SHALL run the aggregation with the root of the repository as `--repo-root`.
+
+#### Scenario: A lens launched from another folder
+- **WHEN** a lens is started in a folder that has a `CLAUDE.md` of its own
+- **THEN** it reads the rules file of the repository under review, and a rule it cites is found on that line of that file
+

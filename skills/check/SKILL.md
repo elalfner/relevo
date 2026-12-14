@@ -33,10 +33,14 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/validate-config.mjs relevo.yml
 node ${CLAUDE_PLUGIN_ROOT}/scripts/check-scope.mjs
 ```
 
+Note the root of the repository (`git rev-parse --show-toplevel`): the lenses are given paths from it, never a bare file name.
+
 If the first does not exit 0, show its output and stop. The second prints the branch, the base, the paths that changed against it and the files git does not track yet. Then:
 
 - **On the base branch, or nothing differs** (`onBase` or `empty`): say that there is nothing to review (name the base and what was compared), and stop.
 - **Files git does not track yet** (`untracked` is not empty): stop before running anything and list them. Say that the diff the gate and the reviewers read does not show them, so a result would leave them out without saying so. Ask the person to commit them, or to run `git add -N <file>` for each one (it only marks them in the index), and then to run `/relevo:check` again. Never do it yourself.
+
+Once there is something to review, record what the tree and the index hold, in the scratch folder: `node ${CLAUDE_PLUGIN_ROOT}/scripts/check-scope.mjs --snapshot <scratch>/tree.json`.
 
 ### 2. The platform and the text
 
@@ -48,6 +52,10 @@ If the arguments hold an issue number (`#42` or `42`), read the issue body: `nod
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/go/references/qa-run.md` and follow it, in its mode **with no change folder**: it gives `<qa_retries>` 0, no `<qa_log>`, no `<issue_file>`, the base `baseRef` of `check-scope.mjs`, the platform of step 2 and its folder. The gate runs `analyze` and `test` of the stack profile, the scan for credentials and temporary markers and the restricted-file check, once, in a script. Plan the lenses with `--no-spec` and a text file that holds `change.md` and the changed paths (so the interface rules can match them). Launch the active lenses together, in the foreground, and aggregate with `qa-aggregate.mjs`.
 
+Give every lens the project rules files (`qa.rules_from`) as absolute paths, the root of the repository plus the file as `relevo.yml` writes it, and tell it to cite a broken rule by that name relative to the root (`Rule: CLAUDE.md:12 "..."`). Run the aggregation with `--repo-root <the root of the repository>`. A lens launched from another folder would read a rules file of the same name that belongs to another project, and the project's rules would be checked against the wrong text.
+
+Then compare the tree with the snapshot: `node ${CLAUDE_PLUGIN_ROOT}/scripts/check-scope.mjs --against <scratch>/tree.json`. It exits 1 when a check of the gate rewrote a file of the project (an `analyze` that upgrades a configuration file, for example), and prints which. Report it as a finding of the run, naming the files, and do not revert them: they are the person's to look at. When `receipt-check.mjs` refuses to start the lenses because the diff changed after the gate, run this comparison to say which file changed, instead of only saying that the receipt is not valid.
+
 Skip `progress.mjs`, `run-budget.mjs` and `tree-baseline.mjs`: they belong to a run of `go`. Do not pass `--files` to the gate, since that is what runs `intent-to-add`.
 
 ### 4. The report
@@ -55,10 +63,11 @@ Skip `progress.mjs`, `run-budget.mjs` and `tree-baseline.mjs`: they belong to a 
 Print, in this order:
 
 1. **`QA PASSED`** or **`QA REJECTED`**, as the aggregation says, on the first line.
-2. **What ran**: the gate (green, red or could not run, and the checks it ran), and the lenses that ran. Name every lens that did not run and why: the `spec` lens always, with "there is no specification, so the conformance of the change to one was not reviewed"; the `interface` lens when it was skipped, with its reason.
-3. **Findings that block**, numbered, each with its file and line, what is wrong and its evidence, and the rule it cites when it cites one. A red gate prints the end of what failed, and no lens runs. A gate that could not run says which tool is missing, and no lens runs.
-4. **Notes**: the advisory findings, and what is left for review on a device.
-5. **Next step, for the person to choose**: fix it by hand or with `/relevo:fix` or a new `/relevo:go` when it should become an issue, and run `/relevo:check` again; or, when it passed, open the pull request. Say that a pass is a safeguard and not a guarantee, and that a person still reads the diff.
+2. **What the checks changed**, only when `--against` found a difference: the files, and that `check` left them as they are.
+3. **What ran**: the gate (green, red or could not run, and the checks it ran), and the lenses that ran. Name every lens that did not run and why: the `spec` lens always, with "there is no specification, so the conformance of the change to one was not reviewed"; the `interface` lens when it was skipped, with its reason.
+4. **Findings that block**, numbered, each with its file and line, what is wrong and its evidence, and the rule it cites when it cites one. A red gate prints the end of what failed, and no lens runs. A gate that could not run says which tool is missing, and no lens runs.
+5. **Notes**: the advisory findings, and what is left for review on a device.
+6. **Next step, for the person to choose**: fix it by hand or with `/relevo:fix` or a new `/relevo:go` when it should become an issue, and run `/relevo:check` again; or, when it passed, open the pull request. Say that a pass is a safeguard and not a guarantee, and that a person still reads the diff.
 
 If a lens gives no valid report twice, say which one and that the result is incomplete; never call it a pass.
 
