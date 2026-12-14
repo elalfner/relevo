@@ -25,7 +25,9 @@ test('frontmatter uses only documented fields and Claude never starts it on its 
 test('Scenario: Shape of the idea is clear - it runs openspec-explore and then grilling and domain-modeling', () => {
   assert.ok(body.indexOf('## 2. Explore') < body.indexOf('## 3. Grill'));
   assert.match(body, /Invoke the `openspec-explore` skill with the Skill tool/);
-  assert.match(body, /say in one line that it starts, do not ask whether to start it, and invoke `domain-modeling` and then `grilling` with the Skill tool in the same conversation/);
+  assert.match(body, /without asking whether to start it/);
+  assert.match(body, /invoke `domain-modeling` and then `grilling` with the Skill tool in the same conversation/);
+  assert.match(body, /\*\*The first line of your first round is the notice\*\* that the interview starts/);
   assert.match(body, /Do not invoke `grill-with-docs`, even when it is installed/);
 });
 
