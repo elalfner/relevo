@@ -24,7 +24,7 @@ claude plugin install relevo@relevo --scope project
 
 `--scope project` lo instala para este repositorio y lo anota en `.claude/settings.json`, así que tu equipo también lo recibe. Para instalarlo en todos los proyectos de tu máquina, quita los dos `--scope project`. Solo se instala el plugin (scripts, skills, agents, perfiles de stack y plantillas); la documentación está en línea.
 
-- **Deberías ver**: los dos comandos terminan sin error y `claude plugin list` muestra `relevo@relevo`. Después de reiniciar Claude Code en tu proyecto, al escribir `/relevo:` aparecen los nueve comandos.
+- **Deberías ver**: los dos comandos terminan sin error y `claude plugin list` muestra `relevo@relevo`. Después de reiniciar Claude Code en tu proyecto, al escribir `/relevo:` aparecen los diez comandos.
 - **Si no**: reinicia Claude Code en la carpeta del proyecto; si el plugin no se instala, actualiza Claude Code e inténtalo de nuevo. Más en [Instalación](install.es.md).
 
 ## 2. Comprueba tu entorno

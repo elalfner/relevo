@@ -19,12 +19,17 @@ Mientras revisas uno, ya se construye el siguiente.
 
 Relevo es un plugin de Claude Code y Antigravity que lleva un issue hasta el merge: un agente construye, cinco agentes revisan y una persona decide.
 
+**Necesitas** Claude Code o Antigravity, `git`, GitHub y su CLI (`gh`), Node 20.19 o superior y [OpenSpec](https://github.com/Fission-AI/OpenSpec) (`npm install --global @fission-ai/openspec`). Relevo no instala ninguno: `/relevo:doctor` te dice cuáles faltan.
+
 ```bash
 claude plugin marketplace add elalfner/relevo --sparse .claude-plugin
 claude plugin install relevo@relevo
 ```
 
-Reinicia Claude Code en tu proyecto y ejecuta `/relevo:doctor` para ver qué falta todavía. Qué necesitas y los primeros pasos están en [Instalación](docs/install.es.md).
+Reinicia Claude Code en tu proyecto y ejecuta `/relevo:doctor` para ver qué falta todavía. Después `/relevo:init` configura Relevo en tu repositorio y `/relevo:think` convierte tu primera idea en un issue. Los pasos en detalle, con lo que deberías ver en cada uno, están en [Primeros pasos](docs/get-started.es.md); lo que necesitas está en [Instalación](docs/install.es.md).
+
+<details>
+<summary>Antigravity, o un solo comando con npm</summary>
 
 Con Antigravity, con o sin Claude Code, un comando lo instala (necesita la CLI de Antigravity, `agy`); después escribe `/relevo:doctor` en Antigravity:
 
@@ -33,11 +38,6 @@ npx @elalfner/relevo install --tools antigravity
 ```
 
 No ejecutes `agy plugin install https://github.com/elalfner/relevo`: copia las fuentes sin generarlas, así que los scripts y los agents de Relevo no pueden ejecutarse.
-
-Necesitas: Claude Code o Antigravity, git, GitHub y su CLI, Node 20.19 o superior y OpenSpec.
-
-<details>
-<summary>¿Prefieres un solo comando? Usa npm</summary>
 
 `npm install -g @elalfner/relevo` te da `relevo install`, que lo instala para las herramientas que encuentra (Claude Code, Antigravity), pregunta dónde instalarlo (el proyecto viene preseleccionado; `relevo install --scope project` se salta la pregunta), `relevo update` y `relevo doctor`.
 
@@ -131,6 +131,7 @@ Los demás estados son esperas: el resto está en [La vida de un issue](docs/gui
 - Construye sin acceso a la web y con una lista cerrada de herramientas.
 - Rutas protegidas, archivos de secretos restringidos y escaneo de credenciales antes de cada commit.
 - Límites por ejecución que tú configuras.
+- Archivos de texto que puedes leer: skills, agents y scripts, sin servidores propios de Relevo. Para quitarlo, `claude plugin uninstall relevo@relevo`.
 
 Y tú revisas antes del merge. Conoce a fondo las protecciones en el [modelo de seguridad](docs/security.es.md).
 

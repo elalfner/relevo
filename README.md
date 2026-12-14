@@ -19,12 +19,17 @@ English · [Español](README.es.md) · [Documentation](docs/README.md)
 
 Relevo is a plugin for Claude Code and Antigravity that takes an issue to a merge: one agent builds, five agents review and a person decides.
 
+**You need** Claude Code or Antigravity, `git`, GitHub and its CLI (`gh`), Node 20.19 or later and [OpenSpec](https://github.com/Fission-AI/OpenSpec) (`npm install --global @fission-ai/openspec`). Relevo installs none of them: `/relevo:doctor` tells you which are missing.
+
 ```bash
 claude plugin marketplace add elalfner/relevo --sparse .claude-plugin
 claude plugin install relevo@relevo
 ```
 
-Restart Claude Code in your project and run `/relevo:doctor` to see what is still missing. What you need and the first steps are in [Install](docs/install.md).
+Restart Claude Code in your project and run `/relevo:doctor` to see what is still missing. Then `/relevo:init` sets Relevo up in your repository and `/relevo:think` turns your first idea into an issue. The steps in detail, with what you should see at each one, are in [Get started](docs/get-started.md); what you need is in [Install](docs/install.md).
+
+<details>
+<summary>Antigravity, or one command with npm</summary>
 
 With Antigravity, with or without Claude Code, one command installs it (it needs the Antigravity CLI, `agy`); then type `/relevo:doctor` in Antigravity:
 
@@ -33,11 +38,6 @@ npx @elalfner/relevo install --tools antigravity
 ```
 
 Do not run `agy plugin install https://github.com/elalfner/relevo`: it copies the sources without rendering them, so Relevo's scripts and agents cannot run.
-
-You need: Claude Code or Antigravity, git, GitHub and its CLI, Node 20.19 or later and OpenSpec.
-
-<details>
-<summary>Prefer one command? Use npm</summary>
 
 `npm install -g @elalfner/relevo` gives you `relevo install`, which installs it for the tools it finds (Claude Code, Antigravity), asks where (the project is preselected; `relevo install --scope project` skips the question), `relevo update` and `relevo doctor`.
 
@@ -131,6 +131,7 @@ The other states are waits: the rest is in [The life of an issue](docs/guide.md#
 - It builds with no web access and a closed list of tools.
 - Protected paths, restricted secret files and a credential scan before every commit.
 - Per-run limits that you set.
+- Plain files you can read: skills, agents and scripts, with no servers of Relevo's own. To remove it, `claude plugin uninstall relevo@relevo`.
 
 And you review before the merge. See every safeguard in the [security model](docs/security.md).
 
