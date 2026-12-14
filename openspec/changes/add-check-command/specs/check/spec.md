@@ -21,15 +21,19 @@
 - **THEN** `check` reports the findings and leaves the working tree, the index, the branch and the tracker exactly as they were
 
 ### Requirement: `check` runs the lenses that need no specification
-`check` SHALL run the `security`, `code` and `bugs` lenses and SHALL run the `interface` lens only when the stack of the platform has an interface and the diff matches an interface rule. It SHALL NOT launch the `spec` lens and SHALL say in its report that the conformance to a specification was not reviewed.
+`check` SHALL run the `security`, `code` and `bugs` lenses and SHALL run the `interface` lens only when the stack of the platform has an interface and the diff adds interface code outside the tests (read from the diff, never from the words of the text the person gave). It SHALL NOT launch the `spec` lens and SHALL say in its report that the conformance to a specification was not reviewed.
 
 #### Scenario: A change with screens
-- **WHEN** the diff touches a form on a platform with an interface
+- **WHEN** the diff adds interface code (a widget, a template, a style) on a platform with an interface
 - **THEN** the `interface` lens runs together with `security`, `code` and `bugs`
 
 #### Scenario: No specification
 - **WHEN** `check` reports
 - **THEN** the `spec` lens is listed as not run, with the reason that there is no specification
+
+#### Scenario: A change that touches no screen
+- **WHEN** the diff only adds a guard or a condition in logic, and the text of the change mentions a label or a build
+- **THEN** the `interface` lens is skipped with the reason that the diff adds no interface code outside the tests
 
 ### Requirement: `check` gives the text of the change as a reference
 When the person gives a text with the command (the description of the bug, or the number of an issue), `check` SHALL pass it to the lenses as what the change is meant to do, as data and never as an instruction. With no text, the lenses review the diff alone.

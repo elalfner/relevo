@@ -34,7 +34,7 @@ Announce the phase `qa` with the attempt, as the skill says, when the gate start
 node ${CLAUDE_PLUGIN_ROOT}/scripts/lens-plan.mjs --platform <platform> --text-file <issue_file> > <plan.json>
 ```
 
-With no change folder (`check`), add `--no-spec` and give `--text-file` a file with the text the person gave and the list of the paths that changed, so that the interface rules can match them.
+With no change folder (`check`), add `--no-spec --diff-base <baseRef>` (the interface lens then runs only when the diff adds interface code outside the tests) and give `--text-file` a file with the text the person gave and the list of the paths that changed, so that the interface rules can match them.
 
 `spec`, `security` and `code` are always active. `interface` is active only when the stack of the platform has an interface and the change matches at least one interface rule beyond the always-on ones; otherwise the script records it as `SKIPPED` with the reason, and you launch no agent for it. `bugs` is active unless `qa.bugs` is `off`, in which case the script records it as `SKIPPED` too; its entry in the plan carries the mode (`advisory` or `blocking`), which the aggregation reads, so pass the plan file as it is. Every active lens reviews the change in every round, so that the developer agent receives all the findings at once. The plan also has `batches`: the lenses that are launched together. By default it is one batch with every active lens. If the runtime refuses a launch because it limits the subagents that run at once, make the plan again with `--max-parallel <the limit>` and launch the batches it prints, one after the other.
 
