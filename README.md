@@ -62,6 +62,14 @@ relevo install
 
 ## A relay between you and your agents
 
+<div align="center">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/animation/relevo-flow-demo-white.gif"><img alt="A simulated Relevo session in three scenes: you think, agents deliver, you decide" src="docs/brand/animation/relevo-flow-demo-black.gif" width="720"></picture>
+
+<sub>A simulated session: the text is scripted and a real build takes minutes.</sub>
+
+</div>
+
 <table>
 <tr>
 <td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-think-white.svg"><img alt="think" src="docs/brand/states/relevo-state-think-black.svg" width="96"></picture><br><b>You think</b><br>Decide what to build and approve the issue.<br><code>/relevo:think</code></td>

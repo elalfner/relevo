@@ -62,6 +62,14 @@ relevo install
 
 ## Un relevo entre tú y tus agentes
 
+<div align="center">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/animation/relevo-flow-demo-white.gif"><img alt="Una sesión simulada de Relevo en tres escenas: tú piensas, los agentes entregan, tú decides" src="docs/brand/animation/relevo-flow-demo-black.gif" width="720"></picture>
+
+<sub>Sesión simulada, en inglés: el texto está guionizado y una construcción real tarda minutos.</sub>
+
+</div>
+
 <table>
 <tr>
 <td align="center" valign="top" width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/states/relevo-state-think-white.svg"><img alt="think" src="docs/brand/states/relevo-state-think-black.svg" width="96"></picture><br><b>Tú piensas</b><br>Decides qué construir y apruebas el issue.<br><code>/relevo:think</code></td>
