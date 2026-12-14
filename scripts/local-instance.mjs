@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Prepares the local instance of a platform with the project's `review.prepare`, only after the person said yes. Usage:
+//   node scripts/local-instance.mjs new-run --dir <folder>
+//     makes the file that holds the answers of one run and prints its path
 //   node scripts/local-instance.mjs status  --platform <p> --base <ref> --run <file> [--config relevo.yml]
 //     prints { local_instance, prepare, id, path, action }; action is none, ask, declined, current or run
 //   node scripts/local-instance.mjs approve --run <file> --id <id>   the person said yes to the command with that id
@@ -9,10 +11,11 @@
 //     since the last preparation that passed; prints `prepared`, `current`, `failed` (with the end of the output) or `refused`
 //   node scripts/local-instance.mjs notice  --platform <p> [--config relevo.yml]
 //     prints the line that goes with a red `test` of the last gate, or nothing
-// --run is a file in the scratch folder, one for each run: a yes lasts that run.
+// --run is the file new-run made for this run, so a yes lasts that run and no other run can pick up its name by chance.
 //   exit 0: done   exit 1: the command failed   exit 3: bad usage   exit 4: refused, there is no yes for this command
 
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { actionFor, approve, commandId, decline, hasLocalInstance, noticeFor, prepared } from './lib/local-instance.mjs';
@@ -28,14 +31,18 @@ const opt = (n) => { const i = argv.indexOf(`--${n}`); return i === -1 ? undefin
 const bad = (message) => { console.error(message); process.exit(3); };
 const need = (n) => opt(n) ?? bad(`${action} needs --${n}`);
 
-if (!['status', 'approve', 'decline', 'run', 'notice'].includes(action)) bad('usage: local-instance.mjs status|approve|decline|run|notice ... (see the header of the script)');
+if (!['new-run', 'status', 'approve', 'decline', 'run', 'notice'].includes(action)) bad('usage: local-instance.mjs new-run|status|approve|decline|run|notice ... (see the header of the script)');
 
 const runFile = () => {
   const file = need('run');
   if (isRestricted(file)) bad(`--run names a restricted file: ${file}`);
   return resolve(file);
 };
-const load = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {});
+const load = (file) => {
+  const state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  if (!state.run) bad(`--run is not a file of new-run: ${file}. Make one for this run with local-instance.mjs new-run --dir <folder>`);
+  return state;
+};
 const save = (file, state) => {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`);
@@ -47,7 +54,12 @@ const context = () => {
 };
 
 try {
-  if (action === 'approve' || action === 'decline') {
+  if (action === 'new-run') {
+    const run = randomUUID();
+    const file = resolve(need('dir'), `prepare-${run}.json`);
+    save(file, { run });
+    console.log(file);
+  } else if (action === 'approve' || action === 'decline') {
     const file = runFile();
     save(file, (action === 'approve' ? approve : decline)(load(file), need('id')));
     console.log(action === 'approve' ? 'approved' : 'declined');

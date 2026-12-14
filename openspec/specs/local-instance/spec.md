@@ -50,6 +50,13 @@ After a yes, the command SHALL run again, with no new question, before a later g
 - **WHEN** a gate is repeated on the same diff as the last preparation
 - **THEN** the command does not run again
 
+### Requirement: A yes lasts one run
+The answers of a run SHALL be kept in a file that a script creates for that run, and a file the script did not create SHALL be refused.
+
+#### Scenario: Another run
+- **WHEN** the person said yes in one run and another run is about to prepare
+- **THEN** it asks again
+
 ### Requirement: A failed preparation spends no attempt the developer did not cause
 A failed `review.prepare` before the developer agent changed a file in the run SHALL stop the run before the gate and show the output, with no developer attempt. After the developer agent changed a file, it SHALL count as a red gate whose output the developer receives.
 

@@ -12,7 +12,7 @@ You are given by the skill that sent you here: the change folder `openspec/chang
 
 ## 0. The local instance (`review` and `fix` only)
 
-`review` and `fix` also give you `<prepare_file>`, a file in the scratch folder, new for this run. With no `<prepare_file>` (`go` and `check`) skip this section and never run `review.prepare`. With one, follow these steps **before the gate of step 1, every time it runs**, the first time and every repeat. `fix` also follows them once before it first launches the developer agent:
+`review` and `fix` also give you `<prepare_file>`, which holds the answers of this run: the path that `node ${CLAUDE_PLUGIN_ROOT}/scripts/local-instance.mjs new-run --dir <scratch folder>` printed in this run, never a name you choose and never the file of another run, even one you see in the folder. With no `<prepare_file>` (`go` and `check`) skip this section and never run `review.prepare`. With one, follow these steps **before the gate of step 1, every time it runs**, the first time and every repeat. `fix` also follows them once before it first launches the developer agent:
 
 ```bash
 node ${CLAUDE_PLUGIN_ROOT}/scripts/local-instance.mjs status --platform <platform> --base <base_ref> --run <prepare_file>

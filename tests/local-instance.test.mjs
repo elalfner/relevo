@@ -20,11 +20,14 @@ const project = ({ prepare = 'echo ran >> ../prepared.log', log = "'compose:'" }
   git('init', '-q', '-b', 'main');
   git('add', '-A');
   git('commit', '-qm', 'base');
-  const run = (...a) => spawnSync('node', [SCRIPT, ...a, '--run', join(outer, 'run.json')], { cwd: dir, encoding: 'utf8' });
+  const newRun = () => spawnSync('node', [SCRIPT, 'new-run', '--dir', outer], { cwd: dir, encoding: 'utf8' }).stdout.trim();
+  const runFile = newRun();
+  const runAt = (file, ...a) => spawnSync('node', [SCRIPT, ...a, '--run', file], { cwd: dir, encoding: 'utf8' });
+  const run = (...a) => runAt(runFile, ...a);
   const platform = ['--platform', 'api', '--base', 'main'];
   const status = () => JSON.parse(run('status', ...platform).stdout);
   const times = () => (existsSync(join(outer, 'prepared.log')) ? readFileSync(join(outer, 'prepared.log'), 'utf8').trim().split('\n').length : 0);
-  return { dir, profile, run, status, times, prepare: () => run('run', ...platform), change: (text) => writeFileSync(join(dir, 'code.txt'), text) };
+  return { dir, outer, newRun, runAt, profile, run, status, times, prepare: () => run('run', ...platform), change: (text) => writeFileSync(join(dir, 'code.txt'), text) };
 };
 
 test('Scenario: The person says yes - without a yes nothing runs, with one the command runs from the platform folder', () => {
@@ -77,6 +80,16 @@ test('a failed preparation shows the output, records nothing and runs again the 
   assert.match(r.stdout, /exited 7/);
   assert.match(r.stdout, /broken-migration/);
   assert.equal(p.status().action, 'run');
+});
+
+test('Scenario: A yes lasts one run - another run asks again, and a file new-run did not make is refused', () => {
+  const p = project();
+  p.run('approve', '--id', p.status().id);
+  const other = p.newRun();
+  assert.equal(JSON.parse(p.runAt(other, 'status', '--platform', 'api', '--base', 'main').stdout).action, 'ask');
+  const chosen = p.runAt(join(p.outer, 'prepare-run.json'), 'approve', '--id', p.status().id);
+  assert.equal(chosen.status, 3);
+  assert.match(chosen.stderr, /new-run/);
 });
 
 test('Scenario: Nothing declared - the action is none and run is refused', () => {
