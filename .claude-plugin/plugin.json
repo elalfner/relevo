@@ -10,10 +10,16 @@
   "repository": "https://github.com/elalfner/relevo",
   "license": "MIT",
   "keywords": [
+    "claude-code",
+    "claude-code-plugin",
+    "antigravity",
     "workflow",
     "agents",
+    "issue-to-merge",
+    "code-review",
     "pull-requests",
+    "orchestrator",
     "openspec",
-    "flutter"
+    "qa"
   ]
 }

@@ -17,6 +17,8 @@ Mientras revisas uno, ya se construye el siguiente.
 
 </div>
 
+Relevo es un plugin de Claude Code y Antigravity que lleva un issue hasta el merge: un agente construye, cinco agentes revisan y una persona decide.
+
 ```bash
 claude plugin marketplace add elalfner/relevo --sparse .claude-plugin
 claude plugin install relevo@relevo
@@ -118,6 +120,10 @@ Los demás estados son esperas: el resto está en [La vida de un issue](docs/gui
 - **Tú tienes la última palabra.** Aprobar y mergear son decisiones de una persona.
 - **Siempre sabes qué sigue.** Cada traspaso dice qué pasó, qué se espera de ti y qué comando correr.
 - **Se adapta a tu proyecto.** Tus reglas, tus checks, tus límites. En la nube o en tu máquina.
+- **Todo queda documentado y nada se olvida.** El issue y su especificación de OpenSpec viven en el repositorio, y cada cambio integrado deja su spec archivada. Cada agente parte de lo escrito, así que sabe de qué va el proyecto y qué se decidió antes.
+- **Issues que mantienen al agente en el camino.** Cada issue pasa una comprobación de spec antes de construirse, y la revisión verifica que el cambio se ciña a ella.
+- **Planeación que saca a la luz lo que no habías pensado.** `/relevo:think` pregunta hasta cerrar cada decisión, antes de que exista código.
+- **Errores detectados antes de que pruebes.** Primero corren tus checks y luego cinco revisores examinan el trabajo.
 
 ## Tu código, bajo control
 
@@ -210,6 +216,10 @@ Además, `/relevo:status` (quién espera a quién) y `/relevo:doctor` (comprueba
 ## Agradecimientos
 
 Relevo se apoya en [OpenSpec](https://github.com/Fission-AI/OpenSpec) y en [mattpocock/skills](https://github.com/mattpocock/skills), ambos con licencia MIT. Sus avisos están en [NOTICE](NOTICE).
+
+## Mantenedor
+
+Creado y mantenido por Elias Alfaro.
 
 ## Licencia
 

@@ -6,6 +6,9 @@
   "license": "MIT",
   "author": "Elias Alfaro",
   "homepage": "https://github.com/elalfner/relevo",
+  "bugs": {
+    "url": "https://github.com/elalfner/relevo/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/elalfner/relevo.git"
@@ -13,9 +16,15 @@
   "keywords": [
     "claude-code",
     "claude-code-plugin",
+    "antigravity",
     "workflow",
     "agents",
-    "openspec"
+    "issue-to-merge",
+    "code-review",
+    "pull-requests",
+    "orchestrator",
+    "openspec",
+    "qa"
   ],
   "bin": {
     "relevo": "scripts/cli.mjs"
