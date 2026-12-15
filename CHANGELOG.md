@@ -4,6 +4,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **The lens evaluation pages record the second comparison of one QA agent with the five lenses, and the lenses stay.** With the stack profile sections and a priority rule, `sonnet` found 18 of 19 defects with the right category, against 19 of 19 for the lenses, at 67.7 % less cost. The five `code` cases passed; the miss moved to a `bugs` case that it tagged `security`.
+
 ## [0.24.0] - 2026-12-14
 
 ### Added

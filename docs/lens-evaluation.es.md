@@ -131,6 +131,42 @@ Los rechazos no se clasificaron como fallos del agente o del caso: los dos model
 - Los costos son las cifras nocionales de una ejecución con suscripción, no una factura. La estimación impresa antes de la ejecución fue de 7.18 USD y los tres lados sumaron 41.68 USD.
 - La ejecución se detuvo por límites de uso y se reanudó con la misma carpeta `--out`; las llamadas terminadas se reutilizaron.
 
+## La misma comparación con las entradas de una construcción, 2026-12-15
+
+Una persona ejecutó otra vez el modo de agente único el 2026-12-14 y el 2026-12-15, con `--single-model sonnet`, después del #283: las lentes `security` y `code` y el agente único recibieron sus secciones del perfil del stack, el preámbulo del agente único llevaba la regla de prioridad para un hallazgo que cabe en dos categorías, y había 19 casos, dos más de `code`. La regla de decisión no cambió. Ninguna llamada guardada de la primera ejecución pudo reutilizarse, así que todo se ejecutó de nuevo. Solo corrió `sonnet`, porque `opus` no había cumplido la condición de costo.
+
+| Lado | Defectos encontrados | Categoría equivocada | Variantes buenas marcadas | Llamadas cortadas | Costo (USD) | Costo frente a las lentes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Las cinco lentes | 19/19 | 0 | 5 | 0 | 21.01 | n/a |
+| Agente único, `sonnet` (`high`) | 18/19 | 1 | 4 | 0 | 6.78 | -67.7 % |
+
+**`sonnet` no pasa, así que las cinco lentes se quedan.** Cumple la condición de costo y marca menos variantes buenas que las lentes, pero encuentra 18 de 19 defectos con la categoría correcta, y la regla pide todos.
+
+**Qué cambió.** Los cinco casos de `code` salieron 5/5, incluido el que falló en la primera ejecución. El fallo pasó a `bugs/laravel/limit-reset-after-activation`: en las tres corridas `sonnet` encontró el defecto y lo etiquetó `security` en lugar de `bugs`. La regla de prioridad que ayuda a los casos de `code` movió también este, porque el hallazgo cabe en dos categorías. En una construcción, un hallazgo etiquetado `security` bloquea y uno etiquetado `bugs` es solo un aviso por defecto, así que este error bloquea más y no deja pasar un defecto como una nota.
+
+### Las variantes buenas
+
+Las lentes rechazaron 5 de las 19 variantes buenas, con 8 rechazos de lentes individuales; `sonnet` rechazó 4.
+
+| Variante buena | Lentes que la rechazaron | `sonnet` |
+| --- | --- | --- |
+| `bugs/supabase/sensitive-action-without-audit` | `security`, `code`, `bugs` | sí |
+| `code/flutter/state-update-after-await` | `interface` | sí |
+| `security/supabase/table-without-policy` | `code` | sí |
+| `security/vue/hard-coded-secret` | `code`, `bugs` | sí |
+| `spec/vue/task-without-implementation` | `interface` | no |
+
+Variantes buenas marcadas según la categoría del caso: `bugs` 1 y 1, `code` 1 y 1, `interface` 0 y 0, `security` 2 y 2, `spec` 1 y 0 (las lentes y `sonnet`). Los rechazos no se clasificaron como fallos del agente o del caso: `sonnet` falla la condición de detección, que la clasificación no puede cambiar.
+
+### Límites de esta ejecución
+
+- Los cambios del #283 se eligieron después de un fallo, y la ejecución encontró otro. Un ajuste más afinaría los casos y no el agente. Una comparación posterior necesita una regla de decisión escrita antes de ejecutarla.
+- Cada caso se ejecutó una vez, con repeticiones solo para los resultados inesperados, y corrió un solo modelo: es una señal, no una prueba.
+- El informe nombra la etiqueta del defecto fallado como "sin categoría", mientras que los tres reportes dicen `Lens: security`; la cuenta de las cifras es la misma.
+- No se da ninguna cifra de tiempo: la ejecución se interrumpió una vez y no se sabe si el equipo se mantuvo despierto.
+- Los costos son las cifras nocionales de una ejecución con suscripción, no una factura. La estimación impresa antes de la ejecución fue de 7.97 USD y los dos lados sumaron 27.78 USD.
+- La ejecución se detuvo por un límite de uso tras 127 llamadas y se reanudó con la misma carpeta `--out`; las llamadas terminadas se reutilizaron.
+
 ## Lo que esto no demuestra
 
 - Es una muestra pequeña de 11 casos; cada caso se ejecutó una vez en cada ejecución, así que se sabe poco de cuánto varía una lente entre ejecuciones.
@@ -150,7 +186,7 @@ Cada llamada terminada se guarda en `calls.jsonl` en la carpeta del informe, que
 
 Desde el #283 un revisor recibe lo que una construcción le da del perfil del stack: las lentes `security` y `code` reciben la salida de `scripts/stack-profile.mjs --lens <lens>` para el stack del caso, en ambos modos, y las demás lentes ninguna. Un perfil que no se puede resolver detiene la ejecución antes de pagar cualquier llamada. La ejecución del 2026-12-13 no dio nada de esto.
 
-`--single-agent` añade a esta evaluación la comparación de las lentes con el agente de QA único que las precedió, sin cambiar cómo `go`, `fix` o `review` ejecutan QA. El modo en sí no da veredicto: una persona lo ejecuta, lee el informe y decide. El resultado de la ejecución del 2026-12-13 y la decisión que se tomó con él están en [Un solo agente de QA contra las cinco lentes](#un-solo-agente-de-qa-contra-las-cinco-lentes-2026-12-13).
+`--single-agent` añade a esta evaluación la comparación de las lentes con el agente de QA único que las precedió, sin cambiar cómo `go`, `fix` o `review` ejecutan QA. El modo en sí no da veredicto: una persona lo ejecuta, lee el informe y decide. Los resultados de las ejecuciones del 2026-12-13 y del 2026-12-15 y la decisión que se tomó con ellos están en [Un solo agente de QA contra las cinco lentes](#un-solo-agente-de-qa-contra-las-cinco-lentes-2026-12-13) y [La misma comparación con las entradas de una construcción](#la-misma-comparación-con-las-entradas-de-una-construcción-2026-12-15).
 
 `node scripts/eval-lenses.mjs --single-agent --dry-run` ejecuta el modo con el stub y no gasta nada. Sin `--dry-run` imprime una estimación que cuenta las ejecuciones de ambos lados, avisa de que los casos repetidos pueden añadir ejecuciones y pregunta antes de gastar.
 
