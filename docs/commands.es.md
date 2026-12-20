@@ -64,6 +64,8 @@ Qué construir, la ruta de un acuerdo guardado, o el número de un issue que ree
 
 ### `/relevo:go [issue-number] [--local] [--retry|--resume] [--decision <base64>]`
 
+**En una sesión en la web.** `go` no construye nada ahí y ofrece la etiqueta `go`. Su planificador lee GitHub por REST: la aprobación vale solo si nada del issue (un comentario, una etiqueta, el responsable) cambió después de poner `ready`, `--resume` compara el texto con el hash de la rama, `--retry` se rechaza (pon `ready` de nuevo y ejecuta `go` sin él), y los mensajes que piden borrar una rama apuntan a la página de ramas del repositorio en GitHub.
+
 El número de un issue `ready`. En la nube corre cuando alguien pone la etiqueta `go` a un issue aprobado (`ready` sola no inicia nada); a mano, `/relevo:go` en una sesión de Claude Code lo construye en tu máquina sin etiqueta, reclamándolo con `building` y `local`, en un worktree propio (así pueden correr dos a la vez), y `--local` construye en un proceso aparte con las listas cerradas de herramientas y los límites del workflow (el worktree es el mismo; el resto difiere, ver abajo). `--decision` lo pasa el workflow, no se escribe. En una sesión de Claude Code en la web no construye nada: ofrece poner la etiqueta `go` en su lugar. Si QA rechaza la construcción tras los reintentos (o quedan tareas sin terminar), el trabajo no se pierde: se guarda en la rama como `wip: rejected by QA`, el issue queda en `build-failed` y el comentario dice que es código que QA no aprobó ([La construcción falló](guide.es.md#la-construcción-falló)).
 
 ```text
@@ -102,6 +104,8 @@ El número de un issue `built`. Empieza la revisión en el dispositivo o en un n
 Una revisión abierta también reserva lo que la máquina no puede compartir: el dispositivo en que prueba, los puertos de los servidores que arrancó y, en un backend, su instancia local. Una segunda revisión que necesita un dispositivo que otra revisión abierta tiene se detiene antes de instalar, lanzar o limpiar nada, dice qué issue lo tiene y desde cuándo, y ofrece otro dispositivo o tomar este; con un sí, la otra revisión queda marcada para probarse de nuevo (sus líneas vuelven a pendientes y su auditoría se descarta). Un puerto ocupado nunca se toma, y una instancia local ocupada detiene la revisión de un backend hasta que la persona responda. `go` no se detiene por una instancia en uso: su reporte lo dice. Una reserva queda libre en cuanto su revisión deja de estar abierta; si la sesión terminó, ciérrala con `/relevo:review <n> --close`.
 
 ### `/relevo:fix [issue-number] [what is wrong]`
+
+**En una sesión en la web.** `fix` funciona de principio a fin sobre un issue construido, sin ninguna opción extra: su preflight, el pull request, el comentario y el cambio de estado van por REST.
 
 El issue y qué está mal, con tus palabras. Escribe primero el comportamiento correcto en la especificación, después el código, y devuelve el issue a donde estaba. Cuando la rama tiene el trabajo que guardó una construcción en la nube rechazada (`wip: rejected by QA`), puedes omitir qué está mal: toma el hallazgo del comentario de fallo y ejecuta las comprobaciones que QA no pudo correr.
 

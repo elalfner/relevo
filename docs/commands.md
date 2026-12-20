@@ -64,6 +64,8 @@ What to build, the path of a saved agreement, or the number of an issue to rewri
 
 ### `/relevo:go [issue-number] [--local] [--retry|--resume] [--decision <base64>]`
 
+**In a session on the web.** `go` builds nothing there and offers the `go` label. Its planner reads GitHub over REST: the approval holds only if nothing in the issue (a comment, a label, the assignee) changed after `ready` was applied, `--resume` compares the text with the hash on the branch, `--retry` is refused (apply `ready` again and run `go` without it), and the messages that ask you to delete a branch point to the branches page of the repository on GitHub.
+
 The number of a `ready` issue. In the cloud it runs when someone applies the `go` label to an approved issue (`ready` alone starts nothing); by hand, `/relevo:go` in a Claude Code session builds it on your machine with no label, claiming it with `building` and `local`, in a worktree of its own (so two can run at once), and `--local` builds in a separate process with the closed tool lists and the limits of the workflow (the worktree is the same; the rest differs, see below). `--decision` is passed by the workflow, not typed. In a session of Claude Code on the web it builds nothing: it offers to apply the `go` label instead. If QA rejects the build after the retries (or tasks are left unfinished) the work is not lost: it is committed to the branch as `wip: rejected by QA`, the issue is `build-failed`, and the comment says it is code QA did not approve ([Failed build](guide.md#failed-build)).
 
 ```text
@@ -102,6 +104,8 @@ The number of a `built` issue. It starts the review on the device, in a browser 
 An open review also reserves what the machine cannot share: the device it tests on, the ports of the servers it started and, for a backend, its local instance. A second review that needs a device another open review holds stops before it installs, launches or clears anything, says which issue holds it and since when, and offers another device or taking this one; on a yes the other review is marked to be tested again (its lines go back to pending and its audit is discarded). A held port is never taken, and a held local instance stops a backend review until the person answers. `go` does not stop for an instance in use: its report says so. A reservation is free as soon as its review stops being open; for a review whose session ended, close it with `/relevo:review <n> --close`.
 
 ### `/relevo:fix [issue-number] [what is wrong]`
+
+**In a session on the web.** `fix` works from start to end on a built issue, with no extra option: its preflight, the pull request, the comment and the change of state go over REST.
 
 The issue and what is wrong, in your words. It writes the correct behaviour into the specification first, then the code, and returns the issue to where it was. When the branch holds the work that a rejected cloud build kept (`wip: rejected by QA`), you can leave out what is wrong: it takes the finding from the failure comment and runs the checks QA could not run.
 

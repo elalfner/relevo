@@ -47,6 +47,7 @@ import { applyFiles, planFiles } from './lib/plan-files.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { assessKept, findStranded } from './lib/stranded-run.mjs';
 import { isRemote } from './lib/gh-web.mjs';
+import { ghClient } from './lib/gh-client.mjs';
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -155,7 +156,7 @@ if (arg('input')) {
     }
     if (branches) {
       const branch = branches.split('\n')[0].split('\trefs/heads/')[1];
-      fail(retryRefusal({ issue: retryIssue, branch, web: isRemote(process.env) ? repo : null, kind: readBranchKind({ base: config.branches.base, branch }), resume: resumeCheckFor({ gh: realGh, repo, number: retryIssue, base: config.branches.base, branch }) }));
+      fail(retryRefusal({ issue: retryIssue, branch, kind: readBranchKind({ base: config.branches.base, branch }), resume: resumeCheckFor({ gh: realGh, repo, number: retryIssue, base: config.branches.base, branch }) }));
     }
     retry = { issue: retryIssue, by };
   }
@@ -228,7 +229,7 @@ if (strandedGithub) assessStrandedDecision(result.decisions[0], strandedGithub);
 
 if (flag('apply') || flag('claim')) {
   if (!repo) fail('--apply and --claim need --repo owner/name');
-  result.applied = applyDecisions(result.decisions, { gh: realGh, repo, config, includeStart: flag('claim') }).length;
+  result.applied = applyDecisions(result.decisions, { gh: ghClient(), repo, config, includeStart: flag('claim') }).length;
 }
 if (arg('github-output')) {
   if (only === null) fail('--github-output needs --only <issue>: it describes the decision of one issue');

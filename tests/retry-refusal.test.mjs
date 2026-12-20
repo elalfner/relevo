@@ -142,5 +142,8 @@ test('Scenario: deleting a branch in a web session - the messages give the branc
     assert.match(t, /https:\/\/github\.com\/acme\/app\/branches/);
     assert.doesNotMatch(t, /git push/);
   }
+  for (const t of texts.filter((x) => /--retry|without/.test(x))) assert.doesNotMatch(t, /run \/relevo:go 7 --retry/);
+  assert.match(texts[0], /apply ready again on #7 and run \/relevo:go 7 without --retry/);
+  assert.match(resumeRefusal({ issue: 7, branch: null, kind: null, check: { state: 'absent', reason: null }, web }), /apply ready again on #7/);
   assert.match(retryRefusal({ issue: 7, branch: 'feature/7-x', kind: 'spec-only' }), /git push origin --delete feature\/7-x/);
 });

@@ -370,3 +370,19 @@ test('a branch with no pull request says so, the way the tracker recognises it',
   assert.equal(r.code, 1);
   assert.match(r.err, /no pull requests found/);
 });
+
+test('Scenario: claiming an issue in a web session - labels, assignee and comment of a decision go over REST (go-plan --claim)', () => {
+  const w = world({
+    [`PATCH repos/${REPO}/issues/20`]: { html_url: 'u' },
+    [`POST repos/${REPO}/issues/20/labels`]: [],
+    [`POST repos/${REPO}/issues/20/assignees`]: {},
+    [`DELETE repos/${REPO}/issues/20/labels/relevo%3Aready`]: {},
+    [`POST repos/${REPO}/issues/20/comments`]: { html_url: 'c' },
+  });
+  const edit = run(['issue', 'edit', '20', '--repo', REPO, '--add-label', 'relevo:building', '--remove-label', 'relevo:ready', '--add-assignee', 'persona-a'], { w });
+  assert.equal(edit.code, 0, edit.err);
+  assert.deepEqual(JSON.parse(w.calls.find((c) => c.args.includes(`repos/${REPO}/issues/20/assignees`)).input), { assignees: ['persona-a'] });
+  const comment = run(['issue', 'comment', '20', '--repo', REPO, '--body', 'built it'], { w });
+  assert.equal(comment.code, 0, comment.err);
+  assert.equal(JSON.parse(w.calls.at(-1).input).body, 'built it');
+});

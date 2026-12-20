@@ -38,3 +38,14 @@
 - The GitHub steps of `fix`, through the tracker, on a throwaway issue and draft pull request: `issue-get`, `comment-add`, `state-set` (`build-failed` to `built`), and `delivery-get` with and without a pull request, all with no GraphQL request. Not tried: the whole `/relevo:fix` (the sandbox has no built issue, and `go` does not build on the web yet) and the re-request of a reviewer to success (the sandbox has one person). The call itself reaches GitHub through the proxy: it answered `422 Review cannot be requested from pull request author`, a rule of GitHub and not a block of the session.
 - The whole `fix` on a built issue (sandbox issue #227): preflight, specification first (`fix-guard` and `fix-tasks` green), the developer agent, the gate (`green`), the five lenses (`QA PASSED`, no findings), the safe commit, a normal push to the branch of the issue, the comment on the issue, and the next step (`/relevo:review 227`). No extra option and no GraphQL request. The build of #227 needed the cloud, whose first run stopped at the usage limit of the model account and ran after the token was changed; it was relaunched by taking the issue out of the queue and applying `ready` and `go` again.
 - Still not tried: the re-request of a reviewer to success (the sandbox has one person), because it needs a pull request with a reviewer who is not its author.
+
+## Review of the pull request (fixed)
+
+- `go-plan --claim` and `--apply` ran `gh issue edit` and `gh issue comment` through the plain client, which asks GraphQL on the web. They now use the REST-aware client, and `gh-web.mjs` covers `--add-assignee`. Checked on the sandbox: a claim moved an approved issue to `building`, and a withdrawn approval removed its labels and posted its comment.
+- The web messages that deleted a branch no longer send the person to `--retry`, which is refused there: they say to apply `ready` again and run `go` without it.
+- The merged pull requests of a branch are read with the branch encoded and every page.
+- `docs/commands.md` and `docs/commands.es.md` say what `go` and `fix` do on the web.
+
+## Known limit
+
+- In a web session the approval is withdrawn by any change after `ready`, and a comment that Relevo itself posts (for example that the issue is queued) also moves `updated_at`. REST does not date an edit of the text, so telling Relevo's comments apart from an edit before them would let an edited text through. It follows decision D3: it may refuse too much, never too little.

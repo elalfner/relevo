@@ -46,6 +46,6 @@ export function mergedHeadsOf({ branch, main, env = process.env, run = execFileS
   if (!isRemote(env)) return JSON.parse(run('gh', ['pr', 'list', '--head', branch, '--state', 'merged', '--json', 'headRefOid'], opts)).map((p) => p.headRefOid);
   const repo = findRepo({ env, git: (a) => run('git', a, opts) });
   if (!repo) throw new Error('no repository found to read the pull requests of the branch');
-  const prs = JSON.parse(run('gh', ['api', `repos/${repo}/pulls?state=closed&head=${repo.split('/')[0]}:${branch}&per_page=100`], opts));
+  const prs = JSON.parse(run('gh', ['api', '--paginate', '--slurp', `repos/${repo}/pulls?state=closed&head=${encodeURIComponent(`${repo.split('/')[0]}:${branch}`)}&per_page=100`], opts)).flat();
   return prs.filter((p) => p.merged_at).map((p) => p.head.sha);
 }

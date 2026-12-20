@@ -7,12 +7,13 @@ test('Scenario: cleaning the worktree of a merged issue in a web session - the m
   const run = (cmd, args) => {
     calls.push([cmd, ...args]);
     if (cmd === 'git') return 'https://github.com/acme/app.git\n';
-    return JSON.stringify([{ merged_at: '2026-10-01T00:00:00Z', head: { sha: 'aaa' } }, { merged_at: null, head: { sha: 'bbb' } }]);
+    return JSON.stringify([[{ merged_at: '2026-10-01T00:00:00Z', head: { sha: 'aaa' } }], [{ merged_at: null, head: { sha: 'bbb' } }]]);
   };
   assert.deepEqual(mergedHeadsOf({ branch: 'feature/7-x', main: '.', env: { CLAUDE_CODE_REMOTE: 'true' }, run }), ['aaa']);
   const gh = calls.find((c) => c[0] === 'gh');
   assert.deepEqual(gh.slice(0, 2), ['gh', 'api']);
-  assert.match(gh[2], /^repos\/acme\/app\/pulls\?state=closed&head=acme:feature\/7-x/);
+  assert.ok(gh.includes('--paginate') && gh.includes('--slurp'));
+  assert.match(gh.at(-1), /^repos\/acme\/app\/pulls\?state=closed&head=acme%3Afeature%2F7-x/);
   assert.ok(!calls.some((c) => c.includes('pr')));
 });
 

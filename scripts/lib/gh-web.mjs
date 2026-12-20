@@ -69,7 +69,7 @@ const SPECS = {
   'issue view': { flags: { ...COMMON, comments: 'bool' }, positional: 1 },
   'issue list': { flags: { ...COMMON, state: 'value', search: 'value', limit: 'value', label: 'list', assignee: 'value' }, positional: 0 },
   'issue create': { flags: { repo: 'value', title: 'value', body: 'value', 'body-file': 'value', milestone: 'value', assignee: 'list', label: 'list' }, positional: 0 },
-  'issue edit': { flags: { repo: 'value', title: 'value', body: 'value', 'body-file': 'value', 'add-label': 'list', 'remove-label': 'list' }, positional: 1 },
+  'issue edit': { flags: { repo: 'value', title: 'value', body: 'value', 'body-file': 'value', 'add-label': 'list', 'remove-label': 'list', 'add-assignee': 'list' }, positional: 1 },
   'issue comment': { flags: { repo: 'value', body: 'value', 'body-file': 'value' }, positional: 1 },
   'pr view': { flags: { ...COMMON }, positional: 1 },
   'repo view': { flags: { json: 'value', jq: 'value' }, positional: 0, optional: true },
@@ -282,10 +282,11 @@ function issueEdit({ positional, flags }, ctx) {
   if (flags.title !== undefined) patch.title = flags.title;
   const body = bodyOf(flags, ctx.readFile);
   if (body !== undefined) patch.body = body;
-  if (Object.keys(patch).length === 0 && !flags['add-label']?.length && !flags['remove-label']?.length) refuse('"gh issue edit" got nothing to change');
+  if (Object.keys(patch).length === 0 && !flags['add-label']?.length && !flags['remove-label']?.length && !flags['add-assignee']?.length) refuse('"gh issue edit" got nothing to change');
   let url = `https://github.com/${ctx.repo}/issues/${n}`;
   if (Object.keys(patch).length) url = readJson(ctx.api(['api', '-X', 'PATCH', `repos/${ctx.repo}/issues/${n}`, '--input', '-'], JSON.stringify(patch))).html_url ?? url;
   if (flags['add-label']?.length) ctx.api(['api', '-X', 'POST', `repos/${ctx.repo}/issues/${n}/labels`, '--input', '-'], JSON.stringify({ labels: flags['add-label'] }));
+  if (flags['add-assignee']?.length) ctx.api(['api', '-X', 'POST', `repos/${ctx.repo}/issues/${n}/assignees`, '--input', '-'], JSON.stringify({ assignees: flags['add-assignee'] }));
   (flags['remove-label'] ?? []).forEach((name) => {
     try {
       ctx.api(['api', '-X', 'DELETE', `repos/${ctx.repo}/issues/${n}/labels/${enc(name)}`]);
