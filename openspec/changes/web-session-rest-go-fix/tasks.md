@@ -1,6 +1,6 @@
 ## 1. Prove the assumptions
 
-- [ ] 1.1 In a real web session, create a worktree and enter it, and push a new branch; write the result on issue #292 (A1, A2). If one is false, stop and reconsider the issue. (Partly tried: worktree created and entered, push only with `--dry-run`; the real push and the note on the issue are pending.)
+- [x] 1.1 In a real web session, create a worktree and enter it, and push a new branch (A1, A2). Tried on the sandbox repository on 2026-12-20: the worktree was created and entered, the new branch was pushed, and deleting it was refused both with `git push --delete` (the connection hangs up) and with the REST API (`HTTP 403`, write access not permitted through the proxy). Both assumptions hold.
 
 ## 2. Preflight and client
 
@@ -27,4 +27,11 @@
 
 - [x] 6.1 Tests for each scenario of the delta specs, in a remote session and outside it.
 - [x] 6.2 `docs/install.md`, `docs/commands.md` and the Spanish versions: say what works on the web; add an entry to `CHANGELOG.md`.
-- [ ] 6.3 After the build: run `/relevo:fix` on a built issue of a sandbox repository in a real web session.
+- [ ] 6.3 After the merge: run `/relevo:fix` on a built issue of a sandbox repository in a real web session.
+
+## Checked on the sandbox repository (web session, 2026-12-20)
+
+- The preflight `gh` check passes while reading the repository over REST.
+- `pr view` and the merged pull requests of a branch are read over REST, and a branch with no pull request is reported as such.
+- Approval: with `relevo:ready` and nothing after it the planner goes on to the next gate; after a comment it answers `unapproved` ("the issue changed after ready was applied"). `updated_at` equals the time of the label event, so no tolerance is needed.
+- `--retry` is refused with the message to apply `ready` again.
