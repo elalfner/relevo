@@ -71,11 +71,11 @@ test('build-failed goes to fix, or says to delete the branch when it holds only 
 });
 
 test('Scenario: delete-branch names the command that deletes the branch when the branch is known, in both languages', () => {
-  const en = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 9, branch: 'feature/9-summary' });
+  const en = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 9, branch: 'feature/9-summary', env: {} });
   assert.match(en.hint, /delete the remote branch \(`git push origin --delete feature\/9-summary`\), then apply relevo:go/);
-  const es = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 9, branch: 'feature/9-summary', language: 'es' });
+  const es = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 9, branch: 'feature/9-summary', language: 'es', env: {} });
   assert.match(es.hint, /borra la rama remota \(`git push origin --delete feature\/9-summary`\), luego ponle relevo:go/);
-  const bare = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 9 });
+  const bare = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 9, env: {} });
   assert.match(bare.hint, /delete the remote branch, then apply relevo:go/);
   assert.doesNotMatch(bare.hint, /\{delete\}|git push/);
 });
@@ -321,3 +321,13 @@ test('--after init names think and then issue, in both languages', () => {
   assert.match(run('--after', 'init', '--language', 'es').stdout, /^Tu siguiente paso: después de los pasos anteriores, ejecuta \/relevo:think .* \/relevo:issue /);
 });
 
+
+test('Scenario: the delete-branch step in a web session points to the branches page of GitHub', () => {
+  const web = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 7, branch: 'feature/7-x', env: { CLAUDE_CODE_REMOTE: 'true' } });
+  assert.match(web.hint, /branches page of the repository on GitHub/);
+  assert.doesNotMatch(web.hint, /git push/);
+  const es = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 7, branch: 'feature/7-x', language: 'es', env: { CLAUDE_CODE_REMOTE: 'true' } });
+  assert.match(es.hint, /página de ramas del repositorio en GitHub/);
+  const terminal = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 7, branch: 'feature/7-x', env: {} });
+  assert.match(terminal.hint, /git push origin --delete feature\/7-x/);
+});

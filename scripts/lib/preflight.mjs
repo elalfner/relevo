@@ -8,6 +8,7 @@
 //                      (see tree-baseline.mjs); optional, and without it every change counts
 
 import { loadConfig } from './config.mjs';
+import { githubAccess, isRemote } from './gh-web.mjs';
 import { OPENSPEC_MINIMUM, OPENSPEC_UPGRADE, openspecTooOld } from './openspec-version.mjs';
 
 export const CHECKS = ['config', 'openspec', 'openspec-root', 'clean-tree', 'gh'];
@@ -67,17 +68,28 @@ function checkCleanTree({ run, installed }) {
   return fail('clean-tree', `the working tree has uncommitted changes:\n${shown}${lines.length > 5 ? `\n  ... and ${lines.length - 5} more` : ''}`, 'commit or stash them first');
 }
 
-function checkGh({ run }) {
+// In a session on the web the sign-in status of `gh` fails with a token that works (it asks GraphQL), so access is judged by
+// reading the repository over REST, as `gh-web.mjs --access` does.
+function checkGh({ run, env }) {
+  if (isRemote(env)) {
+    const call = (command) => (args) => {
+      const r = run(command, args);
+      if (r.status !== 0) throw Object.assign(new Error(r.stderr || 'the command failed'), { stderr: r.stderr, stdout: r.stdout });
+      return r.stdout;
+    };
+    const access = githubAccess({ env, api: call('gh'), git: call('git') });
+    return access.ok ? pass('gh') : fail('gh', `this web session cannot reach GitHub: ${access.message}`, 'check that the session has a GitHub token that can read the repository');
+  }
   return run('gh', ['auth', 'status']).status === 0 ? pass('gh') : fail('gh', 'the GitHub command line is not signed in', 'run gh auth login');
 }
 
 const IMPLEMENTATION = { config: checkConfig, openspec: checkOpenspec, 'openspec-root': checkOpenspecRoot, 'clean-tree': checkCleanTree, gh: checkGh };
 
 /** Run the named checks, in order. Returns { ok, results: [{ check, ok, message?, fix? }] }. */
-export function runPreflight({ checks = DEFAULT_CHECKS, readConfig, run, installed }) {
+export function runPreflight({ checks = DEFAULT_CHECKS, readConfig, run, installed, env = process.env }) {
   const unknown = checks.filter((c) => !IMPLEMENTATION[c]);
   if (unknown.length > 0) throw new Error(`unknown check "${unknown[0]}": expected one of ${CHECKS.join(', ')}`);
-  const results = checks.map((check) => IMPLEMENTATION[check]({ readConfig, run, installed }));
+  const results = checks.map((check) => IMPLEMENTATION[check]({ readConfig, run, installed, env }));
   return { ok: results.every((r) => r.ok), results };
 }
 

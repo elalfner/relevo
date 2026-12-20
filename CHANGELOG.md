@@ -4,6 +4,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **`fix` works in a session on the web, and the planner of `go` reads GitHub over REST there (#292).** The preflight of `go` and `fix` judges GitHub access by reading the repository, the planner dates the approval with the last change of the issue (any change after `ready` withdraws it), `--resume` compares the hash on the branch, `--retry` is refused and asks for `ready` again, the messages that delete a branch give the branches page on GitHub, merged pull requests are read over REST before a worktree is removed, and `gh-web.mjs` covers `issue comment` and `pr view`. Outside a web session nothing changes, and `/relevo:go` there still builds nothing.
+
 ### Changed
 
 - **The lens evaluation pages record the second comparison of one QA agent with the five lenses, and the lenses stay.** With the stack profile sections and a priority rule, `sonnet` found 18 of 19 defects with the right category, against 19 of 19 for the lenses, at 67.7 % less cost. The five `code` cases passed; the miss moved to a `bugs` case that it tagged `security`.

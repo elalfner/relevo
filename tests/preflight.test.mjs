@@ -21,7 +21,7 @@ const world = (over = {}) => (command, args) => {
   };
   return answers[key] ?? bad();
 };
-const check = (over, checks) => runPreflight({ checks, readConfig: () => VALID, run: world(over) });
+const check = (over, checks) => runPreflight({ checks, readConfig: () => VALID, run: world(over), env: {} });
 
 test('all the default checks pass in a good environment', () => {
   const r = runPreflight({ readConfig: () => VALID, run: world() });
@@ -184,4 +184,23 @@ test('the command tolerates the files recorded by the baseline, and still stops 
   writeFileSync(join(s.dir, 'relevo.yml'), VALID + '# touched by the install step\n');
   const noBaseline = spawnSync('node', [CLI, '--checks', 'clean-tree'], { cwd: s.dir, env: { ...s.env, RELEVO_PROGRESS_DIR: '' }, encoding: 'utf8' });
   assert.equal(noBaseline.status, 1, 'a local run has no baseline: every change counts');
+});
+
+test('Scenario: the sign-in status fails but the token reads the repository - the gh check passes in a web session', () => {
+  const run = world({ 'gh auth status': bad(), 'gh api repos/o/r --jq .full_name': ok('o/r\n'), 'git remote get-url origin': ok('https://github.com/o/r.git\n') });
+  const r = runPreflight({ checks: ['gh'], readConfig: () => VALID, run, env: { CLAUDE_CODE_REMOTE: 'true' } });
+  assert.equal(r.ok, true);
+});
+
+test('Scenario: a web session with no usable token - the check fails with the cause', () => {
+  const run = world({ 'gh api repos/o/r --jq .full_name': { status: 1, stdout: '', stderr: 'gh: Bad credentials (HTTP 401)' }, 'git remote get-url origin': ok('git@github.com:o/r.git\n') });
+  const r = runPreflight({ checks: ['gh'], readConfig: () => VALID, run, env: { CLAUDE_CODE_REMOTE: 'true' } });
+  assert.equal(r.ok, false);
+  assert.match(formatPreflight(r), /this web session cannot reach GitHub: the session has no usable GitHub token/);
+});
+
+test('Scenario: a terminal - gh auth status is still the check', () => {
+  const r = runPreflight({ checks: ['gh'], readConfig: () => VALID, run: world({ 'gh auth status': bad() }), env: {} });
+  assert.equal(r.ok, false);
+  assert.match(formatPreflight(r), /not signed in/);
 });

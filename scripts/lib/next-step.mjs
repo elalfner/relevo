@@ -6,6 +6,7 @@
 
 import { LABELS, resolveLabelNames } from './labels.mjs';
 import { pickLanguage } from './language.mjs';
+import { isRemote } from './gh-web.mjs';
 
 // command: the command to run (`{n}` is the issue number), or null when nobody has to act yet.
 // who:     the role that runs it; the words for each role are in WHO.
@@ -353,8 +354,10 @@ export const NEXT_STEP_REASONS = {
   'build-failed': ['fix', 'kept', 'resume', 'stalled', 'toolchain', 'installed', 'input', 'spec', 'policy', 'protected', 'delete-branch', 'restricted', 'rebuild', 'partial', 'stranded', 'stranded-protected', 'stranded-never', 'schema'],
 };
 
-// `{delete}` is the command that deletes the branch when the branch is known, and nothing otherwise.
-const fill = (text, issue, branch = null) => String(text).replaceAll('{n}', String(issue ?? '')).replaceAll('{delete}', branch ? ` (\`git push origin --delete ${branch}\`)` : '');
+// `{delete}` is the command that deletes the branch when the branch is known, and nothing otherwise. A session on the web is not allowed
+// to delete a branch, so there it says where a person does it: the branches page of the repository on GitHub.
+const WEB_DELETE = { en: ' (on the branches page of the repository on GitHub)', es: ' (en la página de ramas del repositorio en GitHub)' };
+const fill = (text, issue, branch = null, { remote = false, lang = 'en' } = {}) => String(text).replaceAll('{n}', String(issue ?? '')).replaceAll('{delete}', branch ? (remote ? WEB_DELETE[lang] ?? WEB_DELETE.en : ` (\`git push origin --delete ${branch}\`)`) : '');
 
 /**
  * The next step for an issue in `state`.
@@ -364,7 +367,7 @@ const fill = (text, issue, branch = null) => String(text).replaceAll('{n}', Stri
  * (`fix` by default, `kept` when the branch holds the work that QA rejected, `input`, `spec` or `policy` when that work was rejected for a finding that the developer agent cannot correct, `installed` when the dependencies of the platform were never installed, `delete-branch` when the branch holds only the specification, `protected` when the commit guard refused a protected path, `restricted` when the base branch versions a restricted file, `rebuild` when nothing was pushed, `partial` when a checkpoint was refused after earlier ones were pushed, `stranded`, `stranded-protected` or `stranded-never` when the first checkpoint of a local build was refused and its work is kept in the worktree, or `schema` when the OpenSpec schema of the change is not one Relevo reads).
  * Returns { state, reason, command, who, hint, line }; `command` is null when nobody has to act yet.
  */
-export function nextStep({ state, reason = null, issue = null, language = 'en', branch = null } = {}) {
+export function nextStep({ state, reason = null, issue = null, language = 'en', branch = null, env = process.env } = {}) {
   const entry = TABLE[state];
   if (!entry) throw new Error(`unknown state "${state}": expected one of ${NEXT_STEP_STATES.join(', ')}`);
   const variants = NEXT_STEP_REASONS[state];
@@ -380,7 +383,7 @@ export function nextStep({ state, reason = null, issue = null, language = 'en', 
   if (needsIssue && (issue === null || issue === undefined || issue === '')) throw new Error(`the next step of "${state}" needs the issue number`);
 
   const command = chosen.command === null ? null : fill(chosen.command, issue);
-  const hint = fill(chosen.hint[lang], issue, branch);
+  const hint = fill(chosen.hint[lang], issue, branch, { remote: isRemote(env), lang });
   const who = WHO[lang][chosen.who];
   const person = who ? ` (${who})` : '';
   const line = command === null

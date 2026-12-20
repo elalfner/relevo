@@ -46,6 +46,7 @@ import { issueHash } from './lib/issue-hash.mjs';
 import { applyFiles, planFiles } from './lib/plan-files.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { assessKept, findStranded } from './lib/stranded-run.mjs';
+import { isRemote } from './lib/gh-web.mjs';
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -113,6 +114,10 @@ if (flag('resume') && flag('retry')) fail('--resume and --retry cannot be given 
 const resumeIssue = flag('resume') ? Number(arg('only')) : null;
 if (flag('resume') && !Number.isInteger(resumeIssue)) fail('--resume needs --only <issue>: it resumes one issue');
 
+// In a session on the web a failed build always carries a comment of Relevo, so the rule of the approval (nothing changed after `ready`)
+// would refuse every retry, and a retry has no branch to compare with: it needs a new `ready`. `--resume` compares the hash on the branch.
+if (retryIssue !== null && isRemote(process.env)) fail(`--retry is not available in a session on the web: apply ready again on #${retryIssue} (remove it first if it is there) and run /relevo:go ${retryIssue} without --retry`);
+
 const running = (arg('running') ?? '').split(',').filter(Boolean).map(Number);
 let state;
 let repo = arg('repo') ?? process.env.GITHUB_REPOSITORY;
@@ -150,14 +155,15 @@ if (arg('input')) {
     }
     if (branches) {
       const branch = branches.split('\n')[0].split('\trefs/heads/')[1];
-      fail(retryRefusal({ issue: retryIssue, branch, kind: readBranchKind({ base: config.branches.base, branch }), resume: resumeCheckFor({ gh: realGh, repo, number: retryIssue, base: config.branches.base, branch }) }));
+      fail(retryRefusal({ issue: retryIssue, branch, web: isRemote(process.env) ? repo : null, kind: readBranchKind({ base: config.branches.base, branch }), resume: resumeCheckFor({ gh: realGh, repo, number: retryIssue, base: config.branches.base, branch }) }));
     }
     retry = { issue: retryIssue, by };
   }
   if (resumeIssue !== null) resume = { issue: resumeIssue, by: person ?? whoAmI() };
   state = gather({ gh: realGh, ghLinks: realGhLinks(), repo, config, running, retry: retry ?? (resume ? { issue: resume.issue } : null), only: Number.isInteger(onlyArg) ? onlyArg : null, person });
   // The issue about to be claimed: when its body was last edited. A failure is passed on as it is, so nothing is built.
-  if (Number.isInteger(onlyArg)) state.last_edited = { [onlyArg]: readLastEdited({ gh: realGh, repo, number: onlyArg }) };
+  // On the web a resume is not held to it: the failed build left a comment, so "nothing changed" would always refuse; the hash on the branch is compared instead.
+  if (Number.isInteger(onlyArg) && !(resume !== null && isRemote(process.env))) state.last_edited = { [onlyArg]: readLastEdited({ gh: realGh, repo, number: onlyArg }) };
   // A `go` label on a `build-failed` issue: a rebuild when nothing was pushed, `fix` when there is a branch. The API is asked, so the
   // `decide` job needs no checkout; a lookup that fails leaves it unknown and the planner builds nothing.
   const names = resolveLabelNames(config.labels);
@@ -189,7 +195,7 @@ if (arg('input')) {
       }
       // On a machine the refusal of `--resume` says why and where to go; the cloud label keeps the comment it has (see plan.mjs).
       if (resume !== null && target.resume_check.state !== 'resume') {
-        fail(resumeRefusal({ issue: onlyArg, branch, check: target.resume_check, kind: readBranchKind({ base: config.branches.base, branch }) }));
+        fail(resumeRefusal({ issue: onlyArg, branch, web: isRemote(process.env) ? repo : null, check: target.resume_check, kind: readBranchKind({ base: config.branches.base, branch }) }));
       }
     } else if (resume !== null && target.has_branch === false) {
       fail(resumeRefusal({ issue: onlyArg, branch: null, check: { state: 'absent', reason: null }, kind: null }));

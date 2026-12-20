@@ -129,3 +129,18 @@ test('a resume of a branch that cannot be read says so and deletes nothing; with
   assert.match(absent, /nothing to continue/);
   assert.match(absent, /\/relevo:go 42 --retry/);
 });
+
+test('Scenario: deleting a branch in a web session - the messages give the branches page, not git push --delete', () => {
+  const web = 'acme/app';
+  const texts = [
+    retryRefusal({ issue: 7, branch: 'feature/7-x', kind: 'spec-only', web }),
+    resumeRefusal({ issue: 7, branch: 'feature/7-x', kind: 'spec-only', check: { state: 'existing', reason: 'x' }, web }),
+    resumeRefusal({ issue: 7, branch: 'feature/7-x', kind: 'implementation', check: { state: 'existing', reason: "commit abc is not one of Relevo's" }, web }),
+    resumeRefusal({ issue: 7, branch: 'feature/7-x', kind: 'implementation', check: { state: 'existing', reason: 'the text of the issue changed' }, web }),
+  ];
+  for (const t of texts) {
+    assert.match(t, /https:\/\/github\.com\/acme\/app\/branches/);
+    assert.doesNotMatch(t, /git push/);
+  }
+  assert.match(retryRefusal({ issue: 7, branch: 'feature/7-x', kind: 'spec-only' }), /git push origin --delete feature\/7-x/);
+});

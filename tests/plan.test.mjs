@@ -1189,3 +1189,22 @@ test('--resume after a stall with the same limits reports which limits to raise,
   assert.match(d.reason, /run_max_turns/);
   assert.deepEqual(d.labels, { add: [], remove: [] });
 });
+
+test('Scenario: Web session, anything changed after ready - nothing is claimed and the approval is withdrawn', () => {
+  const d = checked(approved(), { ok: true, at: '2026-10-12T10:00:00Z', any_change: true });
+  assert.equal(d.action, 'unapproved');
+  assert.deepEqual(d.labels, { add: [], remove: ['relevo:ready', 'relevo:go'] });
+  assert.equal(d.comment.data.edited, 'issue');
+  assert.match(d.reason, /the issue changed after ready was applied/);
+});
+
+test('Scenario: Web session, nothing changed after ready - the approval holds', () => {
+  assert.equal(checked(approved(), { ok: true, at: READY_AT, any_change: true }).action, 'start');
+  assert.equal(checked(approved(), { ok: true, at: '2026-10-12T08:59:59Z', any_change: true }).action, 'start');
+});
+
+test('Scenario: Web session, the moment of the last change cannot be read - nothing is claimed and the reason is said', () => {
+  const d = checked(approved(), { ok: false, reason: 'the request for the last change failed: HTTP 404' });
+  assert.notEqual(d.action, 'start');
+  assert.match(d.reason, /HTTP 404/);
+});

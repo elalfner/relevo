@@ -9,6 +9,9 @@ import { addCorrections, uncheckedTasks } from '../scripts/lib/tasks-file.mjs';
 import { checkSpecFirst } from '../scripts/lib/fix-guard.mjs';
 import { renderMessage } from '../scripts/lib/messages.mjs';
 
+// These tests describe the messages of a terminal and of the cloud, where a branch is deleted with git; in a session on the web they give the branches page (see next-step.test.mjs).
+process.env.CLAUDE_CODE_REMOTE = '';
+
 const CLI = (n) => new URL(`../scripts/${n}`, import.meta.url).pathname;
 
 // ---------- State is preserved

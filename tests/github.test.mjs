@@ -553,7 +553,7 @@ test('the person who runs a local build is looked up with the others', () => {
 test('readLastEdited: a body edited gives its time, and asks GitHub with one GraphQL query for that issue', () => {
   const calls = [];
   const gh = (args) => { calls.push(args); return JSON.stringify({ data: { repository: { issue: { lastEditedAt: '2026-10-15T08:00:00Z' } } } }); };
-  assert.deepEqual(readLastEdited({ gh, repo: REPO, number: 42 }), { ok: true, at: '2026-10-15T08:00:00Z' });
+  assert.deepEqual(readLastEdited({ gh, repo: REPO, number: 42, env: {} }), { ok: true, at: '2026-10-15T08:00:00Z' });
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].slice(0, 2), ['api', 'graphql']);
   assert.ok(calls[0].includes('owner=acme') && calls[0].includes('name=app') && calls[0].includes('number=42'));
@@ -562,12 +562,12 @@ test('readLastEdited: a body edited gives its time, and asks GitHub with one Gra
 
 test('readLastEdited: an issue never edited gives null, which is not a failure', () => {
   const gh = () => JSON.stringify({ data: { repository: { issue: { lastEditedAt: null } } } });
-  assert.deepEqual(readLastEdited({ gh, repo: REPO, number: 42 }), { ok: true, at: null });
+  assert.deepEqual(readLastEdited({ gh, repo: REPO, number: 42, env: {} }), { ok: true, at: null });
 });
 
 test('readLastEdited: a failed request is a failure, never "not edited", and it does not throw', () => {
   const gh = () => { throw new Error('HTTP 403: Resource not accessible by integration\nmore'); };
-  const r = readLastEdited({ gh, repo: REPO, number: 42 });
+  const r = readLastEdited({ gh, repo: REPO, number: 42, env: {} });
   assert.equal(r.ok, false);
   assert.match(r.reason, /HTTP 403/);
   assert.equal('at' in r, false);
@@ -584,7 +584,7 @@ test('readLastEdited: a malformed answer is a failure, never "not edited"', () =
     JSON.stringify({ errors: [{ message: 'Could not resolve to an Issue' }] }),
   ];
   answers.forEach((answer) => {
-    const r = readLastEdited({ gh: () => answer, repo: REPO, number: 42 });
+    const r = readLastEdited({ gh: () => answer, repo: REPO, number: 42, env: {} });
     assert.equal(r.ok, false, answer);
     assert.ok(r.reason.length > 0);
   });
@@ -608,4 +608,19 @@ test('applyDecisions carries out the claim of a local build: building and local 
   const start = { issue: 42, action: 'start', labels: { add: ['relevo:building', 'relevo:local'], remove: ['relevo:ready'] }, comment: null, assign: null };
   applyDecisions([start], { gh: (a) => calls.push(a), repo: REPO, config, includeStart: true });
   assert.deepEqual(calls, [['issue', 'edit', '42', '--repo', REPO, '--add-label', 'relevo:building', '--add-label', 'relevo:local', '--remove-label', 'relevo:ready']]);
+});
+
+test('readLastEdited in a web session: reads updated_at over REST, with no GraphQL, and marks it as any change', () => {
+  const calls = [];
+  const gh = (args) => { calls.push(args); return JSON.stringify({ number: 42, updated_at: '2026-10-15T08:00:00Z' }); };
+  assert.deepEqual(readLastEdited({ gh, repo: REPO, number: 42, env: { CLAUDE_CODE_REMOTE: 'true' } }), { ok: true, at: '2026-10-15T08:00:00Z', any_change: true });
+  assert.deepEqual(calls, [['api', 'repos/acme/app/issues/42']]);
+});
+
+test('readLastEdited in a web session: a failed or malformed read is a failure, never "not changed"', () => {
+  const env = { CLAUDE_CODE_REMOTE: 'true' };
+  const refused = readLastEdited({ gh: () => { throw new Error('HTTP 404: Not Found'); }, repo: REPO, number: 42, env });
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /HTTP 404/);
+  assert.equal(readLastEdited({ gh: () => '{}', repo: REPO, number: 42, env }).ok, false);
 });
