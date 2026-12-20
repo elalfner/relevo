@@ -27,7 +27,7 @@
 
 - [x] 6.1 Tests for each scenario of the delta specs, in a remote session and outside it.
 - [x] 6.2 `docs/install.md`, `docs/commands.md` and the Spanish versions: say what works on the web; add an entry to `CHANGELOG.md`.
-- [ ] 6.3 After the merge: run `/relevo:fix` on a built issue of a sandbox repository in a real web session.
+- [x] 6.3 `/relevo:fix` on a built issue of the sandbox repository, in a real web session: issue #227 was built by the cloud (`relevo:built`) and corrected with the code of this branch from a web session, with no extra option and no GraphQL request. See the trial below.
 
 ## Checked on the sandbox repository (web session, 2026-12-20)
 
@@ -36,3 +36,5 @@
 - Approval: with `relevo:ready` and nothing after it the planner goes on to the next gate; after a comment it answers `unapproved` ("the issue changed after ready was applied"). `updated_at` equals the time of the label event, so no tolerance is needed.
 - `--retry` is refused with the message to apply `ready` again.
 - The GitHub steps of `fix`, through the tracker, on a throwaway issue and draft pull request: `issue-get`, `comment-add`, `state-set` (`build-failed` to `built`), and `delivery-get` with and without a pull request, all with no GraphQL request. Not tried: the whole `/relevo:fix` (the sandbox has no built issue, and `go` does not build on the web yet) and the re-request of a reviewer to success (the sandbox has one person). The call itself reaches GitHub through the proxy: it answered `422 Review cannot be requested from pull request author`, a rule of GitHub and not a block of the session.
+- The whole `fix` on a built issue (sandbox issue #227): preflight, specification first (`fix-guard` and `fix-tasks` green), the developer agent, the gate (`green`), the five lenses (`QA PASSED`, no findings), the safe commit, a normal push to the branch of the issue, the comment on the issue, and the next step (`/relevo:review 227`). No extra option and no GraphQL request. The build of #227 needed the cloud, whose first run stopped at the usage limit of the model account and ran after the token was changed; it was relaunched by taking the issue out of the queue and applying `ready` and `go` again.
+- Still not tried: the re-request of a reviewer to success (the sandbox has one person), because it needs a pull request with a reviewer who is not its author.
