@@ -35,3 +35,4 @@
 - `pr view` and the merged pull requests of a branch are read over REST, and a branch with no pull request is reported as such.
 - Approval: with `relevo:ready` and nothing after it the planner goes on to the next gate; after a comment it answers `unapproved` ("the issue changed after ready was applied"). `updated_at` equals the time of the label event, so no tolerance is needed.
 - `--retry` is refused with the message to apply `ready` again.
+- The GitHub steps of `fix`, through the tracker, on a throwaway issue and draft pull request: `issue-get`, `comment-add`, `state-set` (`build-failed` to `built`), and `delivery-get` with and without a pull request, all with no GraphQL request. Not tried: the whole `/relevo:fix` (the sandbox has no built issue, and `go` does not build on the web yet) and the re-request of a reviewer (the sandbox has one person).
