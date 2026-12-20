@@ -34,6 +34,7 @@ if (existsSync(configPath)) {
 
 try {
   const payload = JSON.parse(readFileSync(eventPath, 'utf8'));
+  console.error('DEBUG changes', JSON.stringify({ keys: Object.keys(payload.changes ?? {}), titleFrom: payload.changes?.title?.from, bodyFrom: payload.changes?.body?.from, body: payload.issue?.body }));
   console.log(JSON.stringify(withdrawOnEdit({ gh: realGh, repo, payload, config })));
 } catch (error) {
   fail(`could not withdraw the approval: ${String(error.stderr ?? error.message).trim()}`, 1);
