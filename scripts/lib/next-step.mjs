@@ -333,6 +333,12 @@ const BUILD_WARNING = {
   es: 'Si esta conversación ya tenía historial, una nueva o /relevo:go {n} --local gasta menos tokens: el orquestador de este build usa el modelo de este chat.',
 };
 
+// What a build with --here in a web session says once, before it builds: no question, no wait.
+const HERE_NOTICE = {
+  en: 'Building here, in the container of this session: the turn and cost limits of Relevo are not enforced for the main agent, there are no closed tool lists, it uses the model and the context of this conversation, the budget guard of the subagents still applies, and the build depends on this session staying alive.',
+  es: 'Construyendo aquí, en el contenedor de esta sesión: los límites de turnos y de coste de Relevo no se aplican al agente principal, no hay listas cerradas de herramientas, usa el modelo y el contexto de esta conversación, la guarda de presupuesto de los subagentes sigue vigente, y el build depende de que esta sesión siga viva.',
+};
+
 const WHO = {
   en: { assignee: 'the assignee', spec_writer: 'the spec writer', author: 'the author', approver: 'whoever merges', person: 'the person', nobody: '' },
   es: { assignee: 'la persona asignada', spec_writer: 'quien escribe las specs', author: 'el autor', approver: 'quien fusiona', person: 'la persona', nobody: '' },
@@ -439,6 +445,9 @@ export const suggestsNewConversation = (step) => step.who !== 'nobody' && step.w
 
 /** The warning that an interactive build says before it builds. */
 export const buildWarning = ({ issue, language = 'en' }) => fill(BUILD_WARNING[pickLanguage(language)], issue);
+
+/** The notice of a build with --here. */
+export const hereNotice = ({ language = 'en' } = {}) => HERE_NOTICE[pickLanguage(language)];
 
 /** True in a run that nobody is watching: `go-local.mjs` marks the process it starts, and the cloud is GitHub Actions. */
 export const isUnattended = (env) => env.RELEVO_UNATTENDED === '1' || env.GITHUB_ACTIONS === 'true';

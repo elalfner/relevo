@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { NEXT_STEP_REASONS, NEXT_STEP_STATES, buildWarning, newConversationNote, nextStep, suggestsNewConversation } from '../scripts/lib/next-step.mjs';
+import { NEXT_STEP_REASONS, NEXT_STEP_STATES, buildWarning, hereNotice, newConversationNote, nextStep, suggestsNewConversation } from '../scripts/lib/next-step.mjs';
 
 const CLI = new URL('../scripts/next-step.mjs', import.meta.url).pathname;
 // CI sets GITHUB_ACTIONS and a build with go-local sets RELEVO_UNATTENDED: every run here says what it is.
@@ -130,4 +130,22 @@ test('Scenario: English pages / Spanish pages - the guide and the commands page 
     const section = page(name).split('\n#### ').find((part) => part.includes('--local` |'));
     assert.ok(section.includes(text), `${name}: next to the comparison`);
   });
+});
+
+test('Scenario: the notice of a build with --here says the five facts, once, with no question', () => {
+  const out = run(['--here-notice', '--language', 'en']).stdout;
+  assert.equal(out.trim(), hereNotice({ language: 'en' }));
+  assert.equal(out.trim().split('\n').length, 1);
+  assert.match(out, /turn and cost limits[^,]*not enforced for the main agent/);
+  assert.match(out, /no closed tool lists/);
+  assert.match(out, /model and the context of this conversation/);
+  assert.match(out, /budget guard of the subagents still applies/);
+  assert.match(out, /depends on this session staying alive/);
+  assert.doesNotMatch(out, /\?/);
+  assert.equal(run(['--here-notice', '--language', 'es']).stdout.trim(), hereNotice({ language: 'es' }));
+  assert.match(hereNotice({ language: 'es' }), /depende de que esta sesión siga viva/);
+});
+
+test('the notice is not printed in a run that nobody is watching', () => {
+  [{ RELEVO_UNATTENDED: '1' }, { GITHUB_ACTIONS: 'true' }].forEach((env) => assert.equal(run(['--here-notice'], env).stdout, ''));
 });
