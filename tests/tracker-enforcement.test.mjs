@@ -28,7 +28,6 @@ const ALLOWED = {
   // To migrate with the tasks of the groups 4 to 6 of local-tracker (go, issue, think, status, review, ship).
   'scripts/lib/github.mjs': 3,
   'scripts/lib/go-local.mjs': 1,
-  'skills/fix/SKILL.md': 1, // the re-request of a reviewer on a pull request, which only exists on GitHub
   'skills/go/SKILL.md': 2, // the web-session branch, which only exists on GitHub
   'skills/review/SKILL.md': 4, // review-who, the pull request of a github project and its reviewer
   'skills/ship/SKILL.md': 6,

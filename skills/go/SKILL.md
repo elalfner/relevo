@@ -173,7 +173,7 @@ It checks the configuration, that OpenSpec runs and finds a root for this reposi
 
 When the failed check is `openspec` (the command line does not run), stop there. Show the install command it gives and do not go on from memory or from reading the code: never write anything under `openspec/changes/` by hand, and never imitate what `openspec` would have produced.
 
-Find the repository name: `$GITHUB_REPOSITORY`, or `gh repo view --json nameWithOwner -q .nameWithOwner` (a files project has none: skip it).
+Find the repository name: `$GITHUB_REPOSITORY`, or `node ${CLAUDE_PLUGIN_ROOT}/scripts/gh-web.mjs repo view --json nameWithOwner -q .nameWithOwner` (it works in a session on the web, where `gh repo view` fails) (a files project has none: skip it).
 
 Then run `node ${CLAUDE_PLUGIN_ROOT}/scripts/worktree-cleanup.mjs` and print what it says as it is (it removes the worktrees that Relevo made for closed issues when nothing in them would be lost, and says how much space it freed). It never stops this command: without network it keeps every worktree, and a worktree it cannot remove is named with the reason. It never touches the worktree of this build, which `go` keeps and removes by itself.
 

@@ -8,6 +8,7 @@ import { parseIssueBody } from './issue-parse.mjs';
 import { renderMessage } from './messages.mjs';
 import { lastSharedWait } from './shared-wait.mjs';
 import { retryState } from './limit-retry.mjs';
+import { isRemote } from './gh-web.mjs';
 
 /** The real client: runs the GitHub CLI and returns its output. */
 export function realGh(args) {
@@ -71,9 +72,10 @@ const LAST_EDITED_QUERY = 'query($owner: String!, $name: String!, $number: Int!)
  * could not be read: the caller must never take a failure for "not edited". It never throws.
  * Not yet proved against the live API with the token of a workflow run: the spike of split-ready-and-go (tasks 1.1 to 1.3) does it.
  */
-export function readLastEdited({ gh, repo, number }) {
+export function readLastEdited({ gh, repo, number, env = process.env }) {
   const [owner, name] = String(repo ?? '').split('/');
   if (!owner || !name || !Number.isInteger(number)) return { ok: false, reason: 'no repository or issue to read' };
+  if (isRemote(env)) return readLastChange({ gh, repo, number });
   let out;
   try {
     out = gh(['api', 'graphql', '-f', `query=${LAST_EDITED_QUERY}`, '-F', `owner=${owner}`, '-F', `name=${name}`, '-F', `number=${number}`]);
@@ -93,6 +95,24 @@ export function readLastEdited({ gh, repo, number }) {
   if (at === null) return { ok: true, at: null };
   if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return { ok: false, reason: 'the last edit is not a time' };
   return { ok: true, at };
+}
+
+/**
+ * The same question in a session on the web, where GraphQL is blocked: REST gives `updated_at`, the moment anything in the issue last
+ * changed (text, title, a comment, a label, the assignee), not the moment of an edit of the text. The answer is marked `any_change`, so
+ * the planner says "changed" and not "edited"; it may refuse an approval too often, never let an edited text through.
+ * { ok: true, at, any_change: true } or { ok: false, reason }. It never throws.
+ */
+function readLastChange({ gh, repo, number }) {
+  let issue;
+  try {
+    issue = JSON.parse(gh(['api', `repos/${repo}/issues/${number}`]));
+  } catch (e) {
+    return { ok: false, reason: `the request for the last change failed: ${String(e?.message ?? e).split('\n')[0]}` };
+  }
+  const at = issue?.updated_at;
+  if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return { ok: false, reason: 'the answer about the last change has no updated_at' };
+  return { ok: true, at, any_change: true };
 }
 
 /** When and by whom a label was last applied, from the issue timeline. */

@@ -312,6 +312,15 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       const later = (at) => Boolean(at) && Date.parse(at) > readyAt;
       const body = later(edit.at);
       const title = later(issue.title_edited_at);
+      // On the web only the last change of the whole issue is known (`any_change`): it withdraws the approval the same way.
+      if (body && edit.any_change === true) {
+        const remove = [...EXCLUSIVE, names.go, names.local].filter((n, i, all) => issue.labels.includes(n) && all.indexOf(n) === i);
+        decision(issue, 'unapproved', 'the issue changed after ready was applied', {
+          labels: { add: [], remove },
+          comment: { kind: 'approval_withdrawn', data: { issue: issue.number, edited: 'issue', ...(issue.ready_by ? { approver: issue.ready_by } : {}) } },
+        });
+        return;
+      }
       if (body || title) {
         // Back to a draft: every lifecycle label and the request leave; overlays such as `urgent` stay with the issue.
         const remove = [...EXCLUSIVE, names.go, names.local].filter((n, i, all) => issue.labels.includes(n) && all.indexOf(n) === i);

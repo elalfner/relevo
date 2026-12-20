@@ -343,3 +343,46 @@ test('in a remote session a comment is created and edited with the real gh api, 
   const refused = ghClient({ env: REMOTE, run: () => { throw Object.assign(new Error('Command failed: gh: Resource not accessible (HTTP 403)'), { stderr: 'gh: Resource not accessible (HTTP 403)' }); } });
   assert.throws(() => refused(['api', '-X', 'PATCH', 'repos/o/r/issues/comments/5', '--input', '-'], '{}'), /HTTP 403/);
 });
+
+test('Scenario: comment-add in a web session - `gh issue comment` posts the comment over REST', () => {
+  const w = world({ [`POST repos/${REPO}/issues/20/comments`]: { html_url: 'https://github.com/x/y/issues/20#issuecomment-1' } });
+  const r = run(['issue', 'comment', '20', '--body-file', '-'], { w, files: { '-': 'a comment' } });
+  assert.equal(r.code, 0);
+  assert.match(r.out, /issuecomment-1/);
+  assert.equal(JSON.parse(w.calls[0].input).body, 'a comment');
+});
+
+test('Scenario: delivery-get in a web session - `gh pr view <branch> --json` is read over REST in the shape of gh', () => {
+  const pull = { number: 5, state: 'open', draft: true, merged_at: null, mergeable_state: 'clean', title: 'T', user: { login: 'persona-a' }, head: { ref: 'feature/7-x' }, base: { ref: 'dev' }, html_url: 'https://github.com/x/y/pull/5' };
+  const w = world({
+    [`GET repos/${REPO}/pulls?state=all&head=elalfner%3Afeature%2F7-x&per_page=100`]: [pull],
+    [`GET repos/${REPO}/pulls/5`]: pull,
+    [`GET repos/${REPO}/pulls/5/reviews?per_page=100`]: [{ user: { login: 'persona-b' }, state: 'CHANGES_REQUESTED', body: 'no', submitted_at: '2026-10-01T00:00:00Z' }],
+  });
+  const r = run(['pr', 'view', 'feature/7-x', '--json', 'number,state,isDraft,mergeable,reviews,headRefName'], { w });
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(JSON.parse(r.out), { number: 5, state: 'OPEN', isDraft: true, mergeable: 'MERGEABLE', reviews: [{ author: { login: 'persona-b' }, state: 'CHANGES_REQUESTED', body: 'no', submittedAt: '2026-10-01T00:00:00Z' }], headRefName: 'feature/7-x' });
+});
+
+test('a branch with no pull request says so, the way the tracker recognises it', () => {
+  const w = world({ [`GET repos/${REPO}/pulls?state=all&head=elalfner%3Afeature%2F9-x&per_page=100`]: [] });
+  const r = run(['pr', 'view', 'feature/9-x', '--json', 'number'], { w });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /no pull requests found/);
+});
+
+test('Scenario: claiming an issue in a web session - labels, assignee and comment of a decision go over REST (go-plan --claim)', () => {
+  const w = world({
+    [`PATCH repos/${REPO}/issues/20`]: { html_url: 'u' },
+    [`POST repos/${REPO}/issues/20/labels`]: [],
+    [`POST repos/${REPO}/issues/20/assignees`]: {},
+    [`DELETE repos/${REPO}/issues/20/labels/relevo%3Aready`]: {},
+    [`POST repos/${REPO}/issues/20/comments`]: { html_url: 'c' },
+  });
+  const edit = run(['issue', 'edit', '20', '--repo', REPO, '--add-label', 'relevo:building', '--remove-label', 'relevo:ready', '--add-assignee', 'persona-a'], { w });
+  assert.equal(edit.code, 0, edit.err);
+  assert.deepEqual(JSON.parse(w.calls.find((c) => c.args.includes(`repos/${REPO}/issues/20/assignees`)).input), { assignees: ['persona-a'] });
+  const comment = run(['issue', 'comment', '20', '--repo', REPO, '--body', 'built it'], { w });
+  assert.equal(comment.code, 0, comment.err);
+  assert.equal(JSON.parse(w.calls.at(-1).input).body, 'built it');
+});

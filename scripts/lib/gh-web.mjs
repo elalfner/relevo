@@ -69,7 +69,9 @@ const SPECS = {
   'issue view': { flags: { ...COMMON, comments: 'bool' }, positional: 1 },
   'issue list': { flags: { ...COMMON, state: 'value', search: 'value', limit: 'value', label: 'list', assignee: 'value' }, positional: 0 },
   'issue create': { flags: { repo: 'value', title: 'value', body: 'value', 'body-file': 'value', milestone: 'value', assignee: 'list', label: 'list' }, positional: 0 },
-  'issue edit': { flags: { repo: 'value', title: 'value', body: 'value', 'body-file': 'value', 'add-label': 'list', 'remove-label': 'list' }, positional: 1 },
+  'issue edit': { flags: { repo: 'value', title: 'value', body: 'value', 'body-file': 'value', 'add-label': 'list', 'remove-label': 'list', 'add-assignee': 'list' }, positional: 1 },
+  'issue comment': { flags: { repo: 'value', body: 'value', 'body-file': 'value' }, positional: 1 },
+  'pr view': { flags: { ...COMMON }, positional: 1 },
   'repo view': { flags: { json: 'value', jq: 'value' }, positional: 0, optional: true },
   'label create': { flags: { repo: 'value', color: 'value', description: 'value', force: 'bool' }, positional: 1 },
   'label edit': { flags: { repo: 'value', description: 'value' }, positional: 1 },
@@ -123,6 +125,7 @@ const ISSUE_FIELDS = ['number', 'title', 'body', 'state', 'labels', 'assignees',
 const FIELDS = {
   'issue view': [...ISSUE_FIELDS, 'comments'],
   'issue list': ISSUE_FIELDS,
+  'pr view': ['number', 'state', 'isDraft', 'mergeable', 'title', 'author', 'reviews', 'headRefName', 'baseRefName', 'url'],
   'repo view': ['nameWithOwner', 'name', 'url', 'defaultBranchRef'],
 };
 
@@ -279,10 +282,11 @@ function issueEdit({ positional, flags }, ctx) {
   if (flags.title !== undefined) patch.title = flags.title;
   const body = bodyOf(flags, ctx.readFile);
   if (body !== undefined) patch.body = body;
-  if (Object.keys(patch).length === 0 && !flags['add-label']?.length && !flags['remove-label']?.length) refuse('"gh issue edit" got nothing to change');
+  if (Object.keys(patch).length === 0 && !flags['add-label']?.length && !flags['remove-label']?.length && !flags['add-assignee']?.length) refuse('"gh issue edit" got nothing to change');
   let url = `https://github.com/${ctx.repo}/issues/${n}`;
   if (Object.keys(patch).length) url = readJson(ctx.api(['api', '-X', 'PATCH', `repos/${ctx.repo}/issues/${n}`, '--input', '-'], JSON.stringify(patch))).html_url ?? url;
   if (flags['add-label']?.length) ctx.api(['api', '-X', 'POST', `repos/${ctx.repo}/issues/${n}/labels`, '--input', '-'], JSON.stringify({ labels: flags['add-label'] }));
+  if (flags['add-assignee']?.length) ctx.api(['api', '-X', 'POST', `repos/${ctx.repo}/issues/${n}/assignees`, '--input', '-'], JSON.stringify({ assignees: flags['add-assignee'] }));
   (flags['remove-label'] ?? []).forEach((name) => {
     try {
       ctx.api(['api', '-X', 'DELETE', `repos/${ctx.repo}/issues/${n}/labels/${enc(name)}`]);
@@ -291,6 +295,52 @@ function issueEdit({ positional, flags }, ctx) {
     }
   });
   return `${url}\n`;
+}
+
+function issueComment({ positional, flags }, ctx) {
+  const n = positional[0].replace(/^#/, '');
+  if (!/^\d+$/.test(n)) refuse(`"${positional[0]}" is not an issue number`);
+  const body = bodyOf(flags, ctx.readFile);
+  if (body === undefined || body === '') refuse('"gh issue comment" needs --body or --body-file');
+  const made = readJson(ctx.api(['api', '-X', 'POST', `repos/${ctx.repo}/issues/${n}/comments`, '--input', '-'], JSON.stringify({ body })));
+  return `${made.html_url}\n`;
+}
+
+const MERGEABLE = { dirty: 'CONFLICTING', clean: 'MERGEABLE', unstable: 'MERGEABLE', has_hooks: 'MERGEABLE', behind: 'MERGEABLE', blocked: 'MERGEABLE' };
+
+/** One pull request of the REST API as `gh pr view --json` gives it (the fields that Relevo reads). */
+export function shapePull(raw, reviews) {
+  return {
+    number: raw.number,
+    state: raw.merged_at ? 'MERGED' : String(raw.state ?? '').toUpperCase(),
+    isDraft: Boolean(raw.draft),
+    mergeable: MERGEABLE[raw.mergeable_state] ?? (raw.mergeable === false ? 'CONFLICTING' : 'UNKNOWN'),
+    title: raw.title,
+    author: raw.user ? { login: raw.user.login } : null,
+    reviews: reviews.map((r) => ({ author: r.user ? { login: r.user.login } : null, state: r.state, body: r.body ?? '', submittedAt: r.submitted_at ?? null })),
+    headRefName: raw.head?.ref,
+    baseRefName: raw.base?.ref,
+    url: raw.html_url,
+  };
+}
+
+function prView({ positional, flags }, ctx) {
+  const fields = wantedFields('pr view', flags);
+  const target = positional[0].replace(/^#/, '');
+  let number = /^\d+$/.test(target) ? target : null;
+  if (number === null) {
+    const owner = ctx.repo.split('/')[0];
+    const found = pages(ctx.api, `repos/${ctx.repo}/pulls?state=all&head=${enc(`${owner}:${target}`)}&per_page=100`);
+    // The open one when there is one, otherwise the latest (REST lists the newest first).
+    const pick1 = found.find((p) => p.state === 'open') ?? found[0];
+    if (!pick1) refuse(`no pull requests found for branch "${target}"`);
+    number = String(pick1.number);
+  }
+  const raw = readJson(ctx.api(['api', `repos/${ctx.repo}/pulls/${number}`]));
+  const reviews = (fields ?? ['reviews']).includes('reviews') ? pages(ctx.api, `repos/${ctx.repo}/pulls/${number}/reviews?per_page=100`) : [];
+  const shaped = shapePull(raw, reviews);
+  if (!fields) return `${shaped.title} #${shaped.number}\n${shaped.state}\n${shaped.url}\n`;
+  return render(pick(shaped, fields), flags);
 }
 
 function repoView({ positional, flags }, ctx) {
@@ -324,7 +374,7 @@ function labelEdit({ positional, flags }, ctx) {
   return `✓ Label "${name}" updated in ${ctx.repo}\n`;
 }
 
-const COMMANDS = { 'issue view': issueView, 'issue list': issueList, 'issue create': issueCreate, 'issue edit': issueEdit, 'repo view': repoView, 'label create': labelCreate, 'label edit': labelEdit };
+const COMMANDS = { 'issue comment': issueComment, 'pr view': prView, 'issue view': issueView, 'issue list': issueList, 'issue create': issueCreate, 'issue edit': issueEdit, 'repo view': repoView, 'label create': labelCreate, 'label edit': labelEdit };
 
 // ---- access
 
