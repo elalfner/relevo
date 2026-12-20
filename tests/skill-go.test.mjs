@@ -873,3 +873,15 @@ test('Scenario: Go - the failure path adds the notice and never prepares', () =>
   assert.match(skill, /`go` never runs `review\.prepare`/);
   assert.doesNotMatch(skill, /local-instance\.mjs (run|approve)/);
 });
+
+test('Scenario: The person approves or stops - an interactive go asks one question about an edited text and withdraws as before otherwise', () => {
+  const skill = readFileSync(new URL('../skills/go/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /add `--can-ask` to this command/);
+  assert.match(skill, /Add nothing in any other run: nobody can answer there/);
+  assert.match(skill, /`report` with `approve_edited`/);
+  assert.match(skill, /ask one question with two answers: approve the current text and build, or stop/);
+  assert.match(skill, /On approve: apply `ready` again/);
+  assert.match(skill, /remove it first and add it after/);
+  assert.match(skill, /On stop, or on no answer: run the command again without `--can-ask`/);
+  assert.ok(skill.indexOf('`approve_edited`') < skill.indexOf('`unapproved` means the text was edited'));
+});

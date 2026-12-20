@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const queue = readFileSync(new URL('../templates/workflows/relevo-queue.yml', import.meta.url), 'utf8');
+// The text of one job: from its name to the next job or the end.
+const job = (name) => {
+  const m = new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [a-z-]+:\\n|(?![\\s\\S]))`, 'm').exec(queue);
+  assert.ok(m, `the job ${name} exists`);
+  return m[1];
+};
+
+test('Scenario: An approved issue is edited - the workflow listens to the edit of an issue', () => {
+  assert.match(queue, /types: \[closed, labeled, unlabeled, edited\]/);
+  assert.match(job('withdraw'), /github\.event\.action == 'edited'/);
+  assert.match(job('withdraw'), /withdraw-on-edit\.mjs --repo "\$GITHUB_REPOSITORY" --event "\$GITHUB_EVENT_PATH"/);
+});
+
+test('Scenario: The cloud is paused - the edit job is not paused by RELEVO_CLOUD_GO', () => {
+  const conditions = job('withdraw').split('\n').filter((l) => /^\s+if:/.test(l));
+  assert.ok(conditions.length > 0);
+  conditions.forEach((l) => assert.doesNotMatch(l, /RELEVO_CLOUD_GO|vars\./));
+  assert.match(job('requeue'), /vars\.RELEVO_CLOUD_GO != 'off'/);
+});
+
+test('an edit does not re-evaluate the queue', () => {
+  assert.match(job('requeue'), /if: github\.event\.action != 'edited'/);
+});
+
+test('C2: the edit job uses only the token of its run and reads no secret', () => {
+  const withdraw = job('withdraw');
+  assert.doesNotMatch(withdraw, /secrets\./);
+  assert.match(withdraw, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.match(queue, /^permissions:\n  contents: read\n  issues: write/m);
+});
+
+test('a pending queue run cannot replace a pending withdrawal: the groups are per job and per issue', () => {
+  assert.doesNotMatch(queue, /^concurrency:/m, 'no group for the whole workflow');
+  assert.match(job('requeue'), /group: relevo-queue\n\s+cancel-in-progress: false/);
+  assert.match(job('withdraw'), /group: relevo-withdraw-\$\{\{ github\.event\.issue\.number \}\}\n\s+cancel-in-progress: false/);
+});
+
+test('the install step stops the run when the package lacks the script of the job', () => {
+  assert.match(job('withdraw'), /for f in scripts\/withdraw-on-edit\.mjs/);
+  assert.match(job('requeue'), /for f in scripts\/requeue\.mjs/);
+});
+
+test('both jobs use the runner of the template, which init switches by runs-on', () => {
+  assert.equal((queue.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 2);
+});

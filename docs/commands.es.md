@@ -55,7 +55,7 @@ Claude: Revisé ambas. Vista A: pasa. Vista B: falla (el botón mide 40 dp, nece
 
 ### `/relevo:issue [what to build, the path of a saved agreement, or the number of an issue to update]`
 
-Qué construir, la ruta de un acuerdo guardado, o el número de un issue que reescribir. Pregunta solo lo que falta, comprueba cada borrador, los muestra, los crea cuando los apruebas y después pregunta, como una pregunta aparte, si no poner nada, `ready` (la aprobación, que no inicia nada), o `ready` y `go` (`go` se ofrece solo donde la nube puede construir). Dado un issue `ready` que reescribir, ofrece retirar antes la aprobación y darla otra vez después de editar.
+Qué construir, la ruta de un acuerdo guardado, o el número de un issue que reescribir. Pregunta solo lo que falta, comprueba cada borrador, los muestra, los crea cuando los apruebas y después pregunta, como una pregunta aparte, si no poner nada, `ready` (la aprobación, que no inicia nada), o `ready` y `go` (`go` se ofrece solo donde la nube puede construir). Dado un issue `ready` que reescribir, ofrece retirar antes la aprobación y darla otra vez después de editar. El tracker lo hace cumplir: `tracker.mjs issue-edit-body` se niega a editar un issue `ready` salvo que reciba `--withdraw-approval` (que quita `ready` antes de escribir), y se niega del todo con `queued`, `blocked`, `go`, `building` y los estados posteriores; un cuerpo igual al actual no cambia nada.
 
 ```text
 /relevo:issue un botón de reinicio en la pantalla del contador
@@ -136,7 +136,7 @@ Solo lee. Nunca edita un archivo, añade al índice, hace commit, push ni merge,
 
 ### `/relevo:status`
 
-Sin argumentos. Quién espera a quién, los issues `ready` asignados a ti con las formas de construirlos, las etiquetas `go` que nada atiende, y cualquier construcción que dejó de reportar (una local nombra a quien la inició). Cuando falla una lectura de GitHub (por ejemplo un 403 en la variable del repositorio que pausa la nube), el informe dice cuál en "No se pudo leer" y que puede estar incompleto, y una respuesta vacía dice "Nada espera por ti. (con lo que se pudo leer)".
+Sin argumentos. Quién espera a quién, los issues `ready` asignados a ti con las formas de construirlos, las etiquetas `go` que nada atiende, cualquier issue aprobado tuyo cuyo título o descripción cambió después de `ready` (aparece en "Esperando por ti" con "apruébalo de nuevo con ready", nunca como aprobado; si no se puede leer la última edición, aparece en "No se pudo leer"), y cualquier construcción que dejó de reportar (una local nombra a quien la inició). Cuando falla una lectura de GitHub (por ejemplo un 403 en la variable del repositorio que pausa la nube), el informe dice cuál en "No se pudo leer" y que puede estar incompleto, y una respuesta vacía dice "Nada espera por ti. (con lo que se pudo leer)".
 
 El resumen diario que publica el workflow del resumen tiene el mismo contenido para el equipo, más una línea con el uso de las ejecuciones en la nube de los últimos siete días cuando dejaron un marcador de uso ([qué cuenta](execution.es.md#qué-reporta-una-ejecución-en-la-nube)). `/relevo:status` en sí no la muestra.
 

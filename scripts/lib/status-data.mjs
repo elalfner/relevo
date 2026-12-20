@@ -5,7 +5,8 @@ import { issueFromBranch } from './branch.mjs';
 import { LABELS, resolveLabelNames } from './labels.mjs';
 import { parseIssueBody } from './issue-parse.mjs';
 import { cloudBuilds, CLOUD_VARIABLE, credentialMode } from './execution-mode.mjs';
-import { labelEvent } from './github.mjs';
+import { labelEvent, readLastEdited, titleEditedAt } from './github.mjs';
+import { isRemote } from './gh-web.mjs';
 import { parseLocalUsage, parseUsageMarker, USAGE_DAYS } from './run-usage.mjs';
 import { parseReport } from './build-report.mjs';
 import { parseRecord } from './qa-record.mjs';
@@ -83,7 +84,7 @@ export function gatherStages({ gh, repo, config, now = new Date(), log = (m) => 
   }
 }
 
-export function gatherStatus({ gh, ghLinks = gh, repo, config, withUsage = false, withStages = false, now = new Date(), mergeProbe = null }) {
+export function gatherStatus({ gh, ghLinks = gh, repo, config, me = null, withUsage = false, withStages = false, now = new Date(), mergeProbe = null, env = process.env }) {
   // The reads that fail and are not an answer; the report lists them so that a partial report is not taken for a complete one.
   const unread = [];
   const names = resolveLabelNames(config.labels);
@@ -99,6 +100,23 @@ export function gatherStatus({ gh, ghLinks = gh, repo, config, withUsage = false
       }));
   });
   const issues = [...byNumber.values()];
+  // Whether the text of an approved issue of the person changed after `ready` was applied (see "Status lists approved issues whose text
+  // changed as waiting on the person"): the moment `ready` was applied and the last edit of the title and of the body. In a session on the
+  // web the last edit of the body cannot be read (GraphQL is blocked), so the issue is reported as not read and never as approved.
+  const approved = [names.ready, names.queued, names.blocked];
+  issues.filter((i) => me && i.assignees.includes(me) && i.labels.some((l) => approved.includes(l))).forEach((i) => {
+    try {
+      const timeline = paged(gh, `repos/${repo}/issues/${i.number}/timeline?per_page=100`);
+      i.ready_at = labelEvent(timeline, names.ready).at;
+      i.title_edited_at = titleEditedAt(timeline);
+      if (!i.ready_at) throw new Error('the moment ready was applied is unknown');
+      const edited = isRemote(env) ? { ok: false, reason: 'GraphQL is blocked in a session on the web' } : readLastEdited({ gh, repo, number: i.number, env });
+      if (edited.ok) i.body_edited_at = edited.at;
+      else unread.push({ what: 'edit', issue: i.number, reason: edited.reason });
+    } catch (err) {
+      unread.push({ what: 'edit', issue: i.number, reason: reasonOf(err) });
+    }
+  });
   // Who started a local build: the person who applied the `local` mark, read only for the `building` issues that carry it.
   issues.filter((i) => i.labels.includes(names.building) && i.labels.includes(names.local)).forEach((i) => {
     try {

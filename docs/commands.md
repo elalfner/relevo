@@ -55,7 +55,7 @@ Claude: Checked both. Preview A: pass. Preview B: fail (the button is 40 dp, nee
 
 ### `/relevo:issue [what to build, the path of a saved agreement, or the number of an issue to update]`
 
-What to build, the path of a saved agreement, or the number of an issue to rewrite. It asks only what is missing, checks every draft, shows them, creates them after you approve and then asks, as a separate question, whether to apply nothing, `ready` (the approval, which starts nothing), or `ready` and `go` (`go` is offered only where the cloud can build). Given a `ready` issue to rewrite, it offers to withdraw the approval first and to give it again after the edit.
+What to build, the path of a saved agreement, or the number of an issue to rewrite. It asks only what is missing, checks every draft, shows them, creates them after you approve and then asks, as a separate question, whether to apply nothing, `ready` (the approval, which starts nothing), or `ready` and `go` (`go` is offered only where the cloud can build). Given a `ready` issue to rewrite, it offers to withdraw the approval first and to give it again after the edit. The tracker enforces it: `tracker.mjs issue-edit-body` refuses to edit an issue that is `ready` unless it is given `--withdraw-approval` (which removes `ready` before it writes), and refuses `queued`, `blocked`, `go`, `building` and later states outright; a body equal to the current one changes nothing.
 
 ```text
 /relevo:issue a reset button on the counter screen
@@ -136,7 +136,7 @@ It only reads. It never edits a file, stages, commits, pushes, merges or touches
 
 ### `/relevo:status`
 
-No arguments. Who is waiting on what, the `ready` issues assigned to you with the ways to build them, the `go` labels that nothing answers, and any build that has stopped reporting (a local one names who started it). When a read from GitHub fails (for example a 403 on the repository variable that pauses the cloud), the report says which one under "Could not read" and that it may be incomplete, and an empty answer reads "Nothing is waiting on you. (from what could be read)".
+No arguments. Who is waiting on what, the `ready` issues assigned to you with the ways to build them, the `go` labels that nothing answers, any approved issue of yours whose title or body changed after `ready` (it is listed under "Waiting on you" with "approve it again with ready", never as approved; when the last edit cannot be read, it is listed under "Could not read" instead), and any build that has stopped reporting (a local one names who started it). When a read from GitHub fails (for example a 403 on the repository variable that pauses the cloud), the report says which one under "Could not read" and that it may be incomplete, and an empty answer reads "Nothing is waiting on you. (from what could be read)".
 
 The daily digest posted by the digest workflow has the same content for the team, plus one line with the usage of the cloud runs of the last seven days when they left a usage marker ([what it counts](execution.md#what-a-cloud-run-reports)). `/relevo:status` itself does not show that line.
 

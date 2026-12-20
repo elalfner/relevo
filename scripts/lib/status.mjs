@@ -64,6 +64,9 @@ export function buildStatus({ config, issues, prs = [], milestones = [], externa
   const entries = issues.map((i) => ({
     number: i.number, title: i.title, state: stateOf(i, names), assignee: i.assignees[0] ?? null, milestone: i.milestone ?? null,
     needsReviewer: i.labels.includes(names['needs-reviewer']),
+    // An approval whose text changed after `ready` was applied is not an approval to build: the person approves it again.
+    editedAfterReady: [i.body_edited_at, i.title_edited_at].some((at) => Boolean(at) && Boolean(i.ready_at) && Date.parse(at) > Date.parse(i.ready_at)),
+    editUnread: unread.some((u) => u.what === 'edit' && u.issue === i.number),
     go: i.labels.includes(names.go),
     local: i.labels.includes(names.local),
     localBy: i.local_by ?? null,
@@ -76,6 +79,8 @@ export function buildStatus({ config, issues, prs = [], milestones = [], externa
   const mine = me ? entries.filter((e) => e.assignee === me) : [];
   const nextCommand = { built: 'review', 'in-review': 'review', 'build-failed': 'fix', 'changes-requested': 'fix' };
   const onMe = [];
+  const approvedStates = ['ready', 'queued', 'blocked'];
+  const approveAgain = mine.filter((e) => approvedStates.includes(e.state) && e.editedAfterReady);
   ['built', 'in-review', 'build-failed', 'changes-requested'].forEach((state) => {
     mine.filter((e) => e.state === state).forEach((e) => onMe.push({ ...e, command: `/relevo:${nextCommand[state]} ${e.number}` }));
   });
@@ -86,7 +91,8 @@ export function buildStatus({ config, issues, prs = [], milestones = [], externa
     ? prs.filter((p) => p.approved && (config.review.merger === 'author' ? p.author === me : p.reviewer === me))
       .map((p) => ({ number: p.issue, pr: p.url, command: `/relevo:ship ${p.issue}` }))
     : [];
-  const waitingOnOthers = mine.filter((e) => !['built', 'in-review', 'build-failed', 'changes-requested'].includes(e.state));
+  approveAgain.forEach((e) => onMe.push({ ...e, command: `/relevo:issue ${e.number}`, approveAgain: true }));
+  const waitingOnOthers = mine.filter((e) => !['built', 'in-review', 'build-failed', 'changes-requested'].includes(e.state) && !e.editedAfterReady);
 
   const specWriter = config.team.spec_writer;
   const isSpecWriter = Boolean(me) && me === specWriter;
@@ -117,7 +123,7 @@ export function buildStatus({ config, issues, prs = [], milestones = [], externa
   // The approved issues assigned to the person that nobody asked to build yet: a decision waits for them. They are built with the command
   // on a machine, or with the `go` label where the cloud builds.
   const readyForMe = me
-    ? mine.filter((e) => e.state === 'ready' && !e.go).map((e) => ({ number: e.number, title: e.title, command: `/relevo:go ${e.number}`, ...(cloudBuilds ? { label: names.go } : {}) }))
+    ? mine.filter((e) => e.state === 'ready' && !e.go && !e.editedAfterReady && !e.editUnread).map((e) => ({ number: e.number, title: e.title, command: `/relevo:go ${e.number}`, ...(cloudBuilds ? { label: names.go } : {}) }))
     : [];
   // Where the cloud does not build, a `go` label is a request that nothing answers (or that waits for the cloud to resume).
   const unanswered = cloudBuilds ? [] : entries.filter((e) => e.state === 'ready' && e.go).map((e) => ({ number: e.number, title: e.title, command: `/relevo:go ${e.number}` }));
@@ -187,13 +193,14 @@ const T = {
       workflow: (u) => `the workflow relevo-go.yml (${u.reason}): the cloud is assumed to build, so the issues you could build by hand may be missing`,
       progress: (u) => `the progress comment of #${u.issue} (${u.reason}): a build that waits for a runner may be reported as one that stopped reporting`,
       compare: (u) => `the comparison of the branch of pull request #${u.pr} with the base (${u.reason}): a branch that is behind may not be reported`,
+      edit: (u) => `the last edit of #${u.issue} (${u.reason}): it is not listed as approved, because its text may have changed after it was approved`,
     }, onMe: 'Waiting on you', review: 'Pull requests to review', ship: 'Approved, ready to ship',
     others: 'Waiting on others', spec: 'Back with the spec writer', blocked: 'Blocked', needsReviewer: 'Need a reviewer', milestone: 'Milestone',
     noDue: 'has no due date, so no capacity warning is computed', merged: 'merged', inReview: 'in review', queued: 'queued', warn: 'capacity warning: more work than the team can review before the due date',
     alerts: 'Alerts', staleReview: 'review waiting', staleBranch: 'branch behind the base by',
     waitingFor: 'waiting for', open: 'open', closed: 'closed, not completed', unreadable: 'could not be read',
     localBuilds: 'Building on this machine', lastChange: (n) => `last change ${n} min ago`, lastEdit: (n) => `last edit ${n} min ago`, noNews: (n) => `no news for ${n} min, may have stopped`, elsewhere: 'Building on another machine, no progress here', elsewhereReported: 'Building on another machine',
-    readyForMe: 'Approved, waiting for you to build them', orLabel: (l) => `, or apply ${l}`,
+    readyForMe: 'Approved, waiting for you to build them', orLabel: (l) => `, or apply ${l}`, approveAgain: 'approve it again with ready (its text changed after it was approved)',
     stuck: 'build with no activity for', localStuck: (by) => `local build started by ${by ? `@${by}` : 'someone'} with no activity for`,
     restart: 'remove relevo:building and apply relevo:ready again (it starts nothing), then apply relevo:go or run',
     restartLocal: 'remove relevo:building and relevo:local and apply relevo:ready again (it starts nothing), then apply relevo:go or run',
@@ -213,13 +220,14 @@ const T = {
       workflow: (u) => `el workflow relevo-go.yml (${u.reason}): se supone que la nube construye, así que pueden faltar los issues que podrías construir a mano`,
       progress: (u) => `el comentario de progreso de #${u.issue} (${u.reason}): puede que una construcción que espera un runner se avise como una que dejó de informar`,
       compare: (u) => `la comparación de la rama del pull request #${u.pr} con la base (${u.reason}): puede que no se avise de una rama atrasada`,
+      edit: (u) => `la última edición de #${u.issue} (${u.reason}): no se lista como aprobado, porque su texto pudo cambiar después de aprobarse`,
     }, onMe: 'Esperando por ti', review: 'Pull requests por revisar', ship: 'Aprobadas, listas para entregar',
     others: 'Esperando a otros', spec: 'De vuelta con quien escribe las specs', blocked: 'Bloqueadas', needsReviewer: 'Sin revisor', milestone: 'Milestone',
     noDue: 'no tiene fecha límite, así que no se calcula la advertencia de capacidad', merged: 'fusionadas', inReview: 'en revisión', queued: 'en cola', warn: 'advertencia de capacidad: hay más trabajo del que el equipo puede revisar antes de la fecha límite',
     alerts: 'Alertas', staleReview: 'revisión esperando', staleBranch: 'rama atrasada respecto a la base por',
     waitingFor: 'esperando', open: 'abierto', closed: 'cerrado, sin completar', unreadable: 'no se pudo leer',
     localBuilds: 'En construcción en esta máquina', lastChange: (n) => `último cambio hace ${n} min`, lastEdit: (n) => `última edición hace ${n} min`, noNews: (n) => `sin noticias hace ${n} min, puede haberse detenido`, elsewhere: 'En construcción en otra máquina, sin progreso aquí', elsewhereReported: 'En construcción en otra máquina',
-    readyForMe: 'Aprobadas, esperando a que las construyas', orLabel: (l) => `, o pon ${l}`,
+    readyForMe: 'Aprobadas, esperando a que las construyas', orLabel: (l) => `, o pon ${l}`, approveAgain: 'apruébalo de nuevo con ready (su texto cambió después de aprobarse)',
     stuck: 'construcción sin actividad desde hace', localStuck: (by) => `build local iniciado por ${by ? `@${by}` : 'alguien'} sin actividad desde hace`,
     restart: 'quita relevo:building y vuelve a poner relevo:ready (no inicia nada), luego pon relevo:go o ejecuta',
     restartLocal: 'quita relevo:building y relevo:local y vuelve a poner relevo:ready (no inicia nada), luego pon relevo:go o ejecuta',
@@ -249,7 +257,7 @@ export function renderStatus(report, language = 'en') {
     section(t.blocked, sw.blocked.map((e) => withWaits(e, `#${e.number} ${e.title}`)));
     section(t.needsReviewer, sw.needsReviewer.map((e) => `#${e.number} ${e.title}`));
   }
-  section(t.onMe, report.onMe.map((e) => `#${e.number} ${e.title} → ${e.command}`));
+  section(t.onMe, report.onMe.map((e) => `#${e.number} ${e.title} → ${e.approveAgain ? t.approveAgain : e.command}`));
   section(t.localBuilds, (report.localBuilds ?? []).map((b) => {
     const line = renderMessage('local_progress', {
       phase: b.phase.phase, attempt: b.phase.attempt, of: b.phase.of, minutes: b.minutes,

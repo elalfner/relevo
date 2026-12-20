@@ -9,7 +9,7 @@ const TEXT = {
     title: 'Issues of this project',
     nothing: 'Nothing is waiting: every issue is shipped.',
     branches: 'Branches waiting to be shipped',
-    state: { draft: 'draft', ready: 'ready', building: 'building', built: 'built', 'in-review': 'in review', 'build-failed': 'build failed', 'needs-spec': 'needs a better text' },
+    state: { draft: 'draft', ready: 'ready', building: 'building', built: 'built', 'in-review': 'in review', 'build-failed': 'build failed', 'needs-spec': 'needs a better text', edited: 'edited after approval' },
     next: {
       draft: (n) => `approve it with /relevo:issue ${n}`,
       ready: (n) => `/relevo:go ${n}`,
@@ -19,13 +19,14 @@ const TEXT = {
       'build-failed-branch': (n) => `/relevo:fix ${n}`,
       'build-failed': (n) => `/relevo:go ${n} --retry`,
       'needs-spec': (n) => `/relevo:issue ${n}`,
+      edited: (n) => `approve it again with ready: /relevo:issue ${n}`,
     },
   },
   es: {
     title: 'Issues de este proyecto',
     nothing: 'No hay nada en espera: todos los issues están fusionados.',
     branches: 'Ramas en espera de fusionarse',
-    state: { draft: 'borrador', ready: 'listo', building: 'construyéndose', built: 'construido', 'in-review': 'en revisión', 'build-failed': 'la construcción falló', 'needs-spec': 'necesita un mejor texto' },
+    state: { draft: 'borrador', ready: 'listo', building: 'construyéndose', built: 'construido', 'in-review': 'en revisión', 'build-failed': 'la construcción falló', 'needs-spec': 'necesita un mejor texto', edited: 'editado tras la aprobación' },
     next: {
       draft: (n) => `apruébalo con /relevo:issue ${n}`,
       ready: (n) => `/relevo:go ${n}`,
@@ -35,6 +36,7 @@ const TEXT = {
       'build-failed-branch': (n) => `/relevo:fix ${n}`,
       'build-failed': (n) => `/relevo:go ${n} --retry`,
       'needs-spec': (n) => `/relevo:issue ${n}`,
+      edited: (n) => `apruébalo de nuevo con ready: /relevo:issue ${n}`,
     },
   },
 };
@@ -50,7 +52,7 @@ export function statusFiles({ config, issues, branches = [] }) {
   const branchOf = (n) => branches.find((b) => new RegExp(`^feature/${n}-`).test(b)) ?? null;
   const items = [...issues].sort((a, b) => a.number - b.number).map((i) => {
     const state = ['building', 'in-review', 'built', 'build-failed', 'needs-spec', 'ready', 'queued'].find((k) => has(i, k)) ?? 'draft';
-    const normal = state === 'queued' ? 'ready' : state;
+    const normal = (state === 'ready' || state === 'queued') && i.approvalChanged === true ? 'edited' : state === 'queued' ? 'ready' : state;
     return { issue: i.number, title: i.title, state: normal, branch: branchOf(i.number) };
   });
   const waiting = items.filter((i) => ['built', 'in-review'].includes(i.state) && i.branch).map((i) => ({ branch: i.branch, issue: i.issue }));

@@ -71,3 +71,27 @@ test('the status skill says how a files project is read', async () => {
   assert.match(section, /status\.mjs` with no `--repo`/);
   assert.match(section, /no reviewers, review deadlines, milestones or capacity/);
 });
+
+test('Scenario: Status after the file was edited by hand - an approved issue whose text no longer matches its hash is a draft to approve again', () => {
+  const issues = [{ number: 1, title: 'Changed', labels: L('relevo:ready'), approvalChanged: true }, { number: 2, title: 'Same', labels: L('relevo:ready'), approvalChanged: false }];
+  const report = statusFiles({ config, issues });
+  assert.deepEqual(report.items.map((i) => [i.issue, i.state]), [[1, 'edited'], [2, 'ready']]);
+  const text = renderStatusFiles(report).join('\n');
+  assert.match(text, /#1 Changed \[edited after approval\] -> approve it again with ready: \/relevo:issue 1/);
+  assert.match(text, /#2 Same \[ready\] -> \/relevo:go 2/);
+  assert.match(renderStatusFiles(report, 'es').join('\n'), /#1 Changed \[editado tras la aprobación\] -> apruébalo de nuevo con ready/);
+});
+
+test('status.mjs in a files project compares the stored hash with the text on disk', () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'relevo-status-hash-')));
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });
+  writeFileSync(join(dir, 'relevo.yml'), YML);
+  const t = filesBackend({ repoRoot: dir });
+  t.issueCreate({ title: 'Counter', body: '## Summary\n\nfirst\n' });
+  t.stateSet(1, { add: ['relevo:ready'] });
+  const run = () => execFileSync('node', [new URL('../scripts/status.mjs', import.meta.url).pathname, '--json'], { cwd: dir, encoding: 'utf8', env: { ...process.env, GH_TOKEN: '' } });
+  assert.equal(JSON.parse(run()).items[0].state, 'ready');
+  writeFileSync(join(dir, '.relevo/issues/1.md'), '# Counter\n\n## Summary\n\nsecond\n');
+  assert.equal(JSON.parse(run()).items[0].state, 'edited');
+  rmSync(dir, { recursive: true, force: true });
+});

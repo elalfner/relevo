@@ -2,14 +2,17 @@
 // The command-line entry of the tracker, for the skills: `node scripts/tracker.mjs <verb> [args] [--config relevo.yml] [--repo owner/name]`.
 // Verbs print JSON (or a URL for the ones that create) and exit 0; a failure prints the reason and exits 1; bad usage exits 2.
 //   issue-get <n> [--fields a,b]      issue-list [--state s] [--search q]    issue-create --title t --body-file f [--milestone m] [--assignee a]
-//   issue-edit-body <n> --body-file f  state-set <n> [--add a,b] [--remove c]  comment-add <n> --body-file f      comments-list <n>
+//   issue-edit-body <n> --body-file f [--withdraw-approval]  state-set <n> [--add a,b] [--remove c]  comment-add <n> --body-file f      comments-list <n>
 //   comment-create <n> --body-file f (prints { id, url })    comment-edit <n> --comment <id> --body-file f
 //   issue-close <n>                    delivery-open --branch b --base b --title t --body-file f    delivery-get <branch>
+// `issue-edit-body` applies the rules of can-edit-issue: an approved issue (`ready`, no `go`) is edited only with --withdraw-approval, which
+// removes `ready` first; any other refusal, and a body equal to the current one, changes nothing (a refusal exits 1).
 // The body comes from a file (never from the command line), so no text of an issue is parsed as an option.
 
 import { readFileSync } from './lib/guarded-fs.mjs';
 import { VERBS } from './lib/tracker/index.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
+import { editBody } from './lib/tracker/edit-body.mjs';
 
 const args = process.argv.slice(2);
 const verb = args[0];
@@ -24,8 +27,9 @@ const KEBAB = Object.fromEntries(VERBS.map((v) => [v.replace(/[A-Z]/g, (c) => `-
 if (!KEBAB[verb]) fail(`unknown verb "${verb ?? ''}"; the verbs are: ${Object.keys(KEBAB).join(', ')}`);
 
 let tracker;
+let config;
 try {
-  ({ tracker } = loadTracker({ configPath: opt('config') ?? 'relevo.yml', repo: opt('repo') ?? null }));
+  ({ tracker, config } = loadTracker({ configPath: opt('config') ?? 'relevo.yml', repo: opt('repo') ?? null }));
 } catch (error) {
   fail(error.message, 1);
 }
@@ -34,7 +38,11 @@ const calls = {
   issueGet: () => tracker.issueGet(need(number), opt('fields')),
   issueList: () => tracker.issueList({ state: opt('state'), search: opt('search'), fields: opt('fields'), limit: opt('limit') }),
   issueCreate: () => tracker.issueCreate({ title: opt('title'), body: body(), milestone: opt('milestone'), assignee: opt('assignee') }),
-  issueEditBody: () => tracker.issueEditBody(need(number), body()),
+  issueEditBody: () => {
+    const done = editBody({ tracker, number: need(number), body: body(), withdraw: args.includes('--withdraw-approval'), labels: config.labels ?? {} });
+    if (!done.ok) fail(done.message, 1);
+    return done.message;
+  },
   stateSet: () => tracker.stateSet(need(number), { add: list('add'), remove: list('remove') }),
   commentAdd: () => tracker.commentAdd(need(number), body()),
   commentCreate: () => tracker.commentCreate(need(number), body()),

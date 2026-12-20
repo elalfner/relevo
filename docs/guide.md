@@ -161,5 +161,5 @@ If the machine has no browser automation, nothing was checked and `think` says s
 ## Public repositories
 
 - Set `trust: public`. Only an issue that a maintainer approved with `ready`, and whose build a maintainer requested with `go` or started with `/relevo:go`, is built, and `review.mode` cannot be `none`.
-- An issue written by a stranger is not built until a maintainer has read it: copy it into an issue of your own, or edit it, and apply `ready` yourself. What you read is what is built: a later edit withdraws the approval.
+- An issue written by a stranger is not built until a maintainer has read it: copy it into an issue of your own, or edit it, and apply `ready` yourself. What you read is what is built: a later edit withdraws the approval at once, wherever it is made: the label leaves and a comment says who edited, who approved and that the issue must be approved again (where the Relevo workflows are installed; `/relevo:go` also checks it before it builds).
 - Read [Security model](security.md) before you start: it says what is protected and what is not.

@@ -161,5 +161,5 @@ Si la máquina no tiene automatización de navegador, no se revisó nada y `thin
 ## Repositorios públicos
 
 - Pon `trust: public`. Solo se construye un issue que un mantenedor aprobó con `ready`, y cuyo build un mantenedor pidió con `go` o inició con `/relevo:go`, y `review.mode` no puede ser `none`.
-- El issue que escribió un desconocido no se construye hasta que un mantenedor lo haya leído: cópialo a un issue tuyo, o edítalo, y pon `ready` tú. Lo que lees es lo que se construye: una edición posterior retira la aprobación.
+- El issue que escribió un desconocido no se construye hasta que un mantenedor lo haya leído: cópialo a un issue tuyo, o edítalo, y pon `ready` tú. Lo que lees es lo que se construye: una edición posterior retira la aprobación al instante, se haga donde se haga: la etiqueta se quita y un comentario dice quién editó, quién aprobó y que hay que aprobar de nuevo el issue (donde están instalados los workflows de Relevo; `/relevo:go` también lo comprueba antes de construir).
 - Lee [Modelo de seguridad](security.es.md) antes de empezar: dice qué está protegido y qué no.

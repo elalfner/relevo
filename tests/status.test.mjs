@@ -837,3 +837,89 @@ test('Scenario: the digest has one separate line for local builds, notional when
   assert.doesNotMatch(only, /Uso, últimos/);
   assert.doesNotMatch(renderDigest(buildStatus({ config, now: NOW, issues, usage: cloud })), /Local builds/);
 });
+
+// --- withdraw-approval-on-edit: an approved issue whose text changed is waiting on the person
+
+const READY = '2026-03-09T09:00:00Z';
+const approvedIssue = (number, labels, over = {}) => ({ ...issue(number, labels), ready_at: READY, ...over });
+
+test('Scenario: The text changed after ready - the issue is waiting on the person to approve it again, not approved', () => {
+  const r = buildStatus({ config, me: 'ana', now: NOW, issues: [approvedIssue(1, ['relevo:ready'], { body_edited_at: '2026-03-10T08:00:00Z' }), approvedIssue(2, ['relevo:ready'])] });
+  assert.deepEqual(r.onMe.map((e) => [e.number, e.approveAgain]), [[1, true]]);
+  assert.deepEqual(r.readyForMe.map((e) => e.number), [2], 'only the unedited issue is approved to build');
+  assert.deepEqual(r.waitingOnOthers.map((e) => e.number), [2]);
+  const text = renderStatus(r);
+  assert.match(text, /Waiting on you:\n {2}#1 Issue 1 → approve it again with ready/);
+  assert.doesNotMatch(text.split('Approved, waiting for you to build them')[1] ?? '', /#1 /);
+  assert.match(renderStatus(r, 'es'), /#1 Issue 1 → apruébalo de nuevo con ready/);
+});
+
+test('a title changed after ready counts the same, and an edit before ready does not', () => {
+  const r = buildStatus({ config, me: 'ana', now: NOW, issues: [approvedIssue(1, ['relevo:ready'], { title_edited_at: '2026-03-10T08:00:00Z' }), approvedIssue(2, ['relevo:ready'], { body_edited_at: '2026-03-08T08:00:00Z', title_edited_at: '2026-03-08T08:00:00Z' })] });
+  assert.deepEqual(r.onMe.map((e) => e.number), [1]);
+  assert.deepEqual(r.readyForMe.map((e) => e.number), [2]);
+});
+
+test('Scenario: A queued or blocked issue - listed under waiting on you with the same line, and not under waiting on others', () => {
+  const r = buildStatus({ config, me: 'ana', now: NOW, issues: [approvedIssue(1, ['relevo:queued'], { body_edited_at: '2026-03-10T08:00:00Z' }), approvedIssue(2, ['relevo:blocked'], { body_edited_at: '2026-03-10T08:00:00Z' }), approvedIssue(3, ['relevo:queued'])] });
+  assert.deepEqual(r.onMe.map((e) => e.number), [1, 2]);
+  assert.deepEqual(r.waitingOnOthers.map((e) => e.number), [3]);
+});
+
+test('Scenario: The edit cannot be read - the issue is not listed as approved and the report says what it could not read', () => {
+  const unread = [{ what: 'edit', issue: 1, reason: 'GraphQL is blocked in a session on the web' }];
+  const r = buildStatus({ config, me: 'ana', now: NOW, unread, issues: [approvedIssue(1, ['relevo:ready']), approvedIssue(2, ['relevo:ready'])] });
+  assert.deepEqual(r.readyForMe.map((e) => e.number), [2]);
+  assert.match(renderStatus(r), /Could not read, so this report may be incomplete:\n {2}the last edit of #1 \(GraphQL is blocked in a session on the web\): it is not listed as approved/);
+  assert.match(renderStatus(r, 'es'), /la última edición de #1 .*no se lista como aprobado/);
+});
+
+// A fake GitHub for the gather: one approved issue of ana, its timeline and the answer of the GraphQL request.
+function editGh({ edited = '2026-03-10T08:00:00Z', renamed = null, graphql = 'ok', calls = [] } = {}) {
+  return (args) => {
+    calls.push(args);
+    if (args.includes('graphql')) {
+      if (graphql === 'error') throw new Error('HTTP 403');
+      return JSON.stringify({ data: { repository: { issue: { lastEditedAt: edited } } } });
+    }
+    const path = args[args.length - 1];
+    if (path.includes('issues?') && path.includes('labels=relevo%3Aready')) return JSON.stringify([[{ number: 7, title: 'T', labels: [{ name: 'relevo:ready' }], assignees: [{ login: 'ana' }], milestone: null, updated_at: edited }]]);
+    if (path.includes('issues?') || path.includes('/pulls?')) return '[]';
+    if (/issues\/7\/timeline/.test(path)) return JSON.stringify([[{ event: 'labeled', label: { name: 'relevo:ready' }, actor: { login: 'luz' }, created_at: READY }, ...(renamed ? [{ event: 'renamed', created_at: renamed }] : [])]]);
+    throw new Error('HTTP 404');
+  };
+}
+
+test('gatherStatus reads when ready was applied and the last edit, only for the approved issues of the person, and buildStatus uses them', () => {
+  const calls = [];
+  const data = gatherStatus({ gh: editGh({ calls }), repo: 'o/r', config, me: 'ana', now: NOW, env: {} });
+  const i = data.issues.find((x) => x.number === 7);
+  assert.equal(i.ready_at, READY);
+  assert.equal(i.body_edited_at, '2026-03-10T08:00:00Z');
+  assert.equal(buildStatus({ config, me: 'ana', now: NOW, ...data }).onMe[0].number, 7);
+  const other = [];
+  gatherStatus({ gh: editGh({ calls: other }), repo: 'o/r', config, me: 'beto', now: NOW, env: {} });
+  assert.equal(other.some((a) => a.includes('graphql') || /timeline/.test(a.at(-1))), false, 'nothing is read for the issues of someone else');
+});
+
+test('gatherStatus reads a renamed title, and a body never edited is not an edit', () => {
+  const data = gatherStatus({ gh: editGh({ edited: null, renamed: '2026-03-10T07:00:00Z' }), repo: 'o/r', config, me: 'ana', now: NOW, env: {} });
+  const i = data.issues.find((x) => x.number === 7);
+  assert.equal(i.body_edited_at, null);
+  assert.equal(i.title_edited_at, '2026-03-10T07:00:00Z');
+  assert.equal(buildStatus({ config, me: 'ana', now: NOW, ...data }).onMe[0].number, 7);
+});
+
+test('Scenario: A session on the web - GraphQL is not asked, and the issue is reported as not read, never as approved', () => {
+  const calls = [];
+  const data = gatherStatus({ gh: editGh({ calls }), repo: 'o/r', config, me: 'ana', now: NOW, env: { CLAUDE_CODE_REMOTE: 'true' } });
+  assert.equal(calls.some((a) => a.includes('graphql')), false);
+  assert.deepEqual(data.unread.filter((u) => u.what === 'edit').map((u) => u.issue), [7]);
+  assert.deepEqual(buildStatus({ config, me: 'ana', now: NOW, ...data }).readyForMe, []);
+});
+
+test('a request for the last edit that fails is reported as not read', () => {
+  const data = gatherStatus({ gh: editGh({ graphql: 'error' }), repo: 'o/r', config, me: 'ana', now: NOW, env: {} });
+  assert.equal(data.unread.filter((u) => u.what === 'edit').length, 1);
+  assert.deepEqual(buildStatus({ config, me: 'ana', now: NOW, ...data }).readyForMe, []);
+});

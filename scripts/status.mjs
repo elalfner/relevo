@@ -15,6 +15,7 @@ import { realState } from './lib/build-state.mjs';
 import { readLocalBuilds } from './lib/status-local.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
 import { renderStatusFiles, statusFiles } from './lib/status-files.mjs';
+import { resolveLabelNames } from './lib/labels.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 
 const arg = (name) => {
@@ -39,12 +40,31 @@ if (config.tracker === 'files') {
   try {
     branches = spawnSync('git', ['branch', '--list', 'feature/*', '--format=%(refname:short)'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
   } catch { /* no git: no branches to report */ }
-  const report = statusFiles({ config, issues: tracker.issueList({ state: 'open', fields: 'number,title,labels' }), branches });
+  const names = resolveLabelNames(config.labels);
+  // The text of an approved issue is compared with the hash stored when it was approved: a file edited by hand is a draft again.
+  const issues = tracker.issueList({ state: 'open', fields: 'number,title,labels' }).map((i) => {
+    const approved = i.labels.some((l) => [names.ready, names.queued].includes(l.name));
+    let changed = false;
+    try {
+      changed = approved && tracker.approvalCheck(i.number).ok === false;
+    } catch { /* an issue whose text cannot be read is not reported as changed */ }
+    return { ...i, approvalChanged: changed };
+  });
+  const report = statusFiles({ config, issues, branches });
   console.log(process.argv.includes('--json') ? JSON.stringify(report, null, 2) : renderStatusFiles(report, config.language).join('\n'));
   process.exit(0);
 }
 
 const repo = arg('repo') ?? process.env.GITHUB_REPOSITORY;
+let me = arg('me') ?? null;
+if (!me && !arg('input')) {
+  try {
+    me = JSON.parse(realGh(['api', 'user'])).login;
+  } catch {
+    me = null;
+  }
+}
+const meName = me;
 let data;
 if (arg('input')) {
   data = JSON.parse(readFileSync(arg('input') === '-' ? 0 : arg('input'), 'utf8'));
@@ -59,21 +79,13 @@ if (arg('input')) {
       return { result: 'unknown', files: [] };
     }
   };
-  data = gatherStatus({ gh: realGh, ghLinks: realGhLinks(), repo, config, withUsage: true, mergeProbe });
+  data = gatherStatus({ gh: realGh, ghLinks: realGhLinks(), repo, config, me: meName, withUsage: true, mergeProbe });
   // The builds running on this machine come from the state beside the worktrees; outside a repository there are none to show.
   try {
     const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
     if (top.status === 0) data = { ...data, localBuilds: readLocalBuilds({ repoRoot: top.stdout.trim(), state: realState }) };
   } catch {
     // the section is an addition: without it the report is the same as before
-  }
-}
-let me = arg('me') ?? null;
-if (!me && !arg('input')) {
-  try {
-    me = JSON.parse(realGh(['api', 'user'])).login;
-  } catch {
-    me = null;
   }
 }
 
