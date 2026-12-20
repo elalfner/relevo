@@ -29,7 +29,7 @@ Today the approval is checked only when `go` plans a build: `plan.mjs` compares 
 
 - A no-op save pending behind a real edit of the same issue can replace its run → the build-time withdrawal in `go` stays as the backstop.
 - Status on the web lists approved issues as unread → the sentence says why, and it is a trade the issue accepts (reading the edit on the web is out of scope).
-- The workflow runs on every edit of every issue → it exits before any write unless the issue is approved and the text changed; it needs no checkout of the repository, only the published package.
+- The workflow runs on every edit of every issue → it exits before any write unless the issue is approved and the text changed; it checks out the repository only to read `relevo.yml` (label names and language) and takes the scripts from the published package; without a `relevo.yml` it uses the defaults.
 - **Consequence for #292.** The web planner rule (any change after `ready` withdraws the approval) still trips on comments Relevo posts, and nothing here makes it worse: the new comment is posted after the labels are removed, so an issue with the comment has no `ready` left to withdraw, and `go` asks nothing on the web. Once repositories run workflows that include this withdrawal, `ready` still on the issue means the text was not edited, and a later step can drop the `updated_at` comparison on the web. That step is a separate issue and depends on this one.
 
 ## Migration Plan

@@ -111,7 +111,8 @@ test('Scenario: Approved - nothing is edited before a clear yes, labels are read
   assert.match(update, /Apply nothing before a clear yes/);
   assert.ok(update.indexOf('check-issue.mjs') < update.indexOf('tracker.mjs issue-edit-body <n> --body-file'));
   assert.ok(update.indexOf('Apply nothing before a clear yes') < update.indexOf('tracker.mjs issue-edit-body <n> --body-file'));
-  assert.ok(update.indexOf('clear yes') < update.indexOf('tracker.mjs state-set <n> --remove'), 'the approval is withdrawn only on a clear yes');
+  assert.ok(update.indexOf('clear yes') < update.indexOf('--withdraw-approval'), 'the approval is withdrawn only on a clear yes');
+  assert.match(update, /`--withdraw-approval` only when the person said yes/);
   assert.match(update, /Read the issue again with `node \$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/tracker\.mjs issue-get <n> --fields state,labels`/);
   assert.match(body, /Never change the title, milestone or assignee of an existing issue, nor its labels except the swap offered in the update flow/);
 });
@@ -357,7 +358,8 @@ test('Scenario: Needs-spec swapped for ready - the swap starts nothing, and go i
 
 test('Scenario: Approval withdrawn to edit - withdrawable asks first, removes ready on a clear yes, and offers the approval at the end', () => {
   assert.match(reference, /ask whether to withdraw the approval to edit it/);
-  assert.match(reference, /On a clear yes, remove `ready`/);
+  assert.match(reference, /On a clear yes, remember that the approval is to be withdrawn/);
+  assert.match(reference, /removes `ready` before it writes/);
   assert.match(reference, /Otherwise change nothing/);
   assert.ok(reference.indexOf('withdraw the approval') < reference.indexOf('**Apply.**'), 'the approval is withdrawn before the edit');
 });

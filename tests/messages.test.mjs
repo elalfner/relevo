@@ -1100,3 +1100,16 @@ test('Scenario: Go - the failure comment carries the notice of the local instanc
   });
   assert.doesNotMatch(renderMessage('build_failed', base), /outdated/);
 });
+
+test('Scenario: An approved issue is edited - approval_withdrawn_on_edit names the editor, the approver and the next step', () => {
+  const en = renderMessage('approval_withdrawn_on_edit', { issue: 42, edited: 'body', editor: 'eva', approver: 'ana' }, 'en');
+  assert.match(en, /^The body of #42 was edited by @eva after @ana approved it, so the approval was withdrawn and the issue is a draft again\./);
+  assert.match(en, /approve it with ready, then apply go or run `\/relevo:go 42`/);
+  assert.doesNotMatch(en, /was not built/);
+  const es = renderMessage('approval_withdrawn_on_edit', { issue: 42, edited: 'title and body', editor: 'eva', approver: 'ana' }, 'es');
+  assert.match(es, /^El título y la descripción de #42 se editaron por @eva después de que @ana lo aprobara/);
+  assert.match(es, /apruébalo con ready/);
+  assert.match(renderMessage('approval_withdrawn_on_edit', { issue: 42, edited: 'title', editor: 'eva' }, 'en'), /edited by @eva after it was approved/, 'an unknown approver is left out');
+  assert.throws(() => renderMessage('approval_withdrawn_on_edit', { issue: 42, edited: 'labels', editor: 'eva' }, 'en'), /unknown edit/);
+  assert.throws(() => renderMessage('approval_withdrawn_on_edit', { issue: 42, edited: 'body' }, 'en'), /needs "editor"/);
+});

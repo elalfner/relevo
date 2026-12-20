@@ -45,6 +45,7 @@ const REQUIRED = {
   go_use_fix: ['issue'],
   go_resume_stalled: ['issue'],
   approval_withdrawn: ['issue', 'edited'],
+  approval_withdrawn_on_edit: ['issue', 'edited', 'editor'],
   blocked_notice: ['issue', 'title', 'blockers'],
   queued_capacity: ['issue', 'title', 'assignee', 'built', 'limit'],
   queued_agents: ['issue', 'title'],
@@ -246,6 +247,11 @@ export const CATALOG = {
     approval_withdrawn: [
       '#{{issue}} was not built: {{edited_phrase}} after it was approved, so the approval was withdrawn and the issue is a draft again',
       'Approved by: @{{approver}}',
+      '',
+      'Your next step: read the text again; when it is what should be built, approve it with ready, then apply go or run `/relevo:go {{issue}}` on your machine.',
+    ],
+    approval_withdrawn_on_edit: [
+      '{{edit_line}}',
       '',
       'Your next step: read the text again; when it is what should be built, approve it with ready, then apply go or run `/relevo:go {{issue}}` on your machine.',
     ],
@@ -521,6 +527,11 @@ export const CATALOG = {
     approval_withdrawn: [
       '#{{issue}} no se construyó: {{edited_phrase}} después de que se aprobara, así que la aprobación se retiró y el issue vuelve a ser un borrador',
       'Aprobado por: @{{approver}}',
+      '',
+      'Tu siguiente paso: vuelve a leer el texto; cuando sea lo que hay que construir, apruébalo con ready y luego pon go o ejecuta `/relevo:go {{issue}}` en tu máquina.',
+    ],
+    approval_withdrawn_on_edit: [
+      '{{edit_line}}',
       '',
       'Tu siguiente paso: vuelve a leer el texto; cuando sea lo que hay que construir, apruébalo con ready y luego pon go o ejecuta `/relevo:go {{issue}}` en tu máquina.',
     ],
@@ -1081,6 +1092,18 @@ export function renderMessage(kind, data = {}, language = 'en') {
       : { issue: 'the issue changed', body: 'its body changed', title: 'its title changed', 'title and body': 'its title and body changed' };
     if (!phrases[values.edited]) throw new Error(`message "approval_withdrawn" has an unknown edit "${values.edited}"`);
     values.edited_phrase = phrases[values.edited];
+  }
+  if (kind === 'approval_withdrawn_on_edit') {
+    const what = es
+      ? { body: 'La descripción', title: 'El título', 'title and body': 'El título y la descripción' }
+      : { body: 'The body', title: 'The title', 'title and body': 'The title and body' };
+    if (!what[values.edited]) throw new Error(`message "approval_withdrawn_on_edit" has an unknown edit "${values.edited}"`);
+    const both = values.edited === 'title and body';
+    const was = es ? (both ? 'se editaron' : 'se editó') : (both ? 'were edited' : 'was edited');
+    const after = present(values.approver) ? (es ? `después de que @${values.approver} lo aprobara` : `after @${values.approver} approved it`) : (es ? 'después de que se aprobara' : 'after it was approved');
+    values.edit_line = es
+      ? `${what[values.edited]} de #${values.issue} ${was} por @${values.editor} ${after}, así que la aprobación se retiró y el issue vuelve a ser un borrador.`
+      : `${what[values.edited]} of #${values.issue} ${was} by @${values.editor} ${after}, so the approval was withdrawn and the issue is a draft again.`;
   }
   if (kind === 'local_progress' || kind === 'local_status') {
     const labels = es

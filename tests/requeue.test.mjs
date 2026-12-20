@@ -54,7 +54,7 @@ test('the script prints the wait between dispatches when several builds start', 
 
 test('the queue workflow runs on events and on a schedule, one evaluation at a time, and dispatches go', () => {
   const wf = readFileSync(`${root}templates/workflows/relevo-queue.yml`, 'utf8');
-  assert.match(wf, /types: \[closed, labeled, unlabeled\]/);
+  assert.match(wf, /types: \[closed, labeled, unlabeled, edited\]/);
   assert.match(wf, /schedule:/);
   assert.match(wf, /group: relevo-queue/);
   assert.match(wf, /cancel-in-progress: false/);

@@ -56,6 +56,7 @@ const KINDS = {
   go_use_fix: handoff([label]),
   go_resume_stalled: handoff([label]),
   approval_withdrawn: handoff([{ issue: 1, edited: 'body', approver: 'a' }]),
+  approval_withdrawn_on_edit: handoff([{ issue: 1, edited: 'body', editor: 'e', approver: 'a' }, { issue: 1, edited: 'title and body', editor: 'e' }]),
   blocked_notice: wait([{ issue: 1, title: 't', blockers: '#2' }], STARTS),
   queued_capacity: wait([{ issue: 1, title: 't', assignee: 'a', built: 2, limit: 2, built_issues: '#3' }], STARTS),
   queued_agents: wait([{ issue: 1, title: 't' }], STARTS),

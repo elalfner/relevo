@@ -38,9 +38,13 @@ When `/relevo:go <n>` runs interactively on an issue edited after `ready` and th
 - **WHEN** the person answers stop
 - **THEN** the labels leave and the `approval_withdrawn` comment is posted
 
-#### Scenario: Nobody can answer or the person may not approve
-- **WHEN** `go` runs in the cloud or a non-interactive session, or the person may not approve issues
+#### Scenario: Nobody can answer
+- **WHEN** `go` runs in the cloud or a non-interactive session
 - **THEN** the approval is withdrawn as before and nothing is asked
+
+#### Scenario: The person may not approve
+- **WHEN** a person who may not build or approve issues runs `go`
+- **THEN** nothing is asked and nothing is built, as before
 
 #### Scenario: A session on the web
 - **WHEN** the planner can only date the last change of the whole issue

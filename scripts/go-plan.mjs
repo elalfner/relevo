@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Plans what `go` should do. Reads GitHub (or a JSON file), prints the decisions as JSON.
 //
-//   node scripts/go-plan.mjs --repo owner/name [--config relevo.yml] [--place cloud|local] [--credential false] [--running 12,13] [--only 31] [--retry|--resume] [--apply] [--claim] [--github-output file]
+//   node scripts/go-plan.mjs --repo owner/name [--config relevo.yml] [--place cloud|local] [--credential false] [--running 12,13] [--only 31] [--retry|--resume] [--can-ask] [--apply] [--claim] [--github-output file]
 //   node scripts/go-plan.mjs --input state.json  [--config relevo.yml] [--place cloud|local]
 //
 // --place   where the build would run: `cloud` (the default; the workflow) plans the issues that carry the `go` label, or
@@ -21,6 +21,10 @@
 //           check accepts, and a resume that finished no task needs a higher limit in relevo.yml first. Otherwise nothing changes and the
 //           message names the reason and the step that fits. With --input the issue carries `resume_check` and `stalled`.
 //           In the cloud, `go` on a `build-failed` issue whose branch the check accepts is the same resume.
+// --can-ask with --place local, for an interactive session where the person can answer: a `ready`, `queued` or `blocked` issue whose title or
+//           body was edited after `ready`, and a person who may approve issues, is reported as `approve_edited` (with `approval`: who approved
+//           and when, what was edited and when) and nothing changes, so the skill asks. Without the flag the approval is withdrawn as before.
+//           It is ignored in the cloud and where only the last change of the whole issue is known (a session on the web).
 // --apply   carries out every decision except `start` (labels, assignees, comments).
 // --claim   also carries out the `start` decision of the issue given by --only (marks it as building).
 // --github-output FILE  appends `action=<decision action, or none>`, `decision_b64=<the decision as base64 JSON>` and, for a start,
@@ -207,7 +211,7 @@ if (arg('input')) {
 // A state file may give the minutes of the recent builds as `recent_builds` (gather reads them itself from the workflow runs).
 if (state.recent_builds !== undefined) state.recentBuilds = state.recent_builds;
 const edits = state.last_edited ?? null;
-const result = planGo({ config, repo, ...state, retry, resume, place, person, edits, only: place === 'local' && Number.isInteger(onlyArg) ? onlyArg : null });
+const result = planGo({ config, repo, ...state, retry, resume, place, person, edits, only: place === 'local' && Number.isInteger(onlyArg) ? onlyArg : null, canAsk: flag('can-ask') });
 // `--credential false`: the workflow found no model credential, so nothing may be claimed for a cloud build.
 if (arg('credential') === 'false') {
   result.decisions = withoutCredential(result.decisions, state.issues, config.labels);
