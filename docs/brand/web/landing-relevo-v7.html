@@ -1,0 +1,160 @@
+<!--
+Proposal / PROTOTIPO DE MOVIMIENTO de la landing de Relevo, v7: la v6 (polvo en ondas) mas la demo como terminal HTML (Q30), el logo grande en el pie (Q29) y nada que se mueva solo mas de 5 s salvo la demo, que se pausa (Q31) (lleva JavaScript a proposito; no es una vista previa verificada ni codigo de ejemplo). No es codigo del sitio: es la referencia de diseno del issue #318 (landing) y #321 (demo).
+Tokens de docs/brand/guia-de-uso.html: --relevo-ink #0b0b0b, --relevo-paper #fff, --relevo-muted #6d6d6a, --relevo-line #e6e6e3, --relevo-soft #f5f5f3 (linea 8); oscuros (linea 9); Nunito (linea 8); IBM Plex Mono (D5).
+Iconos: docs/brand/states/*-black.svg; logo: docs/brand/svg/relevo-mark-small-black.svg.
+Movimiento solo CSS; con reduced-motion todo queda quieto.
+approximate: none
+-->
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototipo de movimiento: landing de Relevo, v7</title>
+<style>
+:root{--relevo-ink:#0b0b0b;--relevo-paper:#fff;--relevo-muted:#6d6d6a;--relevo-line:#e6e6e3;--relevo-soft:#f5f5f3;--relevo-font-sans:Nunito,system-ui,sans-serif;--relevo-font-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+.dark{--relevo-ink:#f3f3f0;--relevo-paper:#0d0d0d;--relevo-muted:#9b9b96;--relevo-line:#262625;--relevo-soft:#161615}
+*{box-sizing:border-box}body{margin:0;background:#dcdcd8;color:#0b0b0b;font:17px/1.55 var(--relevo-font-sans)}
+.state{margin:32px auto;max-width:1120px;padding:0 16px}.state>h2{font:700 13px var(--relevo-font-sans);letter-spacing:.12em;text-transform:uppercase;margin:0 0 6px}.state>p{margin:0 0 12px;font-size:15px}
+.frame{container-type:inline-size;background:var(--relevo-paper);color:var(--relevo-ink);border-radius:20px;position:relative;clip-path:inset(0 round 20px)}
+.narrow{max-width:360px}
+.page{max-width:980px;margin:0 auto;padding:28px 32px 48px;display:grid;grid-template-columns:minmax(0,1fr);gap:56px;position:relative}
+a{color:inherit;text-underline-offset:3px;display:inline-block;min-height:24px;line-height:24px}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--relevo-ink);outline-offset:3px}
+p{margin:0}h1,h3{margin:0}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;position:relative}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:24px;text-decoration:none}.brand svg{width:40px;height:27px}
+nav{display:flex;gap:18px;font-size:16px}nav a{padding:0 4px;min-width:24px;text-align:center}nav [aria-current]{font-weight:800;text-decoration:none}
+.eyebrow{margin:0 0 10px;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--relevo-muted);font-weight:700}
+h1{margin:0 0 16px;font-size:46px;line-height:1.05;font-weight:700}
+.lead{color:var(--relevo-muted);max-width:40ch}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:40px;align-items:center;position:relative}
+.field{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;display:block}
+.w{display:inline-block;animation:rise .7s cubic-bezier(.2,.7,.2,1) both}
+.w:nth-child(2){animation-delay:.08s}.w:nth-child(3){animation-delay:.16s}.w:nth-child(4){animation-delay:.24s}.w:nth-child(5){animation-delay:.32s}.w:nth-child(6){animation-delay:.4s}.w:nth-child(7){animation-delay:.48s}.w:nth-child(8){animation-delay:.56s}
+@keyframes rise{from{opacity:0;transform:translateY(.4em)}}
+.install{border:1px solid var(--relevo-line);border-radius:20px;padding:20px;background:var(--relevo-paper)}
+.copyrow{display:flex;justify-content:space-between;align-items:center;gap:12px}.copyrow h3{font-size:17px}
+.code{margin:10px 0 0;padding:16px 18px;border:1px solid var(--relevo-line);border-radius:14px;background:var(--relevo-soft);overflow-x:auto;font:14px/1.7 var(--relevo-font-mono);white-space:nowrap}
+.code .p{color:var(--relevo-muted)}
+.t{display:inline-block;vertical-align:bottom;overflow:hidden;width:var(--n);animation:type 1.1s steps(var(--s)) .7s both}
+.t2{animation-duration:.6s;animation-delay:1.9s}
+@keyframes type{from{width:0}}
+.cur{display:inline-block;width:.6em;height:1.15em;vertical-align:-.2em;background:var(--relevo-ink);margin-left:2px;animation:blink 1s steps(1) 2.6s infinite both}
+@keyframes blink{0%{opacity:1}50%{opacity:0}}
+button{font:700 14px var(--relevo-font-sans);background:var(--relevo-paper);color:var(--relevo-ink);border:1px solid var(--relevo-ink);border-radius:999px;padding:0 16px;min-height:36px;cursor:pointer}
+details{margin-top:14px;font-size:15px}summary{cursor:pointer;text-decoration:underline;text-underline-offset:3px}.after{margin-top:8px;color:var(--relevo-muted);font-size:15px}
+.cmds{font:15px var(--relevo-font-mono)}.cmds i{font-style:normal;color:var(--relevo-muted)}.cmds b{font-weight:700}
+.key{display:flex;flex-wrap:wrap;gap:8px 24px;color:var(--relevo-muted);font-size:15px}.key span{display:inline-flex;align-items:center;gap:8px}.key svg{width:22px;height:22px;color:var(--relevo-ink)}
+.cmdlist{list-style:none;margin:16px 0 0;padding:0;border-top:1px solid var(--relevo-line)}
+.cmdlist li{display:grid;grid-template-columns:36px 170px minmax(0,1fr);gap:16px;align-items:center;padding:10px 8px;margin:0 -8px;border-bottom:1px solid var(--relevo-line);border-radius:10px;animation:enter .5s ease-out both,baton .7s steps(1) 3s 1}
+.cmdlist svg{width:36px;height:36px}.cmdlist p{color:var(--relevo-muted);font-size:16px}
+.cmdlist li:nth-child(2){animation-delay:.58s,3.7s}.cmdlist li:nth-child(3){animation-delay:.66s,4.4s}.cmdlist li:nth-child(4){animation-delay:.74s,5.1s}.cmdlist li:nth-child(5){animation-delay:.82s,5.8s}.cmdlist li:nth-child(6){animation-delay:.9s,6.5s}.cmdlist li:nth-child(7){animation-delay:.98s,7.2s}
+.cmdlist li:nth-child(1){animation-delay:.5s,3s}
+@keyframes enter{from{opacity:0;transform:translateY(8px)}}
+@keyframes baton{0%,100%{background:var(--relevo-soft)}}
+.more{margin-top:14px;font-size:16px}
+.proof{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.proof b{display:block;font-size:34px;line-height:1.1}.proof span{color:var(--relevo-muted);font-size:15px}
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px 32px;padding-top:20px;border-top:1px solid var(--relevo-line);font-size:15px}footer p{max-width:36ch;color:var(--relevo-muted)}
+@container (max-width:600px){.page{padding:20px 16px 32px;gap:40px}nav{gap:8px}.hero{grid-template-columns:minmax(0,1fr);gap:24px}h1{font-size:32px}
+.cmdlist li{grid-template-columns:32px minmax(0,1fr);gap:4px 12px}.cmdlist svg{width:32px;height:32px;grid-row:span 2}.proof{grid-template-columns:minmax(0,1fr)}}
+.demo{border:1px solid var(--relevo-line);border-radius:20px;background:var(--relevo-paper);margin-top:16px;overflow:hidden}
+.dbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 14px;border-bottom:1px solid var(--relevo-line)}
+.rings{display:flex;gap:6px;margin-right:4px}.rings i{width:10px;height:10px;border:1.5px solid var(--relevo-ink);border-radius:50%}
+.sim{color:var(--relevo-muted);font-size:14px;margin-right:auto}
+.tab{border-color:transparent;color:var(--relevo-muted);padding:0 12px;min-height:32px}.tab[aria-pressed=true]{border-color:var(--relevo-ink);color:var(--relevo-ink)}
+.term{font:14px/1.6 var(--relevo-font-mono);padding:18px 22px 22px;min-height:calc(17 * 1.6em + 40px);white-space:pre-wrap;overflow-wrap:anywhere}
+.term .me{background:var(--relevo-ink);color:var(--relevo-paper);justify-self:start;padding:0 .4em;width:fit-content}
+.term .lb{font-weight:700;margin-bottom:1.6em}.term .off{display:none}.term .typing::after{content:"";display:inline-block;width:.55em;height:1.1em;vertical-align:-.2em;background:var(--relevo-paper);margin-left:1px}
+.scene+.scene{margin-top:1.6em}.js .scene+.scene{margin-top:0}
+.sign{display:block;width:150px;height:auto;color:var(--relevo-ink);margin-bottom:28px}
+@container (max-width:600px){.tn{display:none}.rings{display:none}.tab{min-width:40px}.term{font-size:13px;padding:14px 14px 18px}.sign{width:110px}}
+.still *,.still *::before{animation:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="small" viewBox="-83 -54 162.485 108"><path fill="currentColor" fill-rule="evenodd" d="M54 0A54 54 0 1 1 -54 0A54 54 0 1 1 54 0ZM42 0A42 42 0 1 1 -42 0A42 42 0 1 1 42 0ZM-77 -6L-65 -6A6 6 0 0 1 -65 6L-77 6A6 6 0 0 1 -77 -6ZM69.243 -12.728L77.728 -4.243A6 6 0 0 1 77.728 4.243L69.243 12.728A6 6 0 0 1 60.757 4.243L65 0L60.757 -4.243A6 6 0 0 1 69.243 -12.728Z"/></symbol>
+<symbol id="init" viewBox="-88 -88 176 176"><circle r="50" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" pathLength="100" transform="rotate(-99.2)" stroke-dasharray="5.093 4.907"/></symbol>
+<symbol id="think" viewBox="-88 -88 176 176"><circle r="54" fill="currentColor"/><path stroke="currentColor" stroke-width="8" stroke-linecap="round" d="M64 0H76M45.255 45.255L53.74 53.74M0 64V76M-45.255 45.255L-53.74 53.74M-64 0H-76M-45.255 -45.255L-53.74 -53.74M0 -64V-76M45.255 -45.255L53.74 -53.74"/></symbol>
+<symbol id="issue" viewBox="-88 -88 176 176"><g fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round"><circle r="50"/><path d="M-76 0H-64"/></g></symbol>
+<symbol id="go" viewBox="-88 -88 176 176"><g fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><circle r="50"/><path d="M-76 0H-64"/><polyline points="-4.243,-8.485 4.243,0 -4.243,8.485"/></g></symbol>
+<symbol id="review" viewBox="-88 -88 176 176"><circle r="54" fill="currentColor"/><path d="M-76 0H-64" stroke="currentColor" stroke-width="8" stroke-linecap="round"/><polyline points="-4.243,-8.485 4.243,0 -4.243,8.485" fill="none" stroke="var(--relevo-paper)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="fix" viewBox="-88 -88 176 176"><g fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><circle r="50"/><path d="M-76 0H-64"/><polyline points="4.243,-8.485 -4.243,0 4.243,8.485"/></g></symbol>
+<symbol id="ship" viewBox="-88 -88 176 176"><g fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><circle r="50"/><path d="M-76 0H-64"/><polyline points="64,-8.485 72.485,0 64,8.485"/></g></symbol>
+</svg>
+<section class="state"><h2>Estado 1 - Escritorio, claro, con JS, en movimiento</h2><p>Recarga para ver la entrada.</p><div class="frame "><canvas class="field" aria-hidden="true"></canvas><div class="page"><header class="top"><a class="brand" href="#"><svg aria-hidden="true"><use href="#small"/></svg>relevo</a><nav aria-label="Principal"><a href="#">Docs</a><a href="#">GitHub</a><span><a href="#" lang="en">EN</a> | <a href="#" aria-current="page">ES</a></span></nav></header><section class="hero"><div><p class="eyebrow">Orquestador de agentes de IA</p><h1><span class="w">Deja</span> <span class="w">de</span> <span class="w">cuidar</span> <span class="w">al</span> <span class="w">agente.</span> <span class="w">Empieza</span> <span class="w">a</span> <span class="w">entregar.</span></h1><p class="lead">Del issue al merge: un agente construye, cinco revisan y tú decides.</p></div><div class="install"><div class="copyrow"><h3>Instálalo en Claude Code</h3><button type="button">Copiar</button></div><div class="code"><span class="p">$ </span><span class="t" style="--n:69ch;--s:69">claude plugin marketplace add elalfner/relevo --sparse .claude-plugin</span><br><span class="p">$ </span><span class="t t2" style="--n:35ch;--s:35">claude plugin install relevo@relevo</span><span class="cur" aria-hidden="true"></span></div><details><summary>O pídeselo a tu agente</summary><div class="code">Fetch https://elalfner.github.io/relevo/install.md and follow it.</div></details><details><summary>Otras formas: npm, Antigravity</summary><p class="after">npm install -g @elalfner/relevo · npx @elalfner/relevo install --tools antigravity</p></details></div></section><section><p class="eyebrow">Los comandos</p><div class="key"><span><svg aria-hidden="true"><use href="#think"/></svg>Lleno: te toca a ti</span><span><svg aria-hidden="true"><use href="#go"/></svg>Vacío: trabajan los agentes</span></div><ul class="cmdlist"><li><svg role="img" aria-label="init"><use href="#init"/></svg><span class="cmds"><i>/relevo:</i><b>init</b></span><p>Configura tu repositorio una sola vez: config, etiquetas y workflows.</p></li><li><svg role="img" aria-label="think"><use href="#think"/></svg><span class="cmds"><i>/relevo:</i><b>think</b></span><p>Exploras la idea con la IA y acuerdan cada decisión antes de que exista código.</p></li><li><svg role="img" aria-label="issue"><use href="#issue"/></svg><span class="cmds"><i>/relevo:</i><b>issue</b></span><p>Convierte la idea en issues que pasan la comprobación de spec.</p></li><li><svg role="img" aria-label="go"><use href="#go"/></svg><span class="cmds"><i>/relevo:</i><b>go</b></span><p>Los agentes construyen el issue y QA lo revisa, en la nube o en tu máquina.</p></li><li><svg role="img" aria-label="review"><use href="#review"/></svg><span class="cmds"><i>/relevo:</i><b>review</b></span><p>Pruebas lo construido y pides correcciones o apruebas.</p></li><li><svg role="img" aria-label="fix"><use href="#fix"/></svg><span class="cmds"><i>/relevo:</i><b>fix</b></span><p>Corrige lo que encontró la revisión, actualizando primero la spec.</p></li><li><svg role="img" aria-label="ship"><use href="#ship"/></svg><span class="cmds"><i>/relevo:</i><b>ship</b></span><p>Verifica la aprobación, archiva la spec, mergea y cierra el ciclo.</p></li></ul><p class="more"><a href="#">Todos los comandos, en detalle</a> · <span class="cmds"><i>/relevo:</i><b>status</b></span> y <span class="cmds"><i>/relevo:</i><b>doctor</b></span> en las docs</p></section><section><p class="eyebrow">Míralo en acción</p><div class="demo"><div class="dbar"><span class="rings" aria-hidden="true"><i></i><i></i><i></i></span><span class="sim">Sesión simulada</span></div><div class="term" role="group" aria-label="Sesión simulada de Relevo"><div class="scene"><div class="lb">1  Tú piensas</div><div class="me">> /relevo:think agrega un código de descuento en el pago</div><div>Explorando el código...</div><div>  api/cart.ts, services/pricing.ts, web/Checkout.tsx</div><div>P1 Ruta: ¿aplicar el código en POST /cart/discount?</div><div>   -> recomendado: sí</div><div>P2 Datos: ¿códigos y límites en la base de datos?</div><div>   -> recomendado: sí, una fila por código</div><div>P3 Vencimiento: ¿fin del día, en la zona de la tienda?</div><div>   -> recomendado: sí</div><div>P4 Código inválido: ¿422 con motivo, en el campo?</div><div>   -> recomendado: sí</div><div class="me">> sí</div><div>Decisiones acordadas: 4 de 4. No se cambió nada.</div><div class="me">> /relevo:issue</div><div>El issue #12 está listo: API, backend e interfaz.</div></div><div class="scene"><div class="lb">2  Los agentes entregan</div><div class="me">> /relevo:go 12</div><div>#12 está construido.</div><div>Qué pasó: 3 de 3 tareas hechas, QA aprobó.</div><div>  API, reglas de precio, formulario de pago</div><div>  Cinco lentes, ninguna escribió el código:</div><div>  Spec  Seguridad  Código  Bugs  Interfaz</div><div>QA dejó 1 nota: interfaz, pantallas pequeñas.</div><div>Tu siguiente paso: /relevo:review 12</div></div><div class="scene"><div class="lb">3  Tú decides</div><div class="me">> /relevo:review 12</div><div>Una lista de 5 escenarios para probar:</div><div>  código válido, código inválido, código agotado,</div><div>  código vencido, envío sin descuento</div><div class="me">> los 5 pasan</div><div>Pull request #13 abierto.</div><div class="me">> /relevo:ship 12</div><div>¿Mergear el pull request #13 y cerrar el issue #12?</div><div class="me">> sí</div><div>Spec archivada. Squash-merge hecho. Issue #12 cerrado.</div></div></div></div></section><section><p class="eyebrow">En uso real</p><div class="proof"><div><b>100+</b><span>pull requests mergeados en proyectos reales</span></div><div><b>5</b><span>agentes de IA que revisan tu código</span></div><div><b>100 mil+</b><span>líneas en el proyecto más grande donde se usa</span></div></div></section><div><svg class="sign" viewBox="-80 -54 156.485 108" role="img" aria-label="relevo"><path fill="currentColor" fill-rule="evenodd" d="M54 0A54 54 0 1 1 -54 0A54 54 0 1 1 54 0ZM46 0A46 46 0 1 1 -46 0A46 46 0 1 1 46 0ZM-76 -4L-64 -4A4 4 0 0 1 -64 4L-76 4A4 4 0 0 1 -76 -4ZM66.828 -11.314L75.314 -2.828A4 4 0 0 1 75.314 2.828L66.828 11.314A4 4 0 0 1 61.172 5.657L66.828 0L61.172 -5.657A4 4 0 0 1 66.828 -11.314Z"/></svg><footer style="padding-top:20px"><p>En uso en proyectos reales. Antes de la 1.0, la configuración y los comandos pueden cambiar entre versiones.</p><span><a href="#">Documentación</a> · <a href="#">Changelog</a> · v0.24.0 · MIT</span></footer></div></div></div></section>
+<section class="state"><h2>Estado 2 - Tema oscuro</h2><p>Mismo movimiento.</p><div class="frame dark"><canvas class="field" aria-hidden="true"></canvas><div class="page"><section class="hero"><div><p class="eyebrow">Orquestador de agentes de IA</p><h1>Deja de cuidar al agente. Empieza a entregar.</h1></div><div class="install"><div class="copyrow"><h3>Instálalo en Claude Code</h3><button type="button">Copiar</button></div><div class="code"><span class="p">$ </span><span class="t t2" style="--n:35ch;--s:35">claude plugin install relevo@relevo</span><span class="cur" aria-hidden="true"></span></div></div></section></div></div></section>
+<section class="state"><h2>Estado 3 - 360 px</h2><p>El comando largo hace scroll en su caja.</p><div class="frame narrow"><div class="page"><section class="hero"><div><p class="eyebrow">Orquestador de agentes de IA</p><h1>Deja de cuidar al agente. Empieza a entregar.</h1></div><div class="install"><div class="copyrow"><h3>Instálalo en Claude Code</h3><button type="button">Copiar</button></div><div class="code"><span class="p">$ </span><span class="t t2" style="--n:68ch;--s:68">claude plugin marketplace add elalfner/relevo --sparse .claude-plugin</span><span class="cur" aria-hidden="true"></span></div></div></section></div></div></section>
+<section class="state"><h2>Estado 4 - Reducir movimiento</h2><p>Todo quieto en su estado final.</p><div class="frame still"><div class="page"><div class="install"><div class="copyrow"><h3>Instálalo en Claude Code</h3><button type="button">Copiar</button></div><div class="code"><span class="p">$ </span>claude plugin install relevo@relevo</div></div></div></div></section>
+<section class="state"><h2>Estado 5 - Sin JS</h2><p>Sin boton Copiar.</p><div class="frame still"><div class="page"><div class="install"><div class="copyrow"><h3>Instálalo en Claude Code</h3></div><div class="code"><span class="p">$ </span>claude plugin install relevo@relevo</div></div></div></div></section>
+<section class="state"><h2>Estado 6 - Copiar falla</h2><p>El boton cambia su texto y el comando queda seleccionado.</p><div class="frame still"><div class="page"><div class="install"><div class="copyrow"><h3>Instálalo en Claude Code</h3><button type="button">Selecciona y copia</button></div><div class="code"><span class="p">$ </span>claude plugin install relevo@relevo</div></div></div></div></section>
+<script>
+/* Prototipo v6: polvo en ondas. Las motas se juntan en curvas que ondulan despacio, con motas sueltas alrededor;
+   el cursor las aparta con inercia y deja ondas. Solo tinta. Quieto en tactil y con reduced-motion. */
+(function(){
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches, fine=matchMedia('(pointer: fine)').matches, live=!reduce&&fine;
+document.querySelectorAll('canvas.field').forEach(cv=>{
+  const host=cv.parentElement, ctx=cv.getContext('2d'), L=6, C=8;
+  let W,H,dpr,N,px,py,vx,vy,u,ln,off,sz,al0,M,MW,mx=-1e4,my=-1e4,last=0,rip=[],t=0,raf=0,vis=true,ink,clk=0,prev=0,woke=0,calm=0;
+  const rnd=(a,b)=>a+Math.random()*(b-a), g=()=>(Math.random()+Math.random()+Math.random()-1.5)/1.5;
+  function home(i,tt){const x=u[i]*(W+240)-120;if(ln[i]<0)return[x,off[i]];const k=ln[i],y0=H*(k+.6)/L+x*.12-W*.06;
+    return[x,y0+38*Math.sin(x*.0034+k*1.7+tt*.00023)+22*Math.sin(x*.0081-k+tt*.00041)+off[i]*(1+.6*Math.sin(x*.002+k+tt*.0003))];}
+  function size(){dpr=Math.min(devicePixelRatio||1,2);W=host.clientWidth;H=host.clientHeight;cv.width=W*dpr;cv.height=H*dpr;
+    N=Math.min(5200,Math.round(W*H/420));px=new Float32Array(N);py=new Float32Array(N);vx=new Float32Array(N);vy=new Float32Array(N);
+    u=new Float32Array(N);ln=new Int8Array(N);off=new Float32Array(N);sz=new Float32Array(N);al0=new Float32Array(N);
+    for(let i=0;i<N;i++){u[i]=Math.random();if(Math.random()<.72){ln[i]=i%L;const o=g();off[i]=o*rnd(10,46);al0[i]=.42*(1-Math.min(1,Math.abs(o)))+.06;}
+      else{ln[i]=-1;off[i]=rnd(0,H);al0[i]=rnd(.04,.12);}
+      sz[i]=Math.random()<.8?rnd(.7,1.3):rnd(1.3,2);const h=home(i,0);px[i]=h[0];py[i]=h[1];}
+    ink=getComputedStyle(host).getPropertyValue('--relevo-ink').trim();mask();frame();}
+  function mask(){const c=cv.getBoundingClientRect();MW=Math.ceil(W/C);M=new Uint8Array(MW*Math.ceil(H/C));
+    host.querySelectorAll('.top,.eyebrow,h1,.lead,.install,.key,.cmdlist,.more,.demo,.sign,.proof,footer').forEach(el=>{for(const r of el.getClientRects()){
+      const x0=Math.max(0,(r.left-c.left-10)/C|0),x1=Math.min(MW-1,(r.right-c.left+10)/C|0),y0=Math.max(0,(r.top-c.top-10)/C|0),y1=(r.bottom-c.top+10)/C|0;
+      for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)M[y*MW+x]=1;}});}
+  function frame(ts){if(ts){const dt=Math.min(50,prev?ts-prev:0);prev=ts;t=ts;if(t-woke<5000){clk+=dt;calm=0;}else calm++;}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);ctx.fillStyle=ink;
+    const now=t,R=170;rip=rip.filter(r=>now-r.t<1700);
+    for(let i=0;i<N;i++){
+      if(live&&calm<150){if(t-woke<5000)u[i]+=(ln[i]%2?-1:1)*.000035;if(u[i]>1)u[i]-=1;else if(u[i]<0)u[i]+=1;
+        const h=home(i,clk);if(Math.abs(h[0]-px[i])>W*.5){px[i]=h[0];py[i]=h[1];}
+        let fx=(h[0]-px[i])*.03,fy=(h[1]-py[i])*.03;const dx=px[i]-mx,dy=py[i]-my,d=Math.hypot(dx,dy);
+        if(d<R&&d>.1){const f=1-d/R;fx+=dx/d*f*f*2.4;fy+=dy/d*f*f*2.4;}
+        for(const r of rip){const e=now-r.t,ex=px[i]-r.x,ey=py[i]-r.y,ed=Math.hypot(ex,ey)||1,w=Math.abs(ed-e*.15);
+          if(w<16){const k=(1-w/16)*(1-e/1700)*.8;fx+=ex/ed*k;fy+=ey/ed*k;}}
+        vx[i]=(vx[i]+fx)*.86;vy[i]=(vy[i]+fy)*.86;px[i]+=vx[i];py[i]+=vy[i];}
+      if(px[i]<0||py[i]<0||px[i]>=W||py[i]>=H)continue;
+      const m=M[(py[i]/C|0)*MW+(px[i]/C|0)],near=Math.max(0,1-Math.hypot(px[i]-mx,py[i]-my)/R),
+        al=al0[i]*(m?.2:1)+.5*near*near*(m?.4:1);
+      if(al<.025)continue;ctx.globalAlpha=Math.min(.8,al);ctx.fillRect(px[i],py[i],sz[i],sz[i]);}
+    ctx.globalAlpha=1;raf=(live&&vis&&calm<150)?requestAnimationFrame(frame):0;}
+  size();addEventListener('resize',size);setTimeout(mask,3200);
+  const wake=()=>{prev=0;if(!raf&&live&&vis)raf=requestAnimationFrame(frame);};
+  new IntersectionObserver(es=>{vis=es[0].isIntersecting;if(vis)wake();}).observe(host);
+  if(!live)return;
+  host.addEventListener('pointermove',ev=>{const r=cv.getBoundingClientRect();mx=ev.clientX-r.left;my=ev.clientY-r.top;woke=t;calm=0;wake();
+    if(t-last>140){rip.push({x:mx,y:my,t});last=t;}});
+  host.addEventListener('pointerleave',()=>{mx=my=-1e4;woke=t;wake();});
+});
+})();
+</script>
+<script>
+/* Demo: terminal que se escribe sola desde el mismo guion que el GIF del README. Arranca a la vista, se pausa y salta de escena.
+   Sin JS se leen las tres escenas; con reduced-motion cada escena aparece completa. */
+(function(){
+const d=document.querySelector('.demo');if(!d)return;d.classList.add('js');
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches,scs=[...d.querySelectorAll('.scene')],bar=d.querySelector('.dbar');
+const btn=(c,h,l)=>{const b=document.createElement('button');b.type='button';b.className=c;b.innerHTML=h;if(l)b.setAttribute('aria-label',l);bar.append(b);return b;};
+const tabs=scs.map((s,i)=>{const t=s.firstChild.textContent.replace(/\s+/,' ');return btn('tab',(i+1)+'<span class="tn">'+t.slice(1)+'</span>',t);}),pz=reduce?null:btn('pause','Pausa');
+const L=scs.map(s=>[...s.children].map(e=>({e,t:e.textContent,me:e.classList.contains('me')})));
+let si=0,li=0,ci=0,tm=0,run=false,started=false;
+function show(n,full){si=n;li=ci=0;scs.forEach((s,i)=>s.hidden=i!==n);tabs.forEach((b,i)=>b.setAttribute('aria-pressed',i===n));
+  L[n].forEach((l,i)=>{l.e.textContent=l.t;l.e.classList.toggle('off',!full&&i>0);l.e.classList.remove('typing');});if(full)li=L[n].length;}
+function tick(){const ls=L[si];if(li>=ls.length){tm=setTimeout(()=>{show((si+1)%scs.length,false);tick();},si===2?8000:4000);return;}
+  const l=ls[li];l.e.classList.remove('off');
+  if(l.me){if(ci===0){l.e.textContent='';l.e.classList.add('typing');}if(ci<l.t.length){l.e.textContent=l.t.slice(0,++ci);tm=setTimeout(tick,ci<3?150:40);return;}
+    l.e.classList.remove('typing');ci=0;li++;tm=setTimeout(tick,600);return;}
+  li++;tm=setTimeout(tick,li===1?800:650);}
+function play(){run=true;pz.textContent='Pausa';clearTimeout(tm);tick();}
+function stop(){run=false;pz.textContent='Seguir';clearTimeout(tm);}
+tabs.forEach((b,i)=>{b.onclick=()=>{clearTimeout(tm);if(reduce){show(i,true);return;}show(i,false);play();};});
+if(reduce){show(0,true);return;}
+pz.onclick=()=>run?stop():play();show(0,false);
+new IntersectionObserver(es=>{if(es[0].isIntersecting&&!started){started=true;play();}},{threshold:.4}).observe(d);
+})();
+</script>
+</body></html>

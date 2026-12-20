@@ -7,6 +7,7 @@ El logo es **ship**: la issue entra (la rayita), agentes de IA hacen el trabajo 
 - `states/`: una ilustración por comando del flujo (init, think, issue, go, review, fix, ship) más feature, que no es un comando sino el motivo del flujo, en negro y en blanco. Son las del README.
 - `animation/`: el logo animado corto (9,2 s a media velocidad, sin texto, se queda en ship, se desvanece y vuelve a empezar): SVG en negro y en blanco, y un GIF con fondo blanco.
 - `source/`: los scripts para regenerar todo (ver `source/README.md`).
+- `web/landing-relevo-v7.html`: el prototipo de la landing del sitio (movimiento, polvo, demo y logo del pie). Es la referencia de diseño de los issues #318 y #321, no el código del sitio; se abre en el navegador.
 - `png/` y `favicon.ico`: exportaciones listas para avatar, favicon, iconos y vista previa social de GitHub.
 
 Qué usar: `relevo-mark-*` desde 80 px de ancho, `relevo-mark-small-*` de 40 a 79 px, y por debajo de 40 px los iconos (`relevo-icon-*`, `relevo-avatar-*`, `favicon.svg`).
