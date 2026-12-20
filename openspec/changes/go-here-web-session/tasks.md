@@ -31,4 +31,4 @@
 
 - [x] 6.1 Try the recovery of an issue left in `building` on the sandbox (labels, then the resume plan); close the issues created for tests and note the branches left
 - [x] 6.2 `npm test` green (but the known test that fails in a web session), `openspec validate go-here-web-session`
-- [ ] 6.3 Push `claude/issue-293-go-here-<timestamp>`, open a draft pull request against `dev` with a plain description, wait for the CI
+- [x] 6.3 Push `claude/issue-293-go-here-<timestamp>`, open a draft pull request against `dev` with a plain description, wait for the CI
