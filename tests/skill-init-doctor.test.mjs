@@ -298,3 +298,12 @@ test('Scenario: Init ends - the report, and the local flow, end with the step af
   assert.match(local, /scripts\/next-step\.mjs --after init/);
   assert.doesNotMatch(local, /Then say the next step: `\/relevo:think`/);
 });
+
+test('Scenario: Init asks one question about limits - the skill words it, suggests by credential and leaves an existing file alone', () => {
+  const text = readFileSync(root('skills/init/SKILL.md'), 'utf8');
+  assert.match(text, /limits or no limit/);
+  assert.match(text, /only the time limit .* and the quota of the account stop a run/);
+  assert.match(text, /Suggest `without` when the credential is a subscription token and `with` when it is an API key/);
+  assert.match(text, /its limits are left as they are/);
+}
+);

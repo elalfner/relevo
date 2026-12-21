@@ -153,7 +153,7 @@ No. A person asks for the merge. To also require someone else's approval, turn o
 <details>
 <summary><b>What does it cost?</b></summary>
 
-Relevo is free and MIT. You pay for the model, with an API key or your subscription, and for GitHub runners if you use them. With an API key, the per-run cost limit is a real cap.
+Relevo is free and MIT. You pay for the model, with an API key or your subscription, and for GitHub runners if you use them. With an API key, the per-run cost limit is a real cap (unless you set it to `none`).
 
 </details>
 

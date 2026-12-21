@@ -9,6 +9,9 @@ import { normalizePlatforms } from './platforms.mjs';
 import { invalidAllowEntries, invalidRestrictedEntries, restrictedRule } from './restricted-paths.mjs';
 import { hardRule } from './protected-paths.mjs';
 
+// The word that turns off a limit that allows it (`noneAllowed`).
+export const NONE = 'none';
+
 // One entry per supported setting. `required: true` means there is no default.
 export const SETTINGS = [
   { path: 'branches.base', type: 'string', default: 'dev' },
@@ -29,14 +32,15 @@ export const SETTINGS = [
   { path: 'limits.built_unreviewed_per_person', type: 'int', min: 1, default: 2 },
   { path: 'limits.concurrent_agents', type: 'int', min: 1, default: 3 },
   { path: 'limits.review_sla_hours', type: 'int', min: 1, default: 8 },
-  { path: 'limits.run_max_turns', type: 'int', min: 1, default: 100 },
+  // The word `none` turns the limit off (loaded as null); empty or absent keeps the default.
+  { path: 'limits.run_max_turns', type: 'int', min: 1, default: 100, noneAllowed: true },
   // After these minutes an unattended run starts no further agent (the job timeout of the go workflow comes after).
   { path: 'limits.run_max_minutes', type: 'int', min: 5, default: 50 },
   { path: 'limits.building_alert_hours', type: 'int', min: 1, default: 3 },
   // How long an issue waits for a file that another issue also names before it starts anyway.
   { path: 'limits.shared_file_wait_hours', type: 'int', min: 1, default: 24 },
   // The cost limit applies to Claude runs and the token limit to Antigravity runs; both may coexist in one file so teams can switch locally or in the cloud without editing limits.
-  { path: 'limits.run_max_cost', type: 'number', exclusiveMin: 0, required: true, default: null, requiredFor: 'claude', missing: 'unattended runs must always have a cost limit (amount in US dollars per run)' },
+  { path: 'limits.run_max_cost', type: 'number', exclusiveMin: 0, required: true, default: null, requiredFor: 'claude', noneAllowed: true, missing: 'unattended runs must always have a cost limit (amount in US dollars per run, or none for no limit)' },
   { path: 'limits.run_max_tokens', type: 'int', min: 1000, default: null, required: true, requiredFor: 'antigravity', missing: 'unattended runs must always have a limit, and for this agent it is a number of tokens per run' },
   { path: 'agent.build', type: 'enum', allowed: ['claude', 'antigravity'], default: 'claude' },
   // The runner of every Relevo workflow: runs-on is read before any step, so init writes these labels into the files.
@@ -560,12 +564,12 @@ function checkType(setting, value, errors) {
       break;
     case 'int':
       if (!Number.isInteger(value) || value < setting.min) {
-        errors.push({ path, message: `${path} must be an integer >= ${setting.min} (got ${JSON.stringify(value)})` });
+        errors.push({ path, message: `${path} must be an integer >= ${setting.min}${setting.noneAllowed ? ` or the word ${NONE}` : ''} (got ${JSON.stringify(value)})` });
       }
       break;
     case 'number':
       if (typeof value !== 'number' || !(value > setting.exclusiveMin)) {
-        errors.push({ path, message: `${path} must be a number > ${setting.exclusiveMin} (got ${JSON.stringify(value)})` });
+        errors.push({ path, message: `${path} must be a number > ${setting.exclusiveMin}${setting.noneAllowed ? ` or the word ${NONE}` : ''} (got ${JSON.stringify(value)})` });
       }
       break;
     default:
@@ -643,6 +647,10 @@ export function validateConfig(raw, { knownTargets = null, knownChecks = null } 
     }
     // A single file name is the same as a list of one.
     const given = setting.type === 'path-list' && typeof value === 'string' ? [value] : value;
+    if (setting.noneAllowed && given === NONE) {
+      setPath(config, setting.path, null);
+      return;
+    }
     checkType(setting, given, errors);
     setPath(config, setting.path, given);
   });

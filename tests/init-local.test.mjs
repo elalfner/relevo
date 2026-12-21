@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../scripts/lib/config.mjs';
-import { planLocalInit, renderLocalConfig } from '../scripts/lib/init-local.mjs';
+import { SUGGESTED_LIMITS, planLocalInit, renderLocalConfig } from '../scripts/lib/init-local.mjs';
 
 const CLI = new URL('../scripts/init-local.mjs', import.meta.url).pathname;
 const ANSWERS = { platforms: { web: { stack: 'vue', path: '.', targets: ['web'] } }, cost: 5, language: 'es' };
@@ -28,6 +28,25 @@ test('the config of a local project is valid and says files, local and prototype
   const { ok, config, errors } = loadConfig(text);
   assert.equal(ok, true, JSON.stringify(errors));
   assert.deepEqual([config.tracker, config.git_provider, config.depth, config.review.mode, config.branches.base], ['files', 'local', 'prototype', 'none', 'main']);
+});
+
+test('Scenario: Without limit in a local project - none in the turns and the cost, and no cost question', () => {
+  const text = renderLocalConfig({ base: 'main', limits: 'without', language: 'en', platforms: ANSWERS.platforms });
+  const { ok, config, errors } = loadConfig(text);
+  assert.equal(ok, true, JSON.stringify(errors));
+  assert.deepEqual([config.limits.run_max_turns, config.limits.run_max_cost], [null, null]);
+  const { cost, ...noCost } = ANSWERS;
+  const plan = planLocalInit({ facts: FACTS, answers: { ...noCost, limits: 'without' } });
+  assert.deepEqual(plan.questions, []);
+  assert.match(plan.items.find((i) => i.id === 'config.write').text, /run_max_cost: none/);
+});
+
+test('Scenario: Credential unknown - a local project suggests limits, and with limits the cost is still asked', () => {
+  assert.equal(SUGGESTED_LIMITS, 'with');
+  const { cost, ...noCost } = ANSWERS;
+  assert.deepEqual(planLocalInit({ facts: FACTS, answers: noCost }).questions, ['cost']);
+  const text = renderLocalConfig({ base: 'main', cost: 5, language: 'en', platforms: ANSWERS.platforms });
+  assert.equal(loadConfig(text).config.limits.run_max_turns, 100);
 });
 
 test('Scenario: Offer to install the OpenSpec skill - the local plan says where the skill will be written', () => {

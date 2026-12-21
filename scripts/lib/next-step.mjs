@@ -146,8 +146,8 @@ const TABLE = {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'the last resume finished no task, so resuming again will not help: raise limits.run_max_turns, limits.run_max_minutes or limits.run_max_cost in relevo.yml, or split the issue, and then resume it',
-        es: 'la última reanudación no terminó ninguna tarea, así que reanudar de nuevo no ayudará: sube limits.run_max_turns, limits.run_max_minutes o limits.run_max_cost en relevo.yml, o parte el issue, y luego reanúdalo',
+        en: 'the last resume finished no task, so resuming again will not help: raise {limits} in relevo.yml, or split the issue, and then resume it',
+        es: 'la última reanudación no terminó ninguna tarea, así que reanudar de nuevo no ayudará: sube {limits} en relevo.yml, o parte el issue, y luego reanúdalo',
       },
     },
     // Nothing was built: the runner lacks a tool of the profile, and the fix is in the workflow, not a command.
@@ -373,7 +373,7 @@ const fill = (text, issue, branch = null, { remote = false, lang = 'en' } = {}) 
  * (`fix` by default, `kept` when the branch holds the work that QA rejected, `input`, `spec` or `policy` when that work was rejected for a finding that the developer agent cannot correct, `installed` when the dependencies of the platform were never installed, `delete-branch` when the branch holds only the specification, `protected` when the commit guard refused a protected path, `restricted` when the base branch versions a restricted file, `rebuild` when nothing was pushed, `partial` when a checkpoint was refused after earlier ones were pushed, `stranded`, `stranded-protected` or `stranded-never` when the first checkpoint of a local build was refused and its work is kept in the worktree, or `schema` when the OpenSpec schema of the change is not one Relevo reads).
  * Returns { state, reason, command, who, hint, line }; `command` is null when nobody has to act yet.
  */
-export function nextStep({ state, reason = null, issue = null, language = 'en', branch = null, env = process.env } = {}) {
+export function nextStep({ state, reason = null, issue = null, language = 'en', branch = null, env = process.env, limits = null } = {}) {
   const entry = TABLE[state];
   if (!entry) throw new Error(`unknown state "${state}": expected one of ${NEXT_STEP_STATES.join(', ')}`);
   const variants = NEXT_STEP_REASONS[state];
@@ -389,7 +389,7 @@ export function nextStep({ state, reason = null, issue = null, language = 'en', 
   if (needsIssue && (issue === null || issue === undefined || issue === '')) throw new Error(`the next step of "${state}" needs the issue number`);
 
   const command = chosen.command === null ? null : fill(chosen.command, issue);
-  const hint = fill(chosen.hint[lang], issue, branch, { remote: isRemote(env), lang });
+  const hint = fill(chosen.hint[lang], issue, branch, { remote: isRemote(env), lang }).replace('{limits}', joinLimits(limits, lang));
   const who = WHO[lang][chosen.who];
   const person = who ? ` (${who})` : '';
   const line = command === null
@@ -403,6 +403,13 @@ const FROM_COMMENT = {
   'needs-spec': 'spec_writer',
   'build-failed': 'assignee',
 };
+
+/** `limits.run_max_turns, limits.run_max_minutes or limits.run_max_cost` for the limits that can be raised (all three by default; a limit that is `none` is left out). */
+export function joinLimits(names, lang = 'en') {
+  const list = (names ?? ['run_max_turns', 'run_max_minutes', 'run_max_cost']).map((n) => `limits.${n}`);
+  if (list.length === 0) list.push('limits.run_max_minutes');
+  return list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} ${lang === 'es' ? 'o' : 'or'} ${list.at(-1)}`;
+}
 
 /**
  * The state that the labels of an open issue give, under their configured names: the lifecycle label, else `draft`.

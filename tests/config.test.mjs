@@ -823,3 +823,33 @@ test('Scenario: The worktree setup command is optional - a string, missing, or n
   assert.equal(bad.ok, false);
   assert.ok(bad.errors.some((e) => e.path === 'worktree.setup'));
 });
+
+test('Scenario: Both limits off - none in the turns and the cost validates and loads as null', () => {
+  const r = loadConfig('limits:\n  run_max_turns: none\n  run_max_cost: none\n');
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  assert.equal(r.config.limits.run_max_turns, null);
+  assert.equal(r.config.limits.run_max_cost, null);
+});
+
+test('Scenario: Empty turns - an empty or absent turn limit is 100', () => {
+  assert.equal(loadConfig('limits:\n  run_max_cost: 5\n  run_max_turns:\n').config.limits.run_max_turns, 100);
+  assert.equal(loadConfig(MINIMAL).config.limits.run_max_turns, 100);
+});
+
+test('Scenario: Cost limit is mandatory - empty cost with claude still fails', () => {
+  const r = loadConfig('limits:\n  run_max_cost:\n');
+  assert.ok(r.errors.some((e) => e.path === 'limits.run_max_cost' && /required/.test(e.message)));
+});
+
+test('Scenario: Another word or zero - the turns and the cost refuse them, naming the setting', () => {
+  for (const [key, value] of [['run_max_turns', '0'], ['run_max_turns', 'off'], ['run_max_turns', 'None'], ['run_max_cost', '0'], ['run_max_cost', 'unlimited']]) {
+    const extra = key === 'run_max_turns' ? '  run_max_cost: 5\n' : '';
+    const r = loadConfig(`limits:\n${extra}  ${key}: ${value}\n`);
+    assert.ok(r.errors.some((e) => e.path === `limits.${key}`), `${key}: ${value}`);
+  }
+});
+
+test('Scenario: None in the time or token limit - validation fails', () => {
+  assert.ok(loadConfig('limits:\n  run_max_cost: 5\n  run_max_minutes: none\n').errors.some((e) => e.path === 'limits.run_max_minutes'));
+  assert.ok(loadConfig('agent:\n  build: antigravity\nlimits:\n  run_max_tokens: none\n').errors.some((e) => e.path === 'limits.run_max_tokens'));
+});

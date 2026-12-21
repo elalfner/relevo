@@ -258,6 +258,13 @@ test('the stalled variant has no command: resuming again would not help, and the
   assert.match(es.hint, /parte el issue/);
 });
 
+test('the stalled hint names only the limits that can be raised', () => {
+  const step = nextStep({ state: 'build-failed', reason: 'stalled', issue: 42, limits: ['run_max_minutes'] });
+  assert.match(step.hint, /raise limits\.run_max_minutes in relevo\.yml/);
+  assert.doesNotMatch(step.hint, /run_max_turns|run_max_cost/);
+  assert.match(nextStep({ state: 'build-failed', reason: 'stalled', issue: 42, language: 'es', limits: ['run_max_turns', 'run_max_minutes'] }).hint, /limits\.run_max_turns o limits\.run_max_minutes/);
+});
+
 test('Scenario: A draft - the spec writer runs /relevo:issue, after /relevo:think if the idea needs exploring', () => {
   const r = run('--state', 'draft', '--issue', '7');
   assert.equal(r.status, 0, r.stderr);

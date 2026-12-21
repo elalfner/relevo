@@ -220,6 +220,22 @@ test('the command: run takes its limits from relevo.yml, and a flag can only low
   assert.equal(JSON.parse(readFileSync(join(dir, 's.json'), 'utf8')).stopped_by, 'turns');
 });
 
+test('Scenario: No step limit - with none in the turns the guard does not stop for steps and the tokens still stop it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relevo-guard-'));
+  const fake = join(dir, 'agy');
+  const turns = (n) => Array.from({ length: n }, (_, i) => `console.log(JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'a', step_index: ${i}, state: 'DONE', step_type: 'agent_response', usage: { input_tokens: 40, output_tokens: 10, total_tokens: 50 } } }));`).join('\n');
+  writeFileSync(fake, `#!/usr/bin/env node\n${turns(120)}\nconsole.log(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'done' } }));\n`, { mode: 0o755 });
+  const run = (tokens) => {
+    writeFileSync(join(dir, 'relevo.yml'), `agent:\n  build: antigravity\nlimits:\n  run_max_turns: none\n  run_max_tokens: ${tokens}\n`);
+    return spawnSync(process.execPath, [cli, 'run', '--agy', fake, '--prompt', 'x', '--config', join(dir, 'relevo.yml'), '--timeout-minutes', '1', '--summary', join(dir, 's.json')], { encoding: 'utf8' });
+  };
+  const free = run(1000000);
+  assert.equal(free.status, 0, free.stdout + free.stderr);
+  assert.equal(readUsage(readFileSync(join(dir, 's.json'), 'utf8')).turns, 120, 'more than 100 steps and no stop');
+  const capped = run(2000);
+  assert.equal(capped.status, EXIT.tokens, capped.stdout + capped.stderr);
+});
+
 test('Scenario: Two environment files exist - the settings carry a read_file denial for each, by absolute path, and none for .env.example', () => {
   const rules = agyReadDenials(['.env', 'api/.env.production', '.env.example', 'lib/a.php'], restrictedList(), '/work/repo');
   const s = agySettings({ restricted: rules });

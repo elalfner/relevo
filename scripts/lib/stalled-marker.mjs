@@ -10,10 +10,12 @@ import { HEADING } from './failure-comment.mjs';
 
 const MARKER_RE = /<!-- relevo:stalled (\{[^\n]*?\}) -->/g;
 const good = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0;
+// The turns and the cost may have been `none` (no limit) when the run stopped: the marker then holds the word.
+const goodOrNone = (n) => good(n) || n === 'none';
 
-/** The marker for the limits in force. Throws when one is not a positive number. */
+/** The marker for the limits in force. Throws when one is not a positive number (or `none`, for the turns and the cost). */
 export function stalledMarker({ turns, minutes, cost }) {
-  if (![turns, minutes, cost].every(good)) throw new Error('the stalled marker needs the turns, the minutes and the cost limits as positive numbers');
+  if (!good(minutes) || !goodOrNone(turns) || !goodOrNone(cost)) throw new Error('the stalled marker needs the minutes limit as a positive number and the turns and the cost limits as positive numbers or none');
   return `<!-- relevo:stalled ${JSON.stringify({ turns, minutes, cost })} -->`;
 }
 
@@ -30,7 +32,7 @@ export function latestStalled(comments) {
   } catch {
     return null;
   }
-  return [data?.turns, data?.minutes, data?.cost].every(good) ? { turns: data.turns, minutes: data.minutes, cost: data.cost } : null;
+  return good(data?.minutes) && goodOrNone(data?.turns) && goodOrNone(data?.cost) ? { turns: data.turns, minutes: data.minutes, cost: data.cost } : null;
 }
 
 /**
