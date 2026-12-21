@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Plans and applies the repository setup. Usage:
 //   node scripts/init.mjs plan  [--answers answers.json] [--repo owner/name] [--from version] [--json]
+//   node scripts/init.mjs detect   (prints the detected stack(s) as JSON, changes nothing)
+//   node scripts/init.mjs quick [--platforms platforms.json] [--language en|es]   (prints the answers of the quick setup as JSON: the platforms, the defaults, the credential of the secrets)
 //   node scripts/init.mjs apply [--answers answers.json] [--repo owner/name] [--from version] [--skip id,id] [--json]
 //   --from names the published version a workflow that differs came from, when none is close enough to tell
 // `plan` changes nothing. `apply` carries out the planned changes except installs (the skill asks first).
@@ -15,7 +17,7 @@ import { homedir } from 'node:os';
 import { gatherFacts, readOnlyGh, vueWebFacts, WORKFLOW_FILES } from './lib/doctor.mjs';
 import { findRepo, isRemote } from './lib/gh-web.mjs';
 import { ghClient } from './lib/gh-client.mjs';
-import { applyPlan, planInit, renderPlan, resolveCredential, skipItems } from './lib/init.mjs';
+import { applyPlan, planInit, quickAnswers, renderPlan, resolveCredential, skipItems } from './lib/init.mjs';
 import { findRestrictedFiles, restrictedList } from './lib/restricted-paths.mjs';
 import { planUpgrades, publishedTemplates, unifiedDiff } from './lib/workflow-upgrade.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
@@ -30,7 +32,14 @@ const fail = (m) => {
 };
 
 const mode = process.argv[2];
-if (!['plan', 'apply'].includes(mode)) fail('usage: init.mjs <plan|apply> [--answers file] [--repo owner/name] [--json]');
+if (!['plan', 'apply', 'detect', 'quick'].includes(mode)) fail('usage: init.mjs <plan|apply|detect|quick> [--answers file] [--repo owner/name] [--json]');
+
+// `detect` changes nothing and needs no GitHub: it prints the stack(s) of this folder as JSON, for the quick setup.
+if (mode === 'detect') {
+  const { detectStack } = await import('./lib/detect-stack.mjs');
+  console.log(JSON.stringify(detectStack({ exists: existsSync, read: (p) => readFileSync(p, 'utf8'), listDir: (p) => readdirSync(p) }), null, 2));
+  process.exit(0);
+}
 
 const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
 const run = (name, args, input) => execFileSync(name, args, { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -84,6 +93,15 @@ const current = {
   keepFiles: Object.fromEntries(keepPaths.map((p) => [p, existsSync(p)])),
   stackProfiles: Object.fromEntries([...new Set([...(answers.stackProfiles ?? []), ...Object.values(answers.platforms ?? facts.config?.platforms ?? {}).map((p) => p?.stack).filter(Boolean)])].map((s) => [s, existsSync(`.relevo/stacks/${s}.md`)])),
 };
+
+// The quick setup: the answers file is made of defaults; only the platforms (detected, or given by the person) vary.
+if (mode === 'quick') {
+  const { detectStack } = await import('./lib/detect-stack.mjs');
+  const platforms = arg('platforms') ? JSON.parse(readFileSync(arg('platforms'), 'utf8')) : detectStack({ exists: existsSync, read: (p) => readFileSync(p, 'utf8'), listDir: (p) => readdirSync(p) }).platforms;
+  if (Object.keys(platforms).length === 0) fail('no platform: pass --platforms <file> with { "name": { "stack": "...", "path": "." } }');
+  console.log(JSON.stringify(quickAnswers({ platforms, language: arg('language') ?? 'en', secrets: facts.secrets, installedWorkflow: current.workflows['relevo-go.yml'] }), null, 2));
+  process.exit(0);
+}
 
 // A workflow that exists and differs may be updated by a merge with the published templates (asked for lazily: it uses npm).
 const published = publishedTemplates({ exec: (cmd, args) => run(cmd, args) });

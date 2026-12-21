@@ -262,7 +262,7 @@ test('Scenario: the credential is taken from the secret when unanswered, a contr
 
 test('Scenario: Empty folder - init --local is a whole flow with no GitHub, asks only what the setup cannot answer and applies after a yes', () => {
   const init = readFileSync(new URL('../skills/init/SKILL.md', import.meta.url), 'utf8');
-  assert.match(init, /argument-hint: "\[--local\]"/);
+  assert.match(init, /argument-hint: "\[--full\] \[--local\]"/);
   const section = init.split('## Local project (`--local`)')[1].split('\n## ')[0];
   assert.match(section, /\*\*no GitHub\*\*: no `gh`, no remote, no labels, no workflows, no rulesets and no secrets/);
   assert.match(section, /Do not run the preflight of step 1/);
@@ -307,3 +307,19 @@ test('Scenario: Init asks one question about limits - the skill words it, sugges
   assert.match(text, /its limits are left as they are/);
 }
 );
+
+test('Scenario: The quick setup asks one confirmation, takes one yes and finishes on its own; --full keeps the questions', () => {
+  const init = readFileSync(new URL('../skills/init/SKILL.md', import.meta.url), 'utf8');
+  const quick = init.split('## Quick setup (the default)')[1].split('\n## ')[0];
+  assert.match(quick, /init\.mjs detect/);
+  assert.match(quick, /This project is Flutter, is that right\?/);
+  assert.match(quick, /I detect Python, is that right\?/);
+  assert.match(quick, /Ask nothing about roles, review mode, language, limits, where `go` builds, runners, linked repositories or the agent/);
+  assert.match(quick, /Configuring your project, wait a moment/);
+  assert.match(quick, /never `git add -A`/);
+  assert.match(quick, /Assumed values/);
+  assert.match(quick, /What is left to you/);
+  assert.match(quick, /~\/\.agents\/skills/);
+  assert.ok(quick.indexOf('--skip protection,push-scope') < quick.indexOf('Branch rules:'));
+  assert.match(init, /## Full setup \(`--full`\)/);
+});

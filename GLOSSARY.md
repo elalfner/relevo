@@ -135,3 +135,15 @@ _Avoid_: remote build, web build, here build
 **Queue re-evaluation**:
 The decision, made after an event that can free a place for a waiting issue or at a scheduled time, of which waiting issues may start now.
 _Avoid_: requeue, queue run
+
+**Quick setup**:
+The normal `/relevo:init`: it detects the stack, asks for one confirmation and one yes, and takes defaults for everything else.
+_Avoid_: simple mode, fast mode
+
+**Full setup**:
+`/relevo:init --full`: the init that asks every question of the quick setup and more.
+_Avoid_: advanced mode
+
+**Assumed values**:
+The block at the end of the quick setup that lists each default `init` chose for the person and how to change it.
+_Avoid_: defaults list
