@@ -42,6 +42,8 @@ Every turn re-reads the whole context, so keep it small:
 
 A build has a time limit. When a tool call is refused because it passed, or a `wait` line begins with `cut`, do not retry, do not look for another way to run it and make no more tool calls: write your final report now (with no self-check), say that the time limit stopped you, what is done and what is left, and end. It is not an open question about the specification.
 
+When your launch gives a line `Time limit of this run (UTC): minutes limit <time>, hard stop <time>`, those are the times the run is held to; read the current time with `date -u` when you need it. A cut loses no work: the orchestrator keeps what is done in a checkpoint and a resume continues from it. So use the time you have: build your tasks fully and do not wrap up early to be safe. Use the clock for one decision only: whether the full test run (the `test` check) can still end before the hard stop, judged from what you know, such as the seconds it took in the receipt when there is one. If it cannot, do not start it, and say in your report that you did not run it because it could not end before the hard stop; the gate runs the checks afterwards in any case. With little time left you still build the tasks. When the launch gives no such line, work as before.
+
 ## Before you write code
 
 1. Start from the context files and the pending tasks the orchestrator gives you (the output of `openspec instructions apply`). Read the whole change: `proposal.md` for scope, `design.md` for architecture, every `specs/**/spec.md` for the behaviour you must produce, `tasks.md` for the work list.

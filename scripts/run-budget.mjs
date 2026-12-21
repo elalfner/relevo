@@ -5,7 +5,8 @@
 //   node scripts/run-budget.mjs check [--config relevo.yml] [--max-turns <n>] [--max-minutes <n>]
 //       prints one line of JSON (`notes` lists what it could not use: an option that is not a whole number, a relevo.yml
 //       that does not validate) and exits 1 only when a limit it can read was reached: the turns of the subagents
-//       together (limits.run_max_turns) or the minutes since the run began (limits.run_max_minutes)
+//       together (limits.run_max_turns) or the minutes since the run began (limits.run_max_minutes). It also prints
+//       `soft_limit_at` and `hard_stop_at`, the UTC times the time guard enforces (null when it cannot read them)
 // Everything is kept under $RELEVO_PROGRESS_DIR, outside the working tree. Without that variable (a local run) `record`
 // does nothing and `check` says it does not know and exits 0.
 // The guard never stops a run on a figure it cannot read, and an error of its own exits 0: it must not fail a build.

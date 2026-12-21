@@ -63,14 +63,15 @@ export function subagentTurns(entries) {
  * Where the run stands against its limits.
  *   dir     the progress folder of the run (RELEVO_PROGRESS_DIR)
  *   limits  { run_max_turns, run_max_minutes }: a limit that is not a positive number is not checked
- * Returns { known, stop, reason, subagent_turns, max_turns, elapsed_minutes, max_minutes, agents }. `reason` is `turns`
+ * Returns { known, stop, reason, subagent_turns, max_turns, elapsed_minutes, max_minutes, soft_limit_at, hard_stop_at, agents }.
+ * `soft_limit_at` and `hard_stop_at` are the UTC times (ISO 8601) the time guard enforces, or null when it has no clock. `reason` is `turns`
  * or `minutes` when `stop` is true. Without a folder nothing is known and nothing stops. The time starts when `go`
  * announced its first phase; without that moment only the turns are checked.
  */
 export function budgetStatus({ dir, limits = {}, now = Date.now() }) {
   const maxTurns = Number.isFinite(limits.run_max_turns) && limits.run_max_turns > 0 ? limits.run_max_turns : null;
   const maxMinutes = Number.isFinite(limits.run_max_minutes) && limits.run_max_minutes > 0 ? limits.run_max_minutes : null;
-  const base = { known: false, stop: false, reason: null, subagent_turns: null, max_turns: maxTurns, elapsed_minutes: null, max_minutes: maxMinutes, hard_stop_passed: false, agents: [] };
+  const base = { known: false, stop: false, reason: null, subagent_turns: null, max_turns: maxTurns, elapsed_minutes: null, max_minutes: maxMinutes, hard_stop_passed: false, soft_limit_at: null, hard_stop_at: null, agents: [] };
   if (!dir) return base;
   let entries;
   let phases;
@@ -96,6 +97,8 @@ export function budgetStatus({ dir, limits = {}, now = Date.now() }) {
     elapsed_minutes: elapsed === null ? null : Math.round(elapsed * 10) / 10,
     max_minutes: maxMinutes,
     hard_stop_passed: clock !== null && now >= clock.hard,
+    soft_limit_at: clock === null ? null : new Date(clock.soft).toISOString(),
+    hard_stop_at: clock === null ? null : new Date(clock.hard).toISOString(),
     agents: entries.map((e) => e.agent),
   };
 }

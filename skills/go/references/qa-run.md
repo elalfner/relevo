@@ -133,6 +133,8 @@ The receipt guards against an omission or a mistake: a lens cannot start on code
 
 ## The model of a retry
 
+**The clock for the developer.** When this run is a build of `go`, every launch of `relevo:dev` in fix mode, after a red gate or after a rejection, runs `run-budget.mjs check` right before and gives the line with the UTC times of the minutes limit and of the hard stop, as "The clock for the developer" in `go` says. In `fix` and `review` the launch gives no times.
+
 Before each launch of `relevo:dev` in **fix** mode, ask a script for its model; do not choose it yourself:
 
 ```bash
