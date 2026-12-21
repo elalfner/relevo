@@ -3,14 +3,17 @@
 
 import { pickLanguage } from './language.mjs';
 
-const DEFAULT_TARGET = { flutter: 'android', vue: 'web' };
+const DEFAULT_TARGET = { flutter: 'android', vue: 'web', astro: 'web' };
 
 const ADAPTERS = {
   'flutter/android': { kind: 'device', log: 'adb logcat', capture: 'adb screencap', driver: 'flutter_driver', needs: ['adb'] },
   'flutter/web': { kind: 'browser', log: 'the browser runner', capture: 'capture(name, check) of the browser runner', driver: 'flutter_driver', needs: ['a browser'] },
   'vue/web': { kind: 'browser', log: 'the browser runner', capture: 'capture(name, check) of the browser runner', driver: 'playwright', needs: ['playwright'] },
+  'astro/web': { kind: 'browser', log: 'the browser runner', capture: 'capture(name, check) of the browser runner', driver: 'playwright', needs: ['playwright'] },
   // A stack with no targets is keyed `<stack>/-`: a backend has nothing to drive and nothing to capture, only tests and a log.
   'laravel/-': { kind: 'api', log: 'storage/logs', capture: null, driver: 'php artisan test', needs: ['php', 'composer'] },
+  // Node: scripts with no screen and no log; the review runs the tests of the project.
+  'node/-': { kind: 'api', log: null, capture: null, driver: 'npm test', needs: ['npm'] },
   // Nhost: the generic api adapter (`declared`) whose log, test and driver come from the `review` block of the profile; `needs` is fixed here.
   'nhost/-': { kind: 'api', declared: true, capture: null, needs: ['docker', 'npm'] },
   // Supabase: the tests are pgTAP files run by the CLI against the local containers, and the log is the database container's.
@@ -22,7 +25,7 @@ const ADAPTERS = {
 // to the target, not to the stack, so Flutter, SwiftUI and any other stack that declares the target `ios` get it.
 const IOS_ADAPTER = { kind: 'device', log: 'xcrun simctl log show', capture: 'xcrun simctl io screenshot', driver: 'control (iOS Simulator)', needs: ['xcrun'] };
 
-const EXISTING = 'flutter on android, any stack on ios, flutter on web, vue on web, laravel (api), supabase (api) and nhost (api)';
+const EXISTING = 'flutter on android, any stack on ios, flutter on web, vue on web, astro on web, node (api), laravel (api), supabase (api) and nhost (api)';
 const NEXT_STEP = `The adapters that exist are ${EXISTING}. The issue stays built. Open the pull request by hand after reading the diff, or ask for an adapter for this stack. A stack that has an adapter can tune its review in the "review" block of .relevo/stacks/<stack>.md, and a stack of the repository with no targets can declare an api adapter in the "review" block of its own profile (adapter: api, with log, test and needs).`;
 
 

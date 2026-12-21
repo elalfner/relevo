@@ -32,7 +32,7 @@ Un perfil es el archivo `stacks/<stack>.md` del plugin. Su encabezado lo leen lo
 - Las skills que requiere y las skills extra de cada rol.
 - Un texto con la higiene que sigue el desarrollador y lo que QA busca en el diff.
 
-Relevo trae los perfiles `flutter`, `vue`, `laravel`, `supabase` y `nhost`. `/relevo:go` resuelve el perfil de tu plataforma y se lo entrega a los agentes de desarrollo y de QA.
+Relevo trae los perfiles `flutter`, `vue`, `laravel`, `supabase`, `nhost`, `node` y `astro`. `/relevo:go` resuelve el perfil de tu plataforma y se lo entrega a los agentes de desarrollo y de QA.
 
 El encabezado también puede decir qué tipo de interfaz construye el stack con `interface: web`, `interface: mobile` o `interface: none`. Sin la clave el stack no tiene interfaz y sus agentes no reciben reglas de interfaz. Flutter es `mobile` (y recibe también las reglas de `web` cuando una plataforma lista el destino `web`), Vue y Laravel son `web`, Supabase es `none`. Un stack que escribes tú en `.relevo/stacks/<stack>.md` declara el suyo con la misma clave. Las reglas y cómo las recibe un agente están en `knowledge/interface/`; un proyecto agrega las suyas en `.relevo/interface.json`, que puede agregar reglas y ejemplos y nunca quitar ni bajar una del plugin (`/relevo:doctor` lo valida y avisa de un intento).
 
@@ -45,7 +45,10 @@ El encabezado también puede decir qué tipo de interfaz construye el stack con 
 | `laravel` | `vendor/bin/pint --test` | `php artisan test` | `vendor/bin/pint` | ninguno |
 | `supabase` | `supabase db lint` | `supabase test db` | `npx prettier --write supabase/` | ninguno |
 | `nhost` | `npm run --silent analyze` | `npm run --silent test` | ninguno | ninguno |
+| `node` | ninguno | `npm test` | ninguno | ninguno |
+| `astro` | `astro check` | `npm run build` | ninguno | `web` |
 
+- El perfil `node` es para scripts probados con `node --test`: no tiene `analyze`, y un proyecto que usa un linter lo añade en su propio `.relevo/stacks/node.md`. El perfil `astro` es mínimo a propósito: los dos comandos, `interface: web` y una sección corta de Verificación, sin notas de higiene para el desarrollo ni para la auditoría por ahora; sus comandos corren desde la carpeta de la plataforma y solo donde esa carpeta existe.
 - Los comandos que ejecuta QA nunca reescriben tu código. Importa en Vue: el script `lint` que genera `npm create vue` usa `--fix`, así que el perfil llama a las herramientas directamente (con `npx --no-install`, con las versiones que fija tu proyecto) y no usa `npm run lint`.
 - El perfil `flutter` sigue la documentación oficial de Flutter (arquitectura, datos y backend, testing, performance y el servidor MCP de Dart), leída el 2026-10-22. El desarrollo evita, y QA busca en el diff, los errores comunes de layout, el trabajo caro en `build()`, las listas largas sin builder, `Opacity` y los recortes dentro de animaciones, el parseo pesado en el isolate de la UI y `dart:html` (impide compilar a Wasm). Con el servidor MCP de Dart los agentes usan solo las herramientas que no escriben nada (`analyze_files`, `lsp`, `read_package_uris`, y `run_tests` cuando está activo). El perfil no impone una arquitectura: los agentes siguen la que declaren tus reglas, y solo si no declaras ninguna el código nuevo usa las capas de la guía de arquitectura de Flutter. QA solo reporta un hallazgo de arquitectura contra una regla que escribiste. Si tu proyecto exige objetos Command y Result, un paquete de manejo de estado o una estructura de carpetas, escríbelo en tus reglas (`qa.rules_from`).
 - El perfil `supabase` implementa *Database-as-Code* para proyectos monorepo (por ejemplo `app` en Flutter y `backend` en Supabase):

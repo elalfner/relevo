@@ -184,7 +184,7 @@ test('the command: settings writes the file from the profile of the platform, an
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   const settings = JSON.parse(readFileSync(out, 'utf8'));
   assert.ok(settings.permissions.allow.includes('command(flutter)'));
-  const bad = spawnSync(process.execPath, [cli, 'run', '--prompt', 'x', '--summary', join(dir, 's.json')], { encoding: 'utf8' });
+  const bad = spawnSync(process.execPath, [cli, 'run', '--prompt', 'x', '--summary', join(dir, 's.json')], { encoding: 'utf8', cwd: mkdtempSync(join(tmpdir(), 'relevo-guard-empty-')) });
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /--max-turns must be a number greater than zero/);
 });
