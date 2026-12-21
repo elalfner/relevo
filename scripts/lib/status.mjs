@@ -115,7 +115,9 @@ export function buildStatus({ config, issues, prs = [], milestones = [], externa
       const people = config.team.members.filter((x) => x !== specWriter).length;
       const days = workingDays(now, new Date(m.due_on));
       out.capacity = { people, workingDays: days, reviews: people * days * REVIEWS_PER_PERSON_PER_DAY };
-      out.warning = queued + inFlight > out.capacity.reviews;
+      // A project with no reviewers (review.mode none, nobody listed) has no review capacity to run out of.
+      const noReview = config.review?.mode === 'none' && config.team.members.length === 0;
+      out.warning = !noReview && queued + inFlight > out.capacity.reviews;
     }
     return out;
   });

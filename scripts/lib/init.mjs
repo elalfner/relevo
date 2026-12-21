@@ -125,6 +125,20 @@ export function suggestedLimits(credential) {
   return credential === 'subscription' ? 'without' : 'with';
 }
 
+/**
+ * The answers of the quick setup: nothing is asked but the stack, so every other value is a default. The credential is the one
+ * the repository secrets say (an API key when they do not decide it), and it sets the limits: 100 turns and 5 USD with an API
+ * key, `none` with one agent at a time with a subscription token.
+ * `platforms` comes from the detection (or from the person, for a stack that was not detected); `secrets` from the repository.
+ */
+export function quickAnswers({ platforms, language = 'en', secrets = null, installedWorkflow = null }) {
+  const { credential } = resolveCredential({ answer: undefined, secrets, installed: installedWorkflow });
+  return {
+    members: [], specWriter: null, reviewMode: 'none', language, platforms, runs: 'both', credential, agentBuild: 'claude',
+    limits: suggestedLimits(credential), ...(credential === 'subscription' ? { concurrentAgents: 1 } : { runMaxCost: 5 }),
+  };
+}
+
 export const DEFAULT_RUNNER = ['ubuntu-latest'];
 
 const runsOnValue = (list) => (list.length === 1 ? list[0] : `[${list.join(', ')}]`);

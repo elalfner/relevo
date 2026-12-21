@@ -1,7 +1,7 @@
 ---
 name: init
-description: Sets up a repository for Relevo. It asks for the team, the review mode and the language, shows the full plan of what it will create (relevo.yml, lifecycle labels, the base branch, branch protection, the workflows, the ignore line for evidence/), applies it only after confirmation, offers to install missing dependencies one by one, and finishes by running doctor. Running it again only lists what differs. It never touches the model API key. Use when asked to set up, install or configure Relevo in a repository.
-argument-hint: "[--local]"
+description: Sets up a repository for Relevo. By default (the quick setup) it detects the stack, asks one confirmation and one yes, takes defaults for everything else, then creates the files, commits and pushes them, applies the branch rules and runs doctor on its own; `--full` asks every question. It asks for the team, the review mode and the language only with --full, shows the full plan of what it will create (relevo.yml, lifecycle labels, the base branch, branch protection, the workflows, the ignore line for evidence/), applies it only after confirmation, offers to install missing dependencies one by one, and finishes by running doctor. Running it again only lists what differs. It never touches the model API key. Use when asked to set up, install or configure Relevo in a repository.
+argument-hint: "[--full] [--local]"
 disable-model-invocation: true
 ---
 
@@ -24,17 +24,43 @@ When `$ARGUMENTS` has `--local`, set up a project of one person on this machine,
 
 Running it again lists only what differs. Never read, write or ask for the model credential.
 
+## Quick setup (the default)
+
+When `$ARGUMENTS` has neither `--full` nor `--local`, run this flow. It is the whole flow: steps 2 to 6 below belong to `--full`, except that the execution of step 7 is shared. A valid `relevo.yml` skips the questions: go to the summary and plan only what differs.
+
+1. Run the preflight of step 1.
+2. **Detect and confirm.** Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/init.mjs detect`. It prints `{ platforms, shipped, others }`.
+   - One platform of a stack Relevo ships: ask only "This project is Flutter, is that right?".
+   - Several platforms in different folders: show the list (name, stack, folder) and ask one yes for the whole list.
+   - `shipped` false and `others` not empty: ask "I detect Python, is that right?". On a yes the platform takes that stack, and its `.relevo/stacks/<stack>.md` is proposed, with `analyze` and `test` left commented for the person to write.
+   - Nothing detected: ask what the project is, and use that as the stack.
+   - On a no, say that `/relevo:init --full` lets the person name the platforms, and stop.
+   Ask nothing about roles, review mode, language, limits, where `go` builds, runners, linked repositories or the agent.
+3. **Build the answers.** Write the platforms to a temporary file outside the repository when the person named them, then run `node ${CLAUDE_PLUGIN_ROOT}/scripts/init.mjs quick [--platforms <file>] --language <the language the person writes in: en or es>` and keep its JSON as the answers file (outside the repository). It sets `members: []`, `specWriter: null`, `reviewMode: none`, the agent `claude`, and the limits by the credential of the repository secrets: 100 turns and 5 USD with an API key, `none` with `concurrent_agents: 1` with a subscription token. For a stack the plugin does not ship, add it to `stackProfiles`.
+4. **One summary and one yes.** Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/init.mjs plan --answers <file>` but do not show it as it is: show **one short summary** with the platforms and folders, each file it creates, each install with its exact command (for `openspec-explore` name where it is written: OpenSpec 2.x writes outside the repository, into `~/.agents/skills`; `--scope project` keeps it in the repository), the read denials of restricted files for `.claude/settings.json`, the commit of only the created paths, the push to the default branch and the branch rules. Say the defaults it takes and that the optional skills of a stack are not installed (`--full` offers them). Ask for **one yes** that covers all of it, as one direct yes/no question. Without it, change nothing.
+5. **Run, with stage lines.** Print "Configuring your project, wait a moment", then one line per stage, for example `1/6 Detecting... done`, `2/6 Creating files... done`, `3/6 Installing... done`, `4/6 Committing and pushing... done`, `5/6 Applying the branch rules... done`, `6/6 Checking... done`. Show no plan and no command output unless a stage fails; then show that stage's output. Never print a secret. The stages:
+   - Installs: run each install of the plan with the command the summary showed. The optional ones are skipped.
+   - Files: `node ${CLAUDE_PLUGIN_ROOT}/scripts/init.mjs apply --answers <file> --skip protection,push-scope`.
+   - Commit and push: `git add -- <each path init created>` (take them from the plan items that are `todo` and write files: `relevo.yml`, the workflows, `.gitignore`, `.relevo/stacks/<stack>.md`, the `.gitkeep` files, `.claude/settings.json` hooks); never `git add -A` and never include other staged or modified files (check with `git status --porcelain` that only those paths are in the commit with `git diff --cached --name-only`); `git commit -m "Set up Relevo"`; `git push` to the default branch. Push only when the person has the permission and the branch accepts it. If the push is refused (no permission, a protected branch or a session that cannot push), take the manual path of `--full` step 5: say exactly what to commit and push by hand, and that running `/relevo:init` once more adds the branch rules afterwards.
+   - Branch rules: `apply --answers <file>` again, now that the workflows are on the default branch.
+   - Check: `node ${CLAUDE_PLUGIN_ROOT}/scripts/doctor.mjs`. If it reports failures that `init` knows how to fix (labels, workflows, the `.gitignore` line, the branch rules), apply them once with `apply` (and commit and push only the paths it writes), run `doctor` once more and stop. Change no secret, repository variable or administrator setting.
+6. **Finish.** Show, in this order: `Assumed values` (each default: team empty, no spec writer, review mode none, the language, agent `claude`, the limits and, with a subscription, `concurrent_agents: 1`, each with how to change it: edit `relevo.yml` or run `/relevo:init --full`); `What is left to you` (always the model secret in the repository secrets, with all whitespace removed from a subscription token: `pbpaste | tr -d '[:space:]' | gh secret set CLAUDE_CODE_OAUTH_TOKEN`, then every `manual.` item and administrator setting `doctor` still reports); how to add people later; the doctor result in short; and the next step: `node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --after init --conversation`, printed as it is.
+
+## Full setup (`--full`)
+
+`/relevo:init --full` asks every question below (steps 2 and 4), shows the full plan (step 3), and executes like the quick setup after its yes: the stage lines, the commit of only the created paths and the push to the default branch, the branch rules in the same run, and `doctor` with one fix pass (stage 5 above). Where step 5 below tells the person to commit and push by hand, do it yourself as the quick setup does, and fall back to the manual path only when the push is refused.
+
 ## What you must never do
 
 - Never read, write, print or ask for the model API key or any token. Tell the person to add it to the repository secrets themselves.
-- Never apply a change before the person says yes to the plan, and never install anything before they confirm that exact command.
+- Never apply a change before the person says yes to the plan (in the quick setup, to the summary), and never install anything before they confirm that exact command (in the quick setup, the summary that shows it with its yes).
 - Never overwrite `relevo.yml` that already exists and differs; report it. A `relevo.yml` with the older `platform: flutter-android` line stays as it is.
 - The plan creates the `relevo:go` label (the build request) and the `relevo:local` label (the mark of a local build) with the others, and an installed `relevo-go.yml` of an earlier version, which starts on `ready`, is updated to start on `go`: until that update is merged to the default branch, approving an issue still starts a build, so say so and suggest pausing the cloud with `RELEVO_CLOUD_GO` meanwhile.
 - A repository that still has the label `relevo:qa-failed` (the former name of `relevo:build-failed`) gets one plan line, `Rename the label relevo:qa-failed to relevo:build-failed`: the label is renamed, not replaced, so the issues that carry it keep it. When both labels exist, `init` renames and deletes nothing and names the issues that still carry the former one; moving them is up to the person.
 - A repository whose labels carry an older description, or one changed by hand, gets one plan item, `labels.describe`, that lists each label with its old and new text. It changes only the description, never the name or the color, and covers the state labels, the exit labels and `needs-reviewer`, not `ship`, `urgent`, `go` or `local`. The person may refuse this item alone, for example to keep a text of their own: apply with `--skip labels.describe`. It cannot be refused for one label only.
 - A workflow that already exists and differs is reported, unless the plan offers to update it: that line (`Update .github/workflows/<file> from A to B, keeping your own changes`) means a three-way merge with the published templates came out clean, and it is written only with the person's yes to the plan. A workflow whose merge conflicts or has no close published version is left as it is; never edit it to resolve the conflict yourself.
 - Never create files under `openspec/` by hand. If there is no OpenSpec root, tell the person to run `openspec init`.
-- Never commit or push. The new files are left for the person to commit.
+- Commit and push only the paths `init` created, only after the yes and never with `git add -A`; never commit other staged or modified files; push to the default branch only when allowed. In `--local` it commits nothing but the first commit its plan lists.
 - Never put credentials in `relevo.yml` or in the answers file.
 
 ## Steps

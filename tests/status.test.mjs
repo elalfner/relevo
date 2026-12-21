@@ -54,6 +54,15 @@ test('Scenario: Overloaded milestone - a capacity warning when the work exceeds 
   assert.match(renderStatus(r), /capacity warning/);
 });
 
+test('Scenario: No warning for an empty team - review mode none and nobody listed raise no capacity warning', () => {
+  const { config: solo } = loadConfig(readFileSync(`${root}templates/relevo.yml`, 'utf8').replace(/mode: \w+/, 'mode: none'));
+  assert.deepEqual(solo.team.members, []);
+  const issues = Array.from({ length: 6 }, (_, i) => issue(i + 1, ['relevo:queued']));
+  const r = buildStatus({ config: solo, me: 'ana', now: NOW, issues, milestones: [{ number: 1, title: 'M1', due_on: '2026-03-12T00:00:00Z', closed_issues: 0 }] });
+  assert.equal(r.milestones[0].warning, false);
+  assert.doesNotMatch(renderStatus(r), /capacity warning/);
+});
+
 test('Scenario: Milestone without a due date - no warning is computed and status says so', () => {
   const r = buildStatus({ config, me: 'ana', now: NOW, issues: [issue(1, ['relevo:queued'])], milestones: [{ number: 1, title: 'M1', due_on: null, closed_issues: 0 }] });
   assert.equal(r.milestones[0].warning, false);
