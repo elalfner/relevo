@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { budgetStatus, readLedger, recordAgent, subagentTurns, wholeNumber } from '../scripts/lib/run-budget.mjs';
 import { recordPhase } from '../scripts/lib/phase-log.mjs';
+import { runClock, writeRunLimits } from '../scripts/lib/time-limit.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/run-budget.mjs', import.meta.url));
 const progress = () => mkdtempSync(join(tmpdir(), 'relevo-budget-'));
@@ -134,4 +135,37 @@ test('an unknown command exits 2, and subagentTurns of nothing is 0', () => {
   assert.equal(run(progress(), ['wander']).status, 2);
   assert.equal(subagentTurns([]), 0);
   assert.equal(budgetStatus({ dir: null }).known, false);
+});
+
+test('Scenario: The developer sees the time limit - check prints the UTC times the time guard enforces', () => {
+  const dir = progress();
+  const now = Date.now();
+  recordPhase(dir, { phase: 'planning' }, now - 5 * 60000);
+  recordPhase(dir, { phase: 'development' }, now - 4 * 60000); // a later phase does not move the start
+  const { json } = check(dir, ['--max-minutes', '50']);
+  const clock = runClock({ dir, fallbackMinutes: 50, now });
+  assert.equal(json.soft_limit_at, new Date(clock.soft).toISOString());
+  assert.equal(json.hard_stop_at, new Date(clock.hard).toISOString());
+  assert.match(json.hard_stop_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  assert.equal(Date.parse(json.hard_stop_at) - Date.parse(json.soft_limit_at), 10 * 60000);
+});
+
+test('Scenario: The job timeout is earlier - the hard stop given is that earlier one', () => {
+  const dir = progress();
+  const now = Date.now();
+  recordPhase(dir, { phase: 'planning' }, now);
+  writeRunLimits(dir, { run_max_minutes: 50, job_deadline: now + 52 * 60000 });
+  const status = budgetStatus({ dir, limits: { run_max_minutes: 50 }, now });
+  assert.equal(status.hard_stop_at, new Date(now + 52 * 60000).toISOString());
+  assert.ok(Date.parse(status.soft_limit_at) <= Date.parse(status.hard_stop_at));
+});
+
+test('Scenario: The limits cannot be read - no times are given', () => {
+  const none = budgetStatus({ dir: null, limits: { run_max_minutes: 50 } });
+  assert.equal(none.known, false);
+  assert.equal(none.soft_limit_at, null);
+  assert.equal(none.hard_stop_at, null);
+  const noClock = check(progress(), ['--max-minutes', '50']);
+  assert.equal(noClock.json.soft_limit_at, null);
+  assert.equal(noClock.json.hard_stop_at, null);
 });
