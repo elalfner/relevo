@@ -4,6 +4,8 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-21
+
 ### Changed
 
 - **`CLAUDE.md` is protected at any depth (#332).** An unattended run cannot create or change a file named `CLAUDE.md` in any folder (`website/CLAUDE.md` as well as the root one), whether or not `qa.rules_from` lists it, like `AGENTS.md` and `GEMINI.md`. The name matches in any letter case (`claude.md`); `NOTCLAUDE.md` and `claude.md.bak` are not protected, and no `Allow-paths:` line can allow it (the issue check reports it). A person who edits it by hand outside a run is not affected, and QA still reads only the files of `qa.rules_from`.
@@ -22,6 +24,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 ### Changed
 
 - **The lens evaluation pages record the second comparison of one QA agent with the five lenses, and the lenses stay.** With the stack profile sections and a priority rule, `sonnet` found 18 of 19 defects with the right category, against 19 of 19 for the lenses, at 67.7 % less cost. The five `code` cases passed; the miss moved to a `bugs` case that it tagged `security`.
+
+### Known limits
+
+- The `node` and `astro` profiles have a review adapter entry only so every shipped stack has one; `astro` has no hygiene notes yet and `node` has no `analyze` command.
 
 ## [0.24.0] - 2026-12-14
 
