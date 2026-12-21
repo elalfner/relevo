@@ -1,0 +1,96 @@
+# Design
+
+## Context
+
+Today the decision is split: `scripts/lib/next-step.mjs` (18 `build-failed` variants, and `stepsOfLabels` pointing to the last comment), `skills/fix/SKILL.md` step 0, `skills/go/SKILL.md` failure path, `scripts/lib/retry-refusal.mjs`, `scripts/lib/status.mjs` (`build-failed` -> `fix`) and `status-files.mjs` (`--retry`).
+
+## Decisions
+
+- `scripts/lib/recovery.mjs`: a pure function from facts to `{ kind, command, line, facts }`. Kinds: `resume`, `rebuild` (both `/relevo:go <n>`), `fix` (`/relevo:fix <n>`), `retry` (`/relevo:go <n> --retry`), `raise-limit` and `undecided` (no command). The line comes from the next-step table so the wording stays in one place.
+- `scripts/recovery.mjs`: gathers the facts (labels, branch through git or REST as `resume-lookup.mjs` does, stalled marker, kept worktree with stranded work) and prints the JSON. Skills call it.
+- Branch facts: absent -> rebuild; `resumeState` = resume, or stranded work -> resume; tip `wip: rejected by QA`, or finished work (a `feat:` tip), or `changes-requested` -> fix; only the specification, or the text of the issue changed -> retry; a commit not of Relevo, or a fact unreadable -> undecided.
+- Existing `build-failed` reasons that need a person first (toolchain, restricted, schema, protected path, missing input) keep their explanation; the command they end with is the one of the recovery, so `--retry` in their wording becomes `/relevo:go <n>`.
+
+## Assumptions
+
+- The requirements of `go`, `status` and `issue-lifecycle` that only word a recovery are read as superseded by the `recovery` capability where they differ.
+- A branch whose checkpoints carry the hash of an older text is out of scope for resume (another issue), so its recovery is `retry`, which asks before deleting.
+- A branch with only the specification has nothing to resume, so its recovery is `retry`.
+- A branch without the branch-deletion right (a session on the web) is not deleted: the message says where the person deletes it.
+
+## From the issue: Decisions
+
+### D1. One recovery decides
+Decided: one script decides the recovery of a failed build; `go`, `fix`, `review` and `status` ask it and show what it says. It returns one command, and no skill decides on its own.
+Why: today `go` and `fix` decide separately and contradict each other.
+Discarded: keeping the decision in each skill with shared wording (they would still read different facts).
+
+### D2. Fix, Resume and Retry do not overlap
+Decided: Resume is for a build that did not finish and that QA did not judge; Fix is for finished work that someone judged defective (QA, the review of the person, or a reviewer); Retry is starting over, only when the person asks.
+Why: the glossary lets a stopped build be both a resume and a fix, which is the back-and-forth.
+
+### D3. Facts decide, the comment informs
+Decided: the recovery decides from the labels, git and the state of the review as they are now; the failure comment gives only what failed.
+Why: the comment was written at one moment and the branch may have changed since.
+Discarded: trusting the comment (it is prose and can be stale).
+
+### D4. go with no flag chooses
+Decided: `/relevo:go <n>` with no flag on a `build-failed` issue chooses between resuming and building from the beginning; the flags only force.
+Why: the person should not have to know which flag applies.
+
+### D5. The wrong command says it once
+Decided: a command run in the wrong case changes nothing and says once, with the command of the recovery. A later contradiction from another command is a defect of Relevo.
+Why: one source cannot give two answers.
+
+### D8. Relevo deletes the branch itself, after a confirmation
+Decided: when the person asks to start over, Relevo asks one confirmation that names the branch and deletes it itself, instead of asking the person to run `git push origin --delete` and then another command.
+Why: deleting by hand was one more step that sent the person back and forth.
+
+### D14. When it cannot decide, it says so
+Decided: when the recovery cannot decide, it says so once, with the facts it saw and a single question; it never guesses.
+Why: one honest "I cannot decide, because" is better than three answers that contradict each other.
+
+## From the issue: Constraints
+
+- C2: Nothing is destroyed without a confirmation of the person.
+
+## From the issue: Code pointers
+
+- `scripts/lib/next-step.mjs`: the table and its 18 `build-failed` variants; `stepsOfLabels` points to the last comment when no reason is known.
+- `skills/fix/SKILL.md`: step 0 decides again from git (`branch-work.mjs`, `failure-comment.mjs`, `fix-stash.mjs`).
+- `skills/go/SKILL.md`: the failure path that picks a reason, and the flags `--retry` and `--resume`.
+- `scripts/lib/resume-check.mjs`: the states `absent`, `resume` and `existing`.
+- `scripts/lib/failure-comment.mjs`: what the last failure comment found.
+
+## From the issue: Verification
+
+- On a test issue, make a build stop at a limit and run `/relevo:fix <n>`, `/relevo:go <n>` and `/relevo:status` in turn: all three give the same command, and running it works.
+- Run `/relevo:go <n> --retry` on an issue with a branch and answer no once and yes once.
+
+## From the issue: Assumptions
+
+- A1: The cloud (the `relevo:go` label) uses the same recovery and the same rules.
+- A2: A project with `tracker: files` follows the same rules, with the local branch.
+
+## Documentation from the issue
+
+
+- Replace the entries **Resume**, **Fix** and **Retry** of `GLOSSARY.md` with these, and add **Recovery** after the existing entries, exactly as written. They are vocabulary only; nothing else in that file changes.
+
+**Resume**:
+To continue, from its branch, a build that stopped before QA judged it, building only the tasks that are still open, even when the text of the issue changed since.
+_Avoid_: retry, fix, restart
+
+**Fix**:
+To correct finished work that someone judged defective: QA rejected it, the review found a failure, or a reviewer requested changes.
+_Avoid_: resume, retry, rebuild
+
+**Retry**:
+To build an issue again from the beginning, only when the person asks to start over.
+_Avoid_: resume, continue, fix
+
+**Recovery**:
+The one command that says how an issue continues after a failed build, decided from what the issue and its branch hold now.
+_Avoid_: workaround, guessed next step
+
+
