@@ -22,7 +22,7 @@ test('Scenario: Assignee view - built issues first with their command, then revi
     issues: [issue(1, ['relevo:built']), issue(2, ['relevo:pr-open']), issue(3, ['relevo:build-failed'])],
     prs: [pr({ issue: 5, author: 'beto', reviewer: 'ana', number: 41 })],
   });
-  assert.deepEqual(r.onMe.map((e) => e.command), ['/relevo:review 1', '/relevo:fix 3']);
+  assert.deepEqual(r.onMe.map((e) => e.command), ['/relevo:review 1', '/relevo:go 3']);
   assert.equal(r.toReview[0].number, 5);
   assert.deepEqual(r.waitingOnOthers.map((e) => e.number), [2]);
   const text = renderStatus(r);
@@ -94,9 +94,10 @@ test('Scenario: Running status - the report is read-only and the skill runs noth
   assert.equal(parse(front).name, 'status');
   assert.equal(parse(front)['disable-model-invocation'], undefined);
   const scripts = [...body.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/([\w.-]+)/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(scripts)].sort(), ['gh-web.mjs', 'next-step.mjs', 'status.mjs', 'validate-config.mjs', 'worktree-cleanup.mjs']);
+  assert.deepEqual([...new Set(scripts)].sort(), ['gh-web.mjs', 'next-step.mjs', 'recovery.mjs', 'status.mjs', 'validate-config.mjs', 'worktree-cleanup.mjs']);
   scripts.forEach((s) => assert.ok(existsSync(`${root}scripts/${s}`)));
-  assert.doesNotMatch(readFileSync(`${root}scripts/status.mjs`, 'utf8') + readFileSync(`${root}scripts/lib/status-data.mjs`, 'utf8'), /issue (edit|comment)|--add-label|'-X'|POST|PATCH/);
+  assert.doesNotMatch(readFileSync(`${root}scripts/status.mjs`, 'utf8') + readFileSync(`${root}scripts/lib/status-data.mjs`, 'utf8')
+    + ['recovery.mjs', 'lib/recovery.mjs', 'lib/recovery-facts.mjs'].map((f) => readFileSync(`${root}scripts/${f}`, 'utf8')).join(''), /issue (edit|comment)|--add-label|'-X'|POST|PATCH/);
 });
 
 test('the scripts work from a state file', () => {

@@ -80,19 +80,19 @@ test('Scenario: delete-branch names the command that deletes the branch when the
   assert.doesNotMatch(bare.hint, /\{delete\}|git push/);
 });
 
-test('Scenario: Rebuild variant - build-failed with nothing pushed has no command and names the go label and --retry', () => {
+test('Scenario: Rebuild variant - build-failed with nothing pushed has no command and names the go label and go with no flag', () => {
   const step = nextStep({ state: 'build-failed', reason: 'rebuild', issue: 37 });
   assert.equal(step.command, null);
   assert.equal(step.who, 'assignee');
   assert.match(step.hint, /nothing was pushed/);
   assert.match(step.hint, /apply relevo:go so that the cloud builds it again/);
-  assert.match(step.hint, /\/relevo:go 37 --retry/);
+  assert.match(step.hint, /\/relevo:go 37, or apply/);
   assert.doesNotMatch(step.hint, /relevo:ready/);
   assert.doesNotMatch(step.line, /\/relevo:fix/);
   const es = nextStep({ state: 'build-failed', reason: 'rebuild', issue: 37, language: 'es' });
   assert.match(es.hint, /no se subió nada/);
   assert.match(es.hint, /ponle relevo:go para que la nube lo construya de nuevo/);
-  assert.match(es.hint, /\/relevo:go 37 --retry/);
+  assert.match(es.hint, /\/relevo:go 37, o ponle/);
 });
 
 test('pr-open waits for an approval and then goes to ship; changes-requested goes to fix', () => {
@@ -233,12 +233,12 @@ test('Scenario: A build that stopped before it finished - build-failed has a var
   assert.ok(NEXT_STEP_REASONS['build-failed'].includes('resume'));
   assert.ok(NEXT_STEP_REASONS['build-failed'].includes('stalled'));
   const step = nextStep({ state: 'build-failed', reason: 'resume', issue: 42 });
-  assert.deepEqual([step.command, step.who, step.reason], ['/relevo:go 42 --resume', 'assignee', 'resume']);
+  assert.deepEqual([step.command, step.who, step.reason], ['/relevo:go 42', 'assignee', 'resume']);
   assert.match(step.hint, /continues the build from where it stopped/);
   assert.match(step.hint, /apply relevo:go/);
   assert.match(step.hint, /\/relevo:fix 42 is for work that QA rejected/);
   const es = nextStep({ state: 'build-failed', reason: 'resume', issue: 42, language: 'es' });
-  assert.equal(es.command, '/relevo:go 42 --resume');
+  assert.equal(es.command, '/relevo:go 42');
   assert.match(es.hint, /continúa el build desde donde se detuvo/);
   assert.match(es.hint, /relevo:go/);
   // The variant for work that QA rejected keeps fix.
@@ -317,7 +317,7 @@ test('needs-spec and build-failed with no reason point to the last comment, and 
     assert.doesNotMatch(out, /\/relevo:/);
     assert.match(run('--labels', `relevo:${state}`, '--issue', '7', '--language', 'es').stdout, /lee el último comentario del issue/);
   });
-  assert.match(run('--labels', 'relevo:build-failed', '--reason', 'resume', '--issue', '7').stdout, /\/relevo:go 7 --resume/);
+  assert.match(run('--labels', 'relevo:build-failed', '--reason', 'resume', '--issue', '7').stdout, /Your next step: \/relevo:go 7 \(/);
   assert.equal(run('--labels', 'relevo:built', '--state', 'built', '--issue', '7').status, 2);
 });
 

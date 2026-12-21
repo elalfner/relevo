@@ -345,7 +345,8 @@ test('Scenario: Local flag with retry - the skill passes --retry to go-local.mjs
   assert.match(body, /go-local\.mjs <issue>` \(with `--retry` or `--resume` when `\$ARGUMENTS` has it\)/);
   assert.match(body, /\*\*When `\$ARGUMENTS` has `--retry`\*\*/);
   assert.match(body, /--only <issue> --place local --retry --apply --claim/);
-  assert.match(body, /a branch means `\/relevo:fix <issue>`/);
+  assert.match(body, /report `confirm_delete` and `branch`, and nothing was changed/);
+  assert.match(body, /--confirm-delete <branch>/);
 });
 
 test('the failure for a versioned restricted file takes the recovery restricted, which no command fixes', () => {

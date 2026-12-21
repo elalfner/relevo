@@ -306,7 +306,7 @@ test('Scenario: Issue changed after ready - the branch was not pushed, for a rea
 test('Scenario: nothing pushed - unsafe and not_pushed end with the rebuild step, never /relevo:fix', () => {
   ['unsafe', 'not_pushed'].forEach((branch_state) => {
     const en = renderMessage('build_failed', { ...FAILED, branch_state });
-    assert.match(en, /Your next step: nothing was pushed, so there is no branch to fix: .*\/relevo:go 31 --retry, or apply relevo:go so that the cloud builds it again\./);
+    assert.match(en, /Your next step: nothing was pushed, so there is no branch to fix: .*\/relevo:go 31, or apply relevo:go so that the cloud builds it again\./);
     assert.doesNotMatch(en, /\/relevo:fix/);
     const es = renderMessage('build_failed', { ...FAILED, branch_state }, 'es');
     assert.match(es, /Tu siguiente paso: no se subió nada/);
@@ -587,7 +587,7 @@ test('run_failed_early: the run failed before it decided, in both languages, wit
   assert.equal(en, '@persona-b The run failed before it could decide what to do (job status: failure), so nothing was built. Read the log to see why: https://example.test/run/1. When the cause is fixed, apply `relevo:go` so that the cloud builds it again, or run `/relevo:go 12` on your machine.');
   const es = renderMessage('run_failed_early', { ...RUN, job_status: 'failure' }, 'es');
   assert.match(es, /^@persona-b La ejecución falló antes de poder decidir/);
-  assert.match(es, /`relevo:go`.*`\/relevo:go 12 --retry`/);
+  assert.match(es, /`relevo:go`.*`\/relevo:go 12`/);
   assert.doesNotMatch(renderMessage('run_failed_early', { issue: 12, job_status: 'failure', run: 'u' }, 'en'), /@/, 'nobody is mentioned when there is no assignee');
 });
 
@@ -662,8 +662,8 @@ test('Scenario: The branch holds a checkpoint / no checkpoint - kept says that r
   [withCheckpoints, none, unknown, renderMessage('run_no_outcome', kept, 'es'), renderMessage('run_no_outcome', { ...kept, checkpoints: 2 }, 'es')]
     .forEach((text) => {
       assert.doesNotMatch(text, fromStart);
-      assert.match(text, /--resume/);
-      assert.match(text, /--retry/, 'the way to start over is named');
+      assert.doesNotMatch(text, /--resume|--retry/, 'go with no flag chooses');
+      assert.match(text, /the same command says what to do|el mismo comando dice qué hacer/, 'the case that cannot be continued is named');
     });
   // The run that was not on the branch of the issue has nothing to resume from: there "from the start" is true.
   assert.match(renderMessage('run_no_outcome', { ...kept, rescue_branch: 'rescue/feature/12-x' }, 'en'), /build from the start/);

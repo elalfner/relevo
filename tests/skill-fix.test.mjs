@@ -106,8 +106,7 @@ test('Scenario: Nothing the developer can fix - fix does not retry, stashes the 
 
 test('Scenario: Branch with only the specification - fix stops and says to start again', () => {
   assert.match(body, /branch-work\.mjs --base <base> --change <change>/);
-  assert.match(body, /delete the remote branch and then build the issue again, with the label relevo:go where the cloud builds or with `\/relevo:go <issue> --retry` on a machine/);
-  assert.match(body, /never by applying relevo:ready again/);
+  assert.match(body, /change nothing, show the `line` of the recovery and stop \(never tell the person to apply relevo:ready again\)/);
   assert.match(body, /`<change>` is the name of the folder, `<issue>-<slug>`, not its path/);
 });
 

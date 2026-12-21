@@ -37,7 +37,7 @@ test('inside a worktree without a state folder, or anywhere else, it returns non
 
 test('it never throws', () => {
   assert.equal(progressDir({ env: {}, cwd: '/home/me/code/.relevo-worktrees/shop-42', exists: () => { throw new Error('x'); } }), null);
-  assert.equal(progressDir({ env: undefined, cwd: undefined }), null);
+  assert.equal(progressDir({ env: undefined, cwd: undefined, exists: () => false }), null);
 });
 
 test('with the real file system', () => {

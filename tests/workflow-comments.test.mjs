@@ -86,7 +86,7 @@ function run(which, { language = 'en', env = {}, renderAt = which === 0 ? '.rele
 test('Scenario: A run ends without a result, in Spanish - the comment of the decide job is in Spanish, with the same commands and labels', () => {
   const es = run(0, { language: 'es' });
   assert.match(es.body, /^@ana La ejecución falló antes de poder decidir qué hacer \(estado del job: failure\)/);
-  assert.match(es.body, /pon `relevo:go` para que la nube lo construya de nuevo, o ejecuta `\/relevo:go 12 --retry`/);
+  assert.match(es.body, /pon `relevo:go` para que la nube lo construya de nuevo, o ejecuta `\/relevo:go 12`/);
   assert.match(es.edits, /--add-label relevo:build-failed/);
   const en = run(0, { language: 'en' });
   assert.match(en.body, /^@ana The run failed before it could decide what to do \(job status: failure\), so nothing was built\./);
@@ -124,11 +124,11 @@ test('Scenario: A usage limit - says that nothing is wrong with the code, in the
 
 test('Scenario: The work was kept - the comment names the branch and the next step, in both languages, and a rescue branch is not the one fix reads', () => {
   const kept = { RESCUE_STATE: 'kept', RESCUE_BRANCH: 'feature/12-x' };
-  assert.match(run(1, { language: 'es', env: kept }).body, /guardó en la rama `feature\/12-x`.*Ejecuta `\/relevo:go 12 --resume`/);
-  assert.match(run(1, { language: 'en', env: kept }).body, /kept on the branch `feature\/12-x`.*Run `\/relevo:go 12 --resume`/);
+  assert.match(run(1, { language: 'es', env: kept }).body, /guardó en la rama `feature\/12-x`.*Ejecuta `\/relevo:go 12`/);
+  assert.match(run(1, { language: 'en', env: kept }).body, /kept on the branch `feature\/12-x`.*Run `\/relevo:go 12`/);
   const own = run(1, { language: 'es', env: { RESCUE_STATE: 'kept', RESCUE_BRANCH: 'rescue/feature/12-x' } });
   assert.match(own.body, /una rama aparte/);
-  assert.doesNotMatch(own.body, /relevo:fix|--resume/);
+  assert.doesNotMatch(own.body, /relevo:fix|--resume|to continue it|para continuarlo/);
 });
 
 test('what the rescue did with work that was not kept is added after the sentence, in the language of the repository', () => {

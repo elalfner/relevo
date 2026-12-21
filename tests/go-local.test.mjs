@@ -725,7 +725,7 @@ test('Scenario: the runner ends with an error and the worktree has work - it is 
   assert.equal(rescue.seen[0].worktree, '/home/me/code/.relevo-worktrees/shop-42');
   assert.deepEqual(tracker.calls, [{ n: '42', ...FAILED }]);
   assert.equal(r.removed, false, 'the worktree stays for inspection');
-  assert.match(r.messages.join('\n'), /build-failed; continue it with go-local\.mjs 42 --resume/);
+  assert.match(r.messages.join('\n'), /build-failed; continue it with \/relevo:go 42 --local\./);
 });
 
 test('Scenario: the runner ends with an error and the worktree is clean - nothing is committed and the issue still moves to build-failed', async () => {
