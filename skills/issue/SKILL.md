@@ -153,7 +153,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/issue/references/update.md` and follow it. It
 - Never apply `ready` or any other Relevo label except `ready` and `go` after the separate question of step 7 is answered with a clear choice, and never remove one except `ready`, which the tracker removes for `--withdraw-approval`, when the person agrees to withdraw the approval to edit.
 - Never create an issue before the person approved it and the check passed.
 - Never edit an issue that `can-edit-issue.mjs` refuses, and never edit before approval and a fresh read of its labels. Pass `--withdraw-approval` to `tracker.mjs issue-edit-body` only after the person agreed to withdraw the approval; without it the tracker refuses to edit a `ready` issue.
-- Never change the title, milestone or assignee of an existing issue, nor its labels except the swap offered in the update flow and the withdrawal of `ready` the person agreed to.
+- Never change the milestone or assignee of an existing issue, nor its title except as the update flow allows (a clear yes, and no branch `feature/<n>-*`), nor its labels except the swap offered in the update flow and the withdrawal of `ready` the person agreed to.
 - Never invent scenarios, edge cases, endpoints or data.
 - Never put credentials, tokens or personal data in an issue.
 - Never put anything in `Documentation` except glossary entries and decision records, and never change the wording the person agreed.

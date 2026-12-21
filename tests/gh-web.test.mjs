@@ -331,6 +331,8 @@ test('a body sent on stdin with --body-file - reaches the REST version of issue 
   assert.equal(JSON.parse(calls[0].input).body, 'the body\n');
   remote(['issue', 'edit', '9', '--body-file', '-', '--repo', 'o/r'], 'edited');
   assert.equal(JSON.parse(calls.at(-1).input).body, 'edited');
+  remote(['issue', 'edit', '9', '--title', 'New title', '--body-file', '-', '--repo', 'o/r'], 'edited again');
+  assert.deepEqual(JSON.parse(calls.at(-1).input), { title: 'New title', body: 'edited again' }, 'title and body in one REST patch');
 });
 
 test('in a remote session a comment is created and edited with the real gh api, and a refusal comes back with its reason', () => {

@@ -112,6 +112,18 @@ test('Scenario: the answers have the shape the rules take unchanged', () => {
   rmSync(dir, { recursive: true });
 });
 
+test('issueEdit rewrites the first heading and keeps the rest, and a body alone keeps the title', () => {
+  const dir = repo();
+  const t = filesBackend({ repoRoot: dir });
+  make(t);
+  const before = t.issueGet(1);
+  t.issueEdit(1, { title: 'Another title' });
+  assert.deepEqual([t.issueGet(1).title, t.issueGet(1).body], ['Another title', before.body]);
+  t.issueEdit(1, { body: `${GOOD}\n- more\n` });
+  assert.equal(t.issueGet(1).title, 'Another title');
+  rmSync(dir, { recursive: true });
+});
+
 test('Scenario: the hash is stored when ready is applied and an edit afterwards is caught', () => {
   const dir = repo();
   const t = filesBackend({ repoRoot: dir });
