@@ -6,6 +6,7 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- **The daily digest is installed only when `digest.issue` is set (#289).** `/relevo:init` adds `relevo-digest.yml` only with `digest.issue` in `relevo.yml`; without it the digest had nowhere to post and failed on every working day that something was waiting (18 of 34 runs in one project). A `relevo-digest.yml` that exists without the key gets a manual task that says it is not needed and that you can delete it or set `digest.issue`; `init` deletes nothing. `/relevo:doctor` warns that the digest workflow is missing only when `digest.issue` is set. A digest installed by hand without the key still ends with the same error.
 - **The queue runs only on events that can free a slot, and looks every 2 hours (#288).** The `requeue` job of `relevo-queue` runs for an issue closed, `building` or `built` removed, `urgent` added, a dispatch and the schedule (`41 */2 * * *`, instead of every 30 minutes); every other label change skips it and is billed nothing. `/relevo:init` writes the effective names of those three labels into the condition and reports the file as not up to date when `labels` changes. The waits of a usage-limit retry stay, as minimum waits. A repository gets the change when `/relevo:init` updates its `relevo-queue.yml`.
 
 ### Added
