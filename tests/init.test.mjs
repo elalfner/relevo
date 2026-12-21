@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { REQUIRED_SKILLS, WEB_HOOK_COMMAND, WEB_PLUGIN_HOOK_COMMAND, WORKFLOW_FILES, recommendedSkillFacts } from '../scripts/lib/doctor.mjs';
-import { mergeWebHook, pluginCommandAtLocalScope, applyPlan, manualChecklist, planInit, pushScopeBody, renderConfig, renderPlan, rulesetBody, skipItems } from '../scripts/lib/init.mjs';
+import { mergeWebHook, pluginCommandAtLocalScope, applyPlan, manualChecklist, planInit, pushScopeBody, renderConfig, renderPlan, rulesetBody, skipItems, queueLabels } from '../scripts/lib/init.mjs';
 import { labelDefinitions } from '../scripts/lib/labels.mjs';
 import { claudeProposal, mergeAgyDenials, mergeClaudeDenials, missingClaudeEntries, restrictedFacts } from '../scripts/lib/restricted-settings.mjs';
 import { restrictedList } from '../scripts/lib/restricted-paths.mjs';
@@ -1472,4 +1472,13 @@ test('Scenario: Init scopes Claude-only items to repositories where Claude Code 
     assert.equal(get(claudeOnly, id).status, 'todo');
   }
   assert.equal(get(claudeOnly, 'install.restricted-deny.antigravity'), undefined);
+});
+
+test('Scenario: renamed labels - the condition of the requeue job names the effective labels', () => {
+  const text = queueLabels(workflows['relevo-queue.yml'], { building: 'wip', built: 'done', urgent: 'asap' });
+  assert.match(text, /github\.event\.label\.name == 'wip'/);
+  assert.match(text, /github\.event\.label\.name == 'done'/);
+  assert.match(text, /github\.event\.label\.name == 'asap'/);
+  assert.doesNotMatch(text, /relevo:(building|built|urgent)'\)/);
+  assert.equal(queueLabels(workflows['relevo-queue.yml'], {}), workflows['relevo-queue.yml']);
 });

@@ -4,6 +4,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **The queue runs only on events that can free a slot, and looks every 2 hours (#288).** The `requeue` job of `relevo-queue` runs for an issue closed, `building` or `built` removed, `urgent` added, a dispatch and the schedule (`41 */2 * * *`, instead of every 30 minutes); every other label change skips it and is billed nothing. `/relevo:init` writes the effective names of those three labels into the condition and reports the file as not up to date when `labels` changes. The waits of a usage-limit retry stay, as minimum waits. A repository gets the change when `/relevo:init` updates its `relevo-queue.yml`.
+
 ### Added
 
 - **`/relevo:issue <n>` can change the title too (#299).** An update can set a new title under the rules of the text (no lifecycle label, `needs-spec`, or `ready` after its approval is withdrawn): the person asks for it, or `issue` proposes one when the new text no longer fits, shows "current title → new title" next to the changes of the text, and one yes covers both; changing only the title leaves the text as it was. The new title passes the check of a created issue (72 characters, no emoji, no credential). An issue that already has a branch `feature/<n>-*`, or whose branches cannot be read, keeps its title and the text still updates. `tracker.mjs` gets `issue-edit <n> [--title t] [--body-file f] [--withdraw-approval]`, which writes both in one step with at most one withdrawal of `ready`, for GitHub, `tracker: files` and web sessions; `issue-edit-body` is unchanged.

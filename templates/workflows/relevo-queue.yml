@@ -2,8 +2,10 @@
 # Relevo: re-evaluates the queue and starts the issues that are now eligible.
 # Copy to .github/workflows/relevo-queue.yml next to relevo-go.yml (it starts builds through that workflow).
 #
-# Two jobs. `requeue` runs when an issue is closed or its labels change (a merge, a built issue leaving that state) and on a
-# schedule, so a lost event does not stall the queue. It acts on `queued` and `blocked` issues, and on a `ready` issue whose
+# Two jobs. `requeue` runs only on the events that can free a place for a waiting issue: an issue closed, `relevo:building` or
+# `relevo:built` removed, `relevo:urgent` added, a dispatch (from go and ship) and a schedule every 2 hours, so a lost event does not
+# stall the queue. Any other label change skips the job at its condition and is not billed. `/relevo:init` writes the names of
+# these three labels from `labels` in relevo.yml into the condition, so renamed labels still run it. It acts on `queued` and `blocked` issues, and on a `ready` issue whose
 # `relevo:go` label is older than 15 minutes (a request nobody answered: the cloud was paused, or the run was lost); a `ready`
 # issue with no go label is approved and waits for a decision, so it is left alone. Needs a relevo.yml at the repository root.
 # `withdraw` runs when the title or body of an issue is edited: an issue that is `ready`, `queued` or `blocked` loses its
@@ -26,7 +28,7 @@ on:
   issues:
     types: [closed, labeled, unlabeled, edited]
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '41 */2 * * *'
   workflow_dispatch:
 
 permissions:
@@ -38,7 +40,11 @@ permissions:
 jobs:
   requeue:
     # Paused together with the go workflow by the repository variable RELEVO_CLOUD_GO set to `off`. An edit is answered by `withdraw`.
-    if: github.event.action != 'edited' && vars.RELEVO_CLOUD_GO != 'off'
+    if: >-
+      github.event.action != 'edited' && vars.RELEVO_CLOUD_GO != 'off' &&
+      (github.event_name != 'issues' || github.event.action == 'closed' ||
+      (github.event.action == 'unlabeled' && (github.event.label.name == 'relevo:building' || github.event.label.name == 'relevo:built')) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'relevo:urgent'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # One evaluation at a time; a second one waits and then sees the first one's labels.
