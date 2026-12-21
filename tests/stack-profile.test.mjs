@@ -728,3 +728,16 @@ test('Scenario: No default - no stack of the plugin sets review.prepare', () => 
   const dir = new URL('../stacks/', import.meta.url);
   readdirSync(dir).filter((f) => f.endsWith('.md')).forEach((f) => assert.equal(parseProfile(readFileSync(new URL(f, dir), 'utf8')).profile.review.prepare, undefined, f));
 });
+
+test('Scenario: Shipped Node and Astro profiles resolve for a platform and keep their commands and interface', () => {
+  const read = (p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } };
+  const node = resolveProfile({ platform: { stack: 'node', path: '.' }, pluginRoot: PLUGIN_ROOT, read });
+  assert.equal(node.ok, true, JSON.stringify(node.errors));
+  assert.equal(node.profile.commands.test, 'npm test');
+  assert.equal(node.profile.interface, 'none');
+  const astro = resolveProfile({ platform: { stack: 'astro', path: 'website', checks: { test: 'npm run build -- --silent' } }, pluginRoot: PLUGIN_ROOT, read });
+  assert.equal(astro.ok, true, JSON.stringify(astro.errors));
+  assert.equal(astro.profile.interface, 'web');
+  assert.equal(astro.profile.commands.test, 'npm run build -- --silent');
+  assert.equal(astro.profile.commands.analyze, 'npx --no-install astro check');
+});
