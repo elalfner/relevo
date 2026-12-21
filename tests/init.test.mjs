@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { REQUIRED_SKILLS, WEB_HOOK_COMMAND, WEB_PLUGIN_HOOK_COMMAND, WORKFLOW_FILES, recommendedSkillFacts } from '../scripts/lib/doctor.mjs';
-import { suggestedLimits, mergeWebHook, pluginCommandAtLocalScope, applyPlan, manualChecklist, planInit, pushScopeBody, renderConfig, renderPlan, rulesetBody, skipItems, queueLabels } from '../scripts/lib/init.mjs';
+import { quickAnswers, suggestedLimits, mergeWebHook, pluginCommandAtLocalScope, applyPlan, manualChecklist, planInit, pushScopeBody, renderConfig, renderPlan, rulesetBody, skipItems, queueLabels } from '../scripts/lib/init.mjs';
 import { labelDefinitions } from '../scripts/lib/labels.mjs';
 import { claudeProposal, mergeAgyDenials, mergeClaudeDenials, missingClaudeEntries, restrictedFacts } from '../scripts/lib/restricted-settings.mjs';
 import { restrictedList } from '../scripts/lib/restricted-paths.mjs';
@@ -1569,4 +1569,26 @@ test('Scenario: Existing digest with digest.issue - it is checked and updated as
   assert.equal(get(plan(withDigest(7), same), DIGEST).status, 'ok');
   const edited = { ...empty(), workflows: { ...empty().workflows, 'relevo-digest.yml': `${workflows['relevo-digest.yml']}# mine\n` } };
   assert.equal(get(plan(withDigest(7), edited, true), DIGEST).status, 'differs');
+});
+
+test('Scenario: The quick setup takes defaults - empty team, no review, claude, and the limits of an API key', () => {
+  const answers = quickAnswers({ platforms: { app: { stack: 'flutter', path: '.', targets: ['android'] } }, language: 'es', secrets: ['ANTHROPIC_API_KEY'] });
+  assert.deepEqual([answers.members, answers.specWriter, answers.reviewMode, answers.language, answers.agentBuild], [[], null, 'none', 'es', 'claude']);
+  const { ok, config, errors } = loadConfig(renderConfig(template, answers));
+  assert.ok(ok, JSON.stringify(errors));
+  assert.deepEqual([config.team.members, config.team.spec_writer, config.review.mode, config.limits.run_max_turns, config.limits.run_max_cost], [[], null, 'none', 100, 5]);
+});
+
+test('Scenario: The quick setup with a subscription token - no limits and one agent at a time', () => {
+  const answers = quickAnswers({ platforms: { app: { stack: 'vue', path: '.' } }, secrets: ['CLAUDE_CODE_OAUTH_TOKEN'] });
+  const { ok, config } = loadConfig(renderConfig(template, answers));
+  assert.ok(ok);
+  assert.equal(config.limits.concurrent_agents, 1);
+  assert.match(renderConfig(template, answers), /run_max_turns: none/);
+  assert.equal(answers.limits, 'without');
+  assert.equal(answers.concurrentAgents, 1);
+});
+
+test('Scenario: The quick setup with no secret uses an API key', () => {
+  assert.equal(quickAnswers({ platforms: { app: { stack: 'node', path: '.' } } }).credential, 'api_key');
 });
