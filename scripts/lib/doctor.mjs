@@ -744,7 +744,8 @@ function gatherPlatforms(f, p, tryRun) {
         const logName = resolved.profile.review?.log?.startsWith('docker:') ? resolved.profile.review.log.slice('docker:'.length).replaceAll('{project_id}', projectId ?? '') : null;
         const containers = running && logName ? tryRun(() => String(p.tool('docker', ['ps', '--format', '{{.Names}}'])).split('\n').map((n) => n.trim()).filter(Boolean), null) : null;
         entry.supabase = { config: hasConfig, running, projectId, logContainer: logName, logContainerFound: containers === null ? null : containers.includes(logName) };
-      } else if (adapter.supported && adapter.kind === 'api') {
+      } else if (adapter.supported && adapter.kind === 'api' && platform.stack === 'laravel') {
+        // Only Laravel reads vendor/ and phpunit.xml; node, nhost and a declared api adapter have no Composer or PHPUnit.
         const at = (file) => (platform.path === '.' || platform.path === '' ? file : `${platform.path}/${file}`);
         const xml = ['phpunit.xml', 'phpunit.xml.dist'].find((n) => p.exists(at(n)));
         entry.api = { vendor: p.exists(at('vendor/autoload.php')), database: testDatabase(xml ? tryRun(() => p.read(at(xml)), null) : null) };

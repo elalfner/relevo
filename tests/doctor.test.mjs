@@ -2278,6 +2278,11 @@ test('Scenario: Not a Laravel platform - doctor adds none of the api checks', ()
   assert.deepEqual(apiChecks(apiFacts({ platforms: AP_VUE, files: {} })).filter((r) => r.id.startsWith('review.api.')), []);
 });
 
+test('Scenario: Node platform - doctor adds none of the Laravel api checks', () => {
+  const r = apiChecks(apiFacts({ platforms: '  relevo:\n    stack: node\n    path: .\n', files: {} }));
+  assert.deepEqual(r.filter((x) => x.id.startsWith('review.api.')), []);
+});
+
 test('Scenario: Log path that matches nothing - doctor warns and names the setting; the default does not warn when storage exists', () => {
   const repoProfile = '---\nstack: laravel\nreview:\n  log: var/log/app.log\n---\n';
   const r = apiChecks(apiFacts({ files: { 'apps/api/vendor/autoload.php': '', '.relevo/stacks/laravel.md': repoProfile } }));
