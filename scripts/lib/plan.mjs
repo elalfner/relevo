@@ -285,7 +285,7 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
         return;
       }
       decision(issue, 'refuse', `the go label cannot be taken by this issue (${kind})`, {
-        comment: { kind, data: { issue: issue.number, ...(issue.go_by ? { actor: issue.go_by } : {}), ...(kind === 'go_already_built' ? { state: builtState(issue) } : {}) } },
+        comment: { kind, data: { issue: issue.number, ...(issue.go_by ? { actor: issue.go_by } : {}), ...(kind === 'go_already_built' ? { state: builtState(issue) } : {}), ...(kind === 'go_resume_stalled' ? { raise: stallOf(issue).raise.join(',') } : {}) } },
       });
       return;
     }

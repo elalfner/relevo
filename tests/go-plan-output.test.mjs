@@ -280,3 +280,18 @@ test('go-plan --can-ask: a local run offers to approve an edited text, and witho
   assert.equal(withdrawn.action, 'unapproved');
   assert.equal(withdrawn.comment.kind, 'approval_withdrawn');
 });
+
+test('Scenario: The workflow reads the limits from relevo.yml - the output carries the turn and cost limits, empty for none', () => {
+  const o = parse(plan().out);
+  assert.equal(o.max_turns, '100');
+  assert.equal(o.max_cost, '5');
+  writeFileSync(config, 'limits:\n  run_max_turns: none\n  run_max_cost: none\nteam:\n  spec_writer: persona-a\n  members: [persona-a, persona-b]\n');
+  try {
+    const off = parse(plan().out);
+    assert.equal(off.action, 'start');
+    assert.equal(off.max_turns, '');
+    assert.equal(off.max_cost, '');
+  } finally {
+    writeFileSync(config, 'limits:\n  run_max_cost: 5\nteam:\n  spec_writer: persona-a\n  members: [persona-a, persona-b]\n');
+  }
+});

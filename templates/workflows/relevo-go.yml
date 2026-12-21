@@ -11,8 +11,8 @@
 #
 # Needs: a model credential secret (ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN), and a relevo.yml at the
 # repository root.
-# Keep the numbers in claude_args in line with limits.run_max_turns and limits.run_max_cost.
-# Where the numbers disagree the lower one wins, so this file can only make a run cheaper than relevo.yml says.
+# The turn and cost limits of claude_args are read from relevo.yml by the `decide` job: nothing to edit here. A limit that is
+# `none` in relevo.yml passes no flag, so no turn or cost limit stops the run (the time limit still does).
 
 # Runner: `runs-on` comes from `runner.labels` in relevo.yml (`/relevo:init` writes it into this file, `/relevo:doctor` checks it),
 # except the `build` job, which takes `runner.build_labels` when that is set: it is the only heavy job, so the runners that carry
@@ -81,6 +81,9 @@ jobs:
       platform: ${{ steps.plan.outputs.platform }}
       stack: ${{ steps.plan.outputs.stack }}
       path: ${{ steps.plan.outputs.path }}
+      # The turn and cost limits of relevo.yml (empty for `none`): the agent step turns them into flags.
+      max_turns: ${{ steps.plan.outputs.max_turns }}
+      max_cost: ${{ steps.plan.outputs.max_cost }}
     steps:
       # The repository holds relevo.yml; the plugin holds the scripts that apply the gates.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -603,8 +606,8 @@ jobs:
             }
           # relevo:restricted end
           claude_args: >-
-            --max-turns 100
-            --max-budget-usd 5
+            ${{ needs.decide.outputs.max_turns && format('--max-turns {0}', needs.decide.outputs.max_turns) || '' }}
+            ${{ needs.decide.outputs.max_cost && format('--max-budget-usd {0}', needs.decide.outputs.max_cost) || '' }}
             --plugin-dir ${{ runner.temp }}/relevo
             --allowedTools "Bash,Read,Write,Edit,Glob,Grep,Task"
             --disallowedTools "WebFetch,WebSearch,Bash(curl:*),Bash(wget:*)"

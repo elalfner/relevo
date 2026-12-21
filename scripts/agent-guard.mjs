@@ -7,6 +7,7 @@
 //       [--max-turns <n>] [--max-tokens <n>] [--github-output <file>] [--agy <path>]
 //       starts `agy -p` under the limits and writes the summary of the run (the same shape that run-usage.mjs reads).
 //       The limits are limits.run_max_turns and limits.run_max_tokens of relevo.yml; a flag can only make one lower.
+//       `limits.run_max_turns: none` means no limit of steps (limits.run_max_tokens still stops the agent).
 // exit codes of `run`: 0 success, 1 the agent failed, 10 a tool was refused, 11 turn limit, 12 token limit, 13 time limit,
 // 14 no result; 2 bad usage. The agent's output is never printed: the log has one line per step, and the final answer.
 import { spawn } from 'node:child_process';
@@ -34,7 +35,11 @@ const positive = (name, fallback = null) => {
   if (!Number.isFinite(v) || v <= 0) usage(`--${name} must be a number greater than zero${fallback === null ? '' : ' (or set it in relevo.yml)'}`);
   return v;
 };
-const lower = (flag, fromConfig) => (arg(flag) === undefined || fromConfig === null ? positive(flag, fromConfig) : Math.min(positive(flag), fromConfig));
+const NO_LIMIT = Symbol('none');
+const lower = (flag, fromConfig) => {
+  if (fromConfig === NO_LIMIT) return arg(flag) === undefined ? null : positive(flag);
+  return arg(flag) === undefined || fromConfig === null ? positive(flag, fromConfig) : Math.min(positive(flag), fromConfig);
+};
 
 if (mode === 'settings') {
   const out = arg('out');
@@ -84,7 +89,8 @@ if (mode === 'run') {
     if (!existsSync(configPath)) usage(`relevo.yml not found at ${configPath}`);
     const loaded = loadConfig(readFileSync(configPath, 'utf8'));
     if (!loaded.ok) usage(`relevo.yml is invalid:\n${loaded.errors.map((e) => `  ${e.message}`).join('\n')}`);
-    fromConfig = { turns: loaded.config.limits.run_max_turns ?? null, tokens: loaded.config.limits.run_max_tokens ?? null };
+    // `none` in the turns (null once loaded) is no limit of steps; a flag can still set one.
+    fromConfig = { turns: loaded.config.limits.run_max_turns ?? NO_LIMIT, tokens: loaded.config.limits.run_max_tokens ?? null };
     mainFromConfig = agentsFor(loaded.config, 'antigravity').main ?? null;
   }
   const limits = { turns: lower('max-turns', fromConfig.turns), tokens: lower('max-tokens', fromConfig.tokens), minutes: positive('timeout-minutes') };

@@ -117,6 +117,14 @@ export function resolveCredential({ answer = null, secrets = null, installed = n
   return { credential: 'api_key', source: 'default' };
 }
 
+/**
+ * What `init` suggests for the one question about limits: "without" for a subscription token, whose cost is notional,
+ * and "with" for an API key and for any credential it cannot know. The person confirms or changes it.
+ */
+export function suggestedLimits(credential) {
+  return credential === 'subscription' ? 'without' : 'with';
+}
+
 export const DEFAULT_RUNNER = ['ubuntu-latest'];
 
 const runsOnValue = (list) => (list.length === 1 ? list[0] : `[${list.join(', ')}]`);
@@ -250,7 +258,12 @@ export function renderConfig(template, answers = {}) {
     out = out.replace(/^(\s*)run_max_cost:[^\n]*$/m, '$1run_max_tokens: 2000000          # REQUIRED with agent.build antigravity: tokens per unattended run; choose your own');
     out = `${out.trimEnd()}\n\n# Which agent builds in the cloud: claude (the default) or antigravity.\nagent:\n  build: antigravity\n`;
     if (answers.runMaxTokens !== undefined) out = set(out, 'run_max_tokens', answers.runMaxTokens);
-  } else if (answers.runMaxCost !== undefined) out = set(out, 'run_max_cost', answers.runMaxCost);
+  } else if (answers.limits !== 'without' && answers.runMaxCost !== undefined) out = set(out, 'run_max_cost', answers.runMaxCost);
+  // "Without limit" turns the turns and the cost off together: only the time limit (and, with Antigravity, the tokens) stop a run.
+  if (answers.limits === 'without') {
+    out = set(out, 'run_max_turns', 'none');
+    if (answers.agentBuild !== 'antigravity') out = set(out, 'run_max_cost', 'none');
+  }
   if (answers.language) out = set(out, 'language', answers.language);
   // The commented example of the template becomes the setting; the default runner leaves the template as it is.
   const ownLabels = answers.runnerLabels && !(answers.runnerLabels.length === 1 && answers.runnerLabels[0] === DEFAULT_RUNNER[0]) ? answers.runnerLabels : null;

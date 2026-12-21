@@ -10,6 +10,8 @@ import { platformsBlock } from './init.mjs';
 export const ISSUES_KEEP = '.relevo/issues/.gitkeep';
 export const DEFAULT_COST = 5;
 export const DEFAULT_TOKENS = 2000000;
+// `--local` cannot know which credential a person uses, so "with limits" is the safe suggestion (the question is still asked).
+export const SUGGESTED_LIMITS = 'with';
 export const LOCAL_TOOLS = ['claude', 'antigravity'];
 const item = (id, status, description, extra = {}) => ({ id, status, description, ...extra });
 
@@ -23,7 +25,7 @@ function normalizeTools(tools) {
 }
 
 /** The relevo.yml of a local project: one person, `files`, the prototype depth and the limit(s) for the chosen tool(s). */
-export function renderLocalConfig({ base, tools = ['claude'], cost = null, tokens = null, language, platforms }) {
+export function renderLocalConfig({ base, tools = ['claude'], cost = null, tokens = null, limits = 'with', language, platforms }) {
   const chosen = normalizeTools(tools);
   const usesClaude = chosen.includes('claude');
   const usesAntigravity = chosen.includes('antigravity');
@@ -43,7 +45,9 @@ export function renderLocalConfig({ base, tools = ['claude'], cost = null, token
     // A browser has no manual review: without an autopilot level `/relevo:review` stops at its preflight.
     ...(Object.values(platforms ?? {}).some((p) => (p.targets ?? []).includes('web')) ? ['review:', '  autopilot: precheck   # a browser has no manual review; precheck drives the checks and you confirm each line'] : []),
     'limits:',
-    ...(usesClaude ? [`  run_max_cost: ${cost}      # US dollars per unattended run`] : []),
+    // "Without limit": the turns and the cost are `none`; only the time limit and the quota of the account stop a run.
+    ...(limits === 'without' ? ['  run_max_turns: none      # no limit of turns for an unattended run'] : []),
+    ...(usesClaude ? [limits === 'without' ? '  run_max_cost: none      # no limit of cost for an unattended run' : `  run_max_cost: ${cost}      # US dollars per unattended run`] : []),
     ...(usesAntigravity ? [`  run_max_tokens: ${tokens}   # tokens per unattended run`] : []),
     `language: ${language}`,
     '',
@@ -53,7 +57,7 @@ export function renderLocalConfig({ base, tools = ['claude'], cost = null, token
 /**
  * @param {{ facts: { isRepo: boolean, hasCommit: boolean, branch: string|null, configText: string|null, config: object|null,
  *   issuesKeep: boolean, gitignoreText: string|null, openspec: string|null, openspecRoot: boolean, skills: Record<string, boolean> },
- *   answers: { platforms?: object, tools?: string[], cost?: number, tokens?: number, language?: string, base?: string } }} input
+ *   answers: { platforms?: object, tools?: string[], limits?: 'with'|'without', cost?: number, tokens?: number, language?: string, base?: string } }} input
  * @returns {{ items: object[], questions: string[], blocked: boolean }}  `questions` are the answers the plan still needs.
  */
 export function planLocalInit({ facts, answers = {} }) {
@@ -74,13 +78,15 @@ export function planLocalInit({ facts, answers = {} }) {
   } else {
     const tools = normalizeTools(answers.tools);
     const platforms = answers.platforms;
+    const limits = answers.limits ?? SUGGESTED_LIMITS;
+    if (!['with', 'without'].includes(limits)) throw new Error('limits must be "with" or "without"');
     const cost = answers.cost ?? null;
     const tokens = answers.tokens ?? null;
     if (!platforms || Object.keys(platforms).length === 0) questions.push('platforms');
-    if (tools.includes('claude') && cost === null) questions.push('cost');
+    if (tools.includes('claude') && limits === 'with' && cost === null) questions.push('cost');
     if (tools.includes('antigravity') && tokens === null) questions.push('tokens');
     if (questions.length === 0) {
-      const text = renderLocalConfig({ base, tools, cost, tokens, language: answers.language ?? 'en', platforms });
+      const text = renderLocalConfig({ base, tools, cost, tokens, limits, language: answers.language ?? 'en', platforms });
       const check = loadConfig(text);
       if (!check.ok) throw new Error(`the relevo.yml of a local project is not valid: ${check.errors.map((e) => e.message).join('; ')}`);
       items.push(item('config.write', 'todo', `Write relevo.yml (tracker files, base branch ${base}, depth prototype)`, { path: 'relevo.yml', text }));

@@ -156,7 +156,7 @@ If the machine has no browser automation, nothing was checked and `think` says s
 
 - With an API key, `limits.run_max_cost` is a real ceiling on spending; with a subscription it is only notional and the controls are `limits.run_max_turns` and a low `limits.concurrent_agents`.
 - Every cloud run leaves a comment with its turns, cost and tokens when the log has them.
-- A run that reaches its turn or cost limit stops and the issue is `build-failed` with the reason.
+- A run that reaches its turn or cost limit stops and the issue is `build-failed` with the reason. Both limits can be set to `none` in `relevo.yml` (or with the question of `/relevo:init`); the time limit still stops a run.
 
 ## Public repositories
 

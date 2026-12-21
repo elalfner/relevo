@@ -169,3 +169,29 @@ test('Scenario: The limits cannot be read - no times are given', () => {
   assert.equal(noClock.json.soft_limit_at, null);
   assert.equal(noClock.json.hard_stop_at, null);
 });
+
+test('Scenario: Many turns with no limit - with none the guard launches on, and the minutes still stop it', () => {
+  const dir = progress();
+  record(dir, 'relevo:dev', 120);
+  const off = check(dir, ['--max-turns', 'none', '--max-minutes', '50']);
+  assert.equal(off.code, 0);
+  assert.equal(off.json.stop, false);
+  assert.equal(off.json.max_turns, null);
+  assert.equal(off.json.subagent_turns, 121);
+  assert.deepEqual(off.json.notes, []);
+  const now = Date.now();
+  recordPhase(dir, { phase: 'planning' }, now - 61 * 60000);
+  const late = check(dir, ['--max-turns', 'none', '--max-minutes', '50']);
+  assert.equal(late.code, 1);
+  assert.equal(late.json.reason, 'minutes');
+});
+
+test('Scenario: Many turns with no limit - none in relevo.yml is read from the file', () => {
+  const dir = progress();
+  record(dir, 'relevo:dev', 120);
+  const file = join(dir, 'relevo.yml');
+  writeFileSync(file, 'limits:\n  run_max_turns: none\n  run_max_cost: none\n');
+  const r = check(dir, ['--config', file]);
+  assert.equal(r.code, 0);
+  assert.equal(r.json.max_turns, null);
+});

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { REQUIRED_SKILLS, WEB_HOOK_COMMAND, WEB_PLUGIN_HOOK_COMMAND, WORKFLOW_FILES, recommendedSkillFacts } from '../scripts/lib/doctor.mjs';
-import { mergeWebHook, pluginCommandAtLocalScope, applyPlan, manualChecklist, planInit, pushScopeBody, renderConfig, renderPlan, rulesetBody, skipItems, queueLabels } from '../scripts/lib/init.mjs';
+import { suggestedLimits, mergeWebHook, pluginCommandAtLocalScope, applyPlan, manualChecklist, planInit, pushScopeBody, renderConfig, renderPlan, rulesetBody, skipItems, queueLabels } from '../scripts/lib/init.mjs';
 import { labelDefinitions } from '../scripts/lib/labels.mjs';
 import { claudeProposal, mergeAgyDenials, mergeClaudeDenials, missingClaudeEntries, restrictedFacts } from '../scripts/lib/restricted-settings.mjs';
 import { restrictedList } from '../scripts/lib/restricted-paths.mjs';
@@ -37,6 +37,47 @@ test('renderConfig fills the template from the answers and the result validates'
   assert.equal(config.limits.run_max_cost, 5);
   assert.match(text, /# integration branch/, 'the template comments are kept');
   assert.ok(!/ANTHROPIC|sk-ant/.test(text), 'no credential in the configuration');
+});
+
+test('Scenario: With limits - the turn limit is 100 and the cost limit is the one asked', () => {
+  const { ok, config } = loadConfig(renderConfig(template, { ...ANSWERS, limits: 'with', runMaxCost: 12 }));
+  assert.ok(ok);
+  assert.equal(config.limits.run_max_turns, 100);
+  assert.equal(config.limits.run_max_cost, 12);
+});
+
+test('Scenario: Without limit - the new relevo.yml has none in the turns and the cost, and it validates', () => {
+  const text = renderConfig(template, { ...ANSWERS, limits: 'without' });
+  const { ok, config, errors } = loadConfig(text);
+  assert.ok(ok, JSON.stringify(errors));
+  assert.equal(config.limits.run_max_turns, null);
+  assert.equal(config.limits.run_max_cost, null);
+  assert.match(text, /run_max_turns: none/);
+  assert.match(text, /run_max_cost: none/);
+  assert.match(text, /run_max_minutes: 50/, 'the time limit stays');
+});
+
+test('Scenario: Without limit with Antigravity - the turns are none and the token limit stays', () => {
+  const { ok, config, errors } = loadConfig(renderConfig(template, { ...ANSWERS, agentBuild: 'antigravity', limits: 'without' }));
+  assert.ok(ok, JSON.stringify(errors));
+  assert.equal(config.limits.run_max_turns, null);
+  assert.equal(config.limits.run_max_tokens, 2000000);
+});
+
+test('Scenario: Suggestion by credential - without limit for a subscription token, with limits for an API key or an unknown one', () => {
+  assert.equal(suggestedLimits('subscription'), 'without');
+  assert.equal(suggestedLimits('api_key'), 'with');
+  assert.equal(suggestedLimits(null), 'with');
+  assert.equal(suggestedLimits(undefined), 'with');
+});
+
+test('Scenario: Existing relevo.yml - running init again does not change its limits', () => {
+  const given = 'limits:\n  run_max_cost: 7\n  run_max_turns: 30\n';
+  const facts = bare({ configText: given, config: loadConfig(given).config, labels: allLabels });
+  const items = planInit({ facts, answers: { ...ANSWERS, limits: 'without' }, templates, current: empty(), admin: true });
+  const config = get(items.items ?? items, 'config');
+  assert.equal(config.status, 'ok');
+  assert.equal(config.content, undefined);
 });
 
 test('renderConfig rejects answers that do not validate', () => {

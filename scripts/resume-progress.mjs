@@ -39,8 +39,9 @@ try {
     const loaded = existsSync(path) ? loadConfig(readFileSync(path, 'utf8')) : null;
     const limits = loaded?.ok ? loaded.config.limits : null;
     if (limits && madeNoProgress({ resumed: start !== null, reason: arg('reason'), doneAtStart: start, doneAtEnd: whole(arg('done')) })
-      && [limits.run_max_turns, limits.run_max_minutes, limits.run_max_cost].every((n) => typeof n === 'number' && n > 0)) {
-      answer = { stalled: true, limit_turns: limits.run_max_turns, limit_minutes: limits.run_max_minutes, limit_cost: limits.run_max_cost };
+      && [limits.run_max_turns, limits.run_max_minutes, limits.run_max_cost].every((n, i) => (typeof n === 'number' && n > 0) || (n === null && i !== 1))) {
+      // A limit that is `none` (null once loaded) is recorded as the word.
+      answer = { stalled: true, limit_turns: limits.run_max_turns ?? 'none', limit_minutes: limits.run_max_minutes, limit_cost: limits.run_max_cost ?? 'none' };
     }
     console.log(JSON.stringify(answer));
   } else {

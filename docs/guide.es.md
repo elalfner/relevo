@@ -156,7 +156,7 @@ Si la máquina no tiene automatización de navegador, no se revisó nada y `thin
 
 - Con una clave de API, `limits.run_max_cost` es un tope real de gasto; con una suscripción es solo nocional y los controles son `limits.run_max_turns` y un `limits.concurrent_agents` bajo.
 - Cada ejecución en la nube deja un comentario con sus turnos, costo y tokens cuando el log los tiene.
-- Una ejecución que alcanza su límite de turnos o de costo se detiene y el issue queda en `build-failed` con el motivo.
+- Una ejecución que alcanza su límite de turnos o de costo se detiene y el issue queda en `build-failed` con el motivo. Ambos límites se pueden poner en `none` en `relevo.yml` (o con la pregunta de `/relevo:init`); el límite de tiempo sigue deteniendo una ejecución.
 
 ## Repositorios públicos
 

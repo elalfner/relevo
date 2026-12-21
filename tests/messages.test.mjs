@@ -947,6 +947,23 @@ test('Scenario: A resume that made no progress - the comment says that resuming 
   assert.doesNotMatch(renderMessage('build_failed', LIMIT_STOP, 'en'), /relevo:stalled/, 'a resume that did progress writes no marker');
 });
 
+test('Scenario: Stopped by time with turns and cost off - the comment names only the time limit and the marker keeps none', () => {
+  const data = { ...LIMIT_STOP, stalled: true, limit_turns: 'none', limit_minutes: 50, limit_cost: 'none' };
+  const en = renderMessage('build_failed', data, 'en');
+  assert.match(en, /raise limits\.run_max_minutes \(50\) in relevo\.yml/);
+  assert.doesNotMatch(en, /run_max_turns|run_max_cost|\bnone\b(?![^<]*-->)/);
+  assert.match(en, /<!-- relevo:stalled \{"turns":"none","minutes":50,"cost":"none"\} -->$/);
+  assert.match(renderMessage('build_failed', data, 'es'), /sube limits\.run_max_minutes \(50\) en relevo\.yml/);
+  const one = renderMessage('build_failed', { ...data, limit_turns: 100 }, 'en');
+  assert.match(one, /limits\.run_max_turns \(100\) or limits\.run_max_minutes \(50\)/);
+});
+
+test('Scenario: A refused resume with turns and cost off - go_resume_stalled names only the limits that can be raised', () => {
+  const en = renderMessage('go_resume_stalled', { ...GO, raise: 'run_max_minutes' }, 'en');
+  assert.match(en, /raise limits\.run_max_minutes in relevo\.yml/);
+  assert.doesNotMatch(en, /run_max_turns|run_max_cost/);
+});
+
 test('Scenario: A run cut by the runner on the branch of the issue - the next step is --resume, and a branch of its own keeps the old text', () => {
   const kept = { ...RUN, situation: 'kept', rescue_branch: 'feature/12-x' };
   const en = renderMessage('run_no_outcome', kept, 'en');

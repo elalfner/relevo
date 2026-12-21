@@ -9,7 +9,7 @@ import { shortHash } from './issue-hash.mjs';
 import { stalledMarker } from './stalled-marker.mjs';
 import { commitMarker } from './qa-commit.mjs';
 import { pickLanguage, SUPPORTED_LANGUAGES } from './language.mjs';
-import { nextStep, nextStepPrefix } from './next-step.mjs';
+import { joinLimits, nextStep, nextStepPrefix } from './next-step.mjs';
 import { sharedWaitMarker } from './shared-wait.mjs';
 import { FIX_KINDS, recordMarker } from './qa-record.mjs';
 
@@ -241,7 +241,7 @@ export const CATALOG = {
     ],
     go_resume_stalled: [
       '#{{issue}} was not resumed, so the go label was removed: the last resume stopped at a limit without finishing a task, and no limit is higher than it was.',
-      'Your next step: raise `limits.run_max_turns`, `limits.run_max_minutes` or `limits.run_max_cost` in relevo.yml, or split the issue, and then apply go again.',
+      'Your next step: raise {{limits}} in relevo.yml, or split the issue, and then apply go again.',
       'Applied by: @{{actor}}',
     ],
     approval_withdrawn: [
@@ -521,7 +521,7 @@ export const CATALOG = {
     ],
     go_resume_stalled: [
       '#{{issue}} no se reanudó, así que se quitó la etiqueta go: la última reanudación se detuvo en un límite sin terminar ninguna tarea, y ningún límite es mayor que antes.',
-      'Tu siguiente paso: sube `limits.run_max_turns`, `limits.run_max_minutes` o `limits.run_max_cost` en relevo.yml, o parte el issue, y luego vuelve a poner go.',
+      'Tu siguiente paso: sube {{limits}} en relevo.yml, o parte el issue, y luego vuelve a poner go.',
       'Aplicada por: @{{actor}}',
     ],
     approval_withdrawn: [
@@ -869,14 +869,25 @@ const FINDING_CLASSES = ['fixable', 'input', 'spec', 'policy'];
 // Only work that was kept on the branch has a next step of its own for them.
 const isTrue = (v) => v === true || v === 'true';
 
+// The limits of a stalled resume that can be raised: the ones that are not `none` (null when nothing is known, which names all three).
+function stalledRaisable(values) {
+  if (!isTrue(values.stalled)) return null;
+  return [['run_max_turns', values.limit_turns], ['run_max_minutes', values.limit_minutes], ['run_max_cost', values.limit_cost]].filter(([, v]) => present(v) && String(v) !== 'none').map(([n]) => n);
+}
+
 // A resume that stopped at a limit with no task finished: what to say, and the hidden marker that the planner reads (stalled-marker.mjs).
 function stallParts(values, es) {
   if (!isTrue(values.stalled) || values.reason !== 'run limit reached') return { stall_line: '', stalled_marker: '' };
   for (const name of ['limit_turns', 'limit_minutes', 'limit_cost']) {
     if (!present(values[name])) throw new Error(`message "build_failed" needs "${name}" when the resume finished no task`);
   }
-  const marker = stalledMarker({ turns: Number(values.limit_turns), minutes: Number(values.limit_minutes), cost: Number(values.limit_cost) });
-  const limits = `limits.run_max_turns (${values.limit_turns}), limits.run_max_minutes (${values.limit_minutes}) ${es ? 'o' : 'or'} limits.run_max_cost (${values.limit_cost})`;
+  const asLimit = (v) => (String(v) === 'none' ? 'none' : Number(v));
+  const marker = stalledMarker({ turns: asLimit(values.limit_turns), minutes: Number(values.limit_minutes), cost: asLimit(values.limit_cost) });
+  // A limit that is `none` is not shown as a number and is not asked to be raised.
+  const named = [['turns', values.limit_turns], ['minutes', values.limit_minutes], ['cost', values.limit_cost]]
+    .filter(([, value]) => String(value) !== 'none')
+    .map(([name, value]) => `limits.run_max_${name} (${value})`);
+  const limits = named.length > 1 ? `${named.slice(0, -1).join(', ')} ${es ? 'o' : 'or'} ${named.at(-1)}` : named[0];
   return {
     stall_line: es
       ? `La ejecución reanudada no terminó ninguna tarea, así que reanudar de nuevo no ayudará: sube ${limits} en relevo.yml, o parte el issue.`
@@ -1177,10 +1188,13 @@ export function renderMessage(kind, data = {}, language = 'en') {
     values.missing = String(values.missing).split(/\r?\n/).map((l) => l.trim().replace(/^[-*+]\s+/, '')).filter((l) => l !== '').map((l) => `- ${l}`).join('\n');
   }
 
+  // The limits that a refused resume asks to raise: the names in `raise` (comma separated, as the planner gives them), or the three of them.
+  if (kind === 'go_resume_stalled') values.limits = joinLimits(present(values.raise) ? String(values.raise).split(',').map((n) => n.trim()).filter(Boolean) : null, language_);
+
   // The next step comes from one table. needs-spec depends on why the issue came back, build-failed on what the branch holds.
   if (STATE_OF[kind]) {
     const reason = kind === 'needs_spec' ? values.reason ?? 'missing' : kind === 'build_failed' ? values.recovery ?? (partialPush(values) ? 'partial' : null) ?? (strandedPush(values) ? strandedReason(values) : null) ?? classReason(values) ?? policyStop(values)?.next ?? buildFailedReason(values) : kind === 'toolchain_missing' ? 'toolchain' : kind === 'installed_missing' ? 'installed' : null;
-    const step = nextStep({ state: STATE_OF[kind], reason, issue: values.issue, language: language_, branch: present(values.branch) ? values.branch : null });
+    const step = nextStep({ state: STATE_OF[kind], reason, issue: values.issue, language: language_, branch: present(values.branch) ? values.branch : null, limits: kind === 'build_failed' ? stalledRaisable(values) : null });
     if (!present(values.command) && step.command) values.command = step.command;
     if (kind === 'toolchain_missing' || kind === 'installed_missing') values.next_line = `${nextStepPrefix(language_)}: ${step.hint}.`;
     if (kind === 'needs_spec') values.next_line = `${nextStepPrefix(language_)}: ${step.command}: ${step.hint}.`;
