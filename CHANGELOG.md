@@ -4,6 +4,24 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-21
+
+### Changed
+
+- **`/relevo:init` is a quick setup that finishes on its own (#341).** It detects the stack, asks one confirmation ("This project is Flutter, is that right?"), shows one short summary and takes one yes; everything else takes a default (`team.members: []`, `team.spec_writer: null`, `review.mode: none`, the language of the person, the agent `claude`, 100 turns and 5 USD with an API key, or `none` with `concurrent_agents: 1` with a subscription token) and the run ends with an "Assumed values" block. After the yes it prints one line per stage, installs, commits only the paths it created, pushes them to the default branch, applies the branch rules in the same run, runs `doctor`, fixes once what it knows how to fix and lists what is left to the person, so a second run is not needed; a refused push takes the manual path. `/relevo:init --full` keeps every question of before and executes the same way afterwards. `--local` and the interface of `init.mjs plan` and `apply` do not change.
+- **`/relevo:status` raises no review-capacity warning for a project with no reviewers.** With `review.mode: none` and an empty `team.members` the milestone has no capacity to run out of.
+
+### Added
+
+- **Stack detection: `init.mjs detect` and `init.mjs quick`.** `detect` reads the project files (shipped stacks, and `pyproject.toml`, `go.mod`, `Cargo.toml`, `Gemfile` and `pom.xml` for the others) in the root and the folders under it, and ignores `docs`, `scripts`, `tests` and similar; `quick` prints the answers of the quick setup. Neither changes anything.
+- The entries Quick setup, Full setup and Assumed values in `GLOSSARY.md`, and the decision "init finishes on its own" in `docs/adr/`.
+
+### Known limits
+
+- The quick setup was run end to end only in a session on the web, where GitHub refuses some writes to its API (a new branch, the workflow permissions, secret scanning); the skill creates the base branch with `git push` and lists the rest under what is left to the person. A run on a terminal with `gh` has not been recorded.
+- A repository on a plan without rulesets keeps the branch rules by hand, as before.
+- When a repository has a shipped stack and another stack Relevo has no profile for (a Flutter app and a Go backend), the detection reports only the shipped one; `--full` names the others.
+
 ## [0.25.0] - 2026-12-21
 
 ### Changed
