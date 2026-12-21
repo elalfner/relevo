@@ -4,6 +4,8 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-21
+
 ### Changed
 
 - **The turn and cost limits can be turned off with `none` (#285).** `limits.run_max_turns` and `limits.run_max_cost` accept the word `none`, with any credential, for a project whose builds are cut while they go well. A run is started without `--max-turns` and `--max-budget-usd`, the budget guard of the subagents does not stop on turns, the Antigravity run guard does not stop on steps (`limits.run_max_tokens` still does), and a resume refused after a stall is allowed when a recorded limit becomes `none`; the time limit stays and `none` is refused in `limits.run_max_minutes` and `limits.run_max_tokens`. An empty value keeps the default (turns 100, cost required with `claude`), and `0` or another word fails validation. The go workflow takes both limits from `relevo.yml` through the `decide` job instead of carrying `100` and `5`; an installed workflow keeps its numbers until `/relevo:init` updates it. `/relevo:init` asks one question, with limits or without limit, suggests without limit for a subscription token and with limits for an API key or an unknown credential (`--local`), and leaves the limits of an existing `relevo.yml` alone. `/relevo:doctor` warns when `limits.run_max_cost` is `none` and the cloud builds with an API key. Comments and next steps show no number for a limit that is `none`.
@@ -21,6 +23,11 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 ### Changed
 
 - **The lens evaluation pages record the second comparison of one QA agent with the five lenses, and the lenses stay.** With the stack profile sections and a priority rule, `sonnet` found 18 of 19 defects with the right category, against 19 of 19 for the lenses, at 67.7 % less cost. The five `code` cases passed; the miss moved to a `bugs` case that it tagged `security`.
+
+### Known limits
+
+- The `node` and `astro` profiles have a review adapter entry only so every shipped stack has one; `astro` has no hygiene notes yet and `node` has no `analyze` command.
+- A `CLAUDE.md` in a subfolder is protected from unattended runs only when `qa.rules_from` lists it.
 
 ## [0.24.0] - 2026-12-14
 
