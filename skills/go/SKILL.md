@@ -1,7 +1,7 @@
 ---
 name: go
 description: Builds one ready issue without human pauses: checks the gates, writes the change specification from the issue, runs the dev and qa agents, pushes the branch and hands it to the assignee. Use only when asked to run go for a specific issue number. It pushes code and spends money, so it never starts on its own.
-argument-hint: "[issue-number] [--local] [--retry|--resume] [--decision <base64>]"
+argument-hint: "[issue-number] [--local|--here] [--retry|--resume] [--decision <base64>]"
 disable-model-invocation: true
 ---
 
@@ -17,23 +17,26 @@ The runner that runs you stops the run when the main agent reaches the turn limi
 
 ## A session on the web
 
-When `$ARGUMENTS` has `--decision <base64>`, skip this section: the workflow started you in the cloud. Otherwise, before anything else, ask where you run:
+When `$ARGUMENTS` has `--decision <base64>`, skip this section: the workflow started you in the cloud. Otherwise, before anything else, ask where you run and what to do. Add `--here` and `--local` to the command when `$ARGUMENTS` has them, and `--issue <issue>`:
 
 ```bash
-node ${CLAUDE_PLUGIN_ROOT}/scripts/go-where.mjs
+node ${CLAUDE_PLUGIN_ROOT}/scripts/go-where.mjs --issue <issue> [--here] [--local]
 ```
 
-It prints `{ "remote": …, "cloud": { "builds": …, "reason": … } }`. When `remote` is `false`, go on with "Untrusted content" and the steps.
+It prints `{ "remote": …, "cloud": { "builds": …, "reason": … }, "mode": …, "note": …, "message": … }`. Act on `mode`:
 
-When `remote` is `true` you are in a session of Claude Code on the web, and that holds also when `$ARGUMENTS` has `--local`. Build nothing and claim nothing: run no other step of this skill. Say why in two sentences: the container of this session has no toolchain of the project and no hard limits of turns or cost, and a build here would run on the model and the context of this conversation instead of the closed tool lists of a build. No option forces a build here.
+- **`machine`** (`remote` is `false`): when `note` is `here_not_needed`, print its `message` as one line, once, and go on with "Untrusted content" and the steps. `--here` changes nothing there.
+- **`build_here`** (`remote` is `true` and `$ARGUMENTS` has `--here` and not `--local`): the person typed `--here` themselves, and that is the whole consent: ask nothing and wait for nothing. Never offer `--here` yourself and never add it to the command: only a person types it. Go on with "Untrusted content" and the steps as an interactive session does (see "Where it runs": the worktree, the claim with `building` and `local`, the budget guard of the subagents, the gate, the QA lenses, the hand-off). An issue that is not `ready`, or whose approval does not hold, builds nothing and says the reason as in any session. `--resume` and `--retry` go on to the planner as they are: in a web session it refuses `--retry` and asks for a new `ready`, and `--resume` compares the text of the issue with the hash on the branch.
+- **`refuse_local`** (`remote` is `true` and `$ARGUMENTS` has `--local`, with or without `--here`): build nothing and claim nothing. Print `message`, which says that `--local` does not work on the web and names `--here`, the `go` label and a session on their own machine, and stop.
+- **`offer`** (`remote` is `true` with neither option): you are in a session of Claude Code on the web. Build nothing and claim nothing: run no other step of this skill. Print `message`: it says why in terms of the limits and the context (there are no hard limits of turns or cost, a build here would use the model and the context of this conversation, and tools of the project may be missing) and names the ways out: `--here`, the `go` label and a session on their own machine.
 
-Then read the issue: `node ${CLAUDE_PLUGIN_ROOT}/scripts/gh-web.mjs issue view <issue> --json number,title,state,labels`.
+For `offer`, then read the issue: `node ${CLAUDE_PLUGIN_ROOT}/scripts/gh-web.mjs issue view <issue> --json number,title,state,labels`.
 
 - If it is not `ready` (a draft, `needs-spec`, or any other state), apply nothing: say that it needs `ready` first when it is a draft or `needs-spec`, or name its state otherwise.
-- If `cloud.builds` is `false`, apply nothing and say that the issue needs a machine or the cloud: `/relevo:go <issue>` on a machine with the project, or the cloud once its `reason` is resolved (`no_workflow`: the go workflow is not installed, `/relevo:init` installs it; `no_credential`: add the secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN; `paused`: RELEVO_CLOUD_GO is `off`).
+- If `cloud.builds` is `false`, apply nothing and say that the issue needs a machine or the cloud: `/relevo:go <issue>` on a machine with the project, or the cloud once its `reason` is resolved (`no_workflow`: the go workflow is not installed, `/relevo:init` installs it; `no_credential`: add the secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN; `paused`: RELEVO_CLOUD_GO is `off`). `--here` is still a way out and the message already names it.
 - Otherwise ask one yes/no question, and only that: "Shall I apply the `go` label to #<issue> so that the cloud builds it?" Apply it only on a clear yes. First check the permission: `gh api repos/{owner}/{repo} --jq .permissions` must show `push`, `maintain` or `admin` (with `trust: public`, `maintain` or `admin`); if it does not, or cannot be read, say so and apply nothing. Then `node ${CLAUDE_PLUGIN_ROOT}/scripts/label-change.mjs --to go --current "<labels of the issue, comma-separated>"` and apply its `add` with `node ${CLAUDE_PLUGIN_ROOT}/scripts/gh-web.mjs issue edit <issue> --add-label <name>`. Say that the cloud now decides about the issue and comments on it. On no, or silence, apply nothing.
 
-Then stop.
+Then stop (for `offer` and `refuse_local`).
 
 ## Files project
 
@@ -98,13 +101,21 @@ In the cloud the workflow starts this skill with the decision already made. A pe
 
 **When `$ARGUMENTS` has `--local`**, do not build in this session: run `node ${CLAUDE_PLUGIN_ROOT}/scripts/go-local.mjs <issue>` (with `--retry` or `--resume` when `$ARGUMENTS` has it) as a background command of this session (the Bash tool with `run_in_background`), then print `node ${CLAUDE_PLUGIN_ROOT}/scripts/go-local.mjs status <issue>` as the command that shows its progress, say that the build prints a line when something changes, and end your turn. Say no warning about the conversation here. Do not ask again for the progress at intervals and do not poll: you are told when the command ends. When the command ends, report how it ended from what it printed (its result, what the run used, the status), without the person asking, and end that report with the next step as "Report" says, with `--conversation`, so that it recommends a new conversation when the person has a command to run. The build happens in the process that script starts, in its own worktree and with the closed tool lists, which a plain session does not have, and its progress is kept on this machine, not posted on the issue.
 
-**In an interactive session** (started by hand without `--decision` and without `--local`), do not build in the folder you were started in: another session may be building another issue there, and the person may have changes of their own. Before step 0, make a worktree for the issue. First, and only once, say the warning about the conversation, and go on without waiting for an answer:
+**In an interactive session** (started by hand without `--decision` and without `--local`; a web session with `--here` is one), do not build in the folder you were started in: another session may be building another issue there, and the person may have changes of their own. Before step 0, make a worktree for the issue. First, and only once, say the warning about the conversation, and go on without waiting for an answer:
 
 ```bash
 node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --build-warning --issue <issue>
 ```
 
 Print what it gives, as it is. It prints nothing in a run that nobody watches (the process of `go-local.mjs`, the cloud), and then you say nothing.
+
+**When `go-where.mjs` said `build_here`** (a web session with `--here`), the notice below takes the place of that warning: print only one of them, once, and go on without a question and without waiting:
+
+```bash
+node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --here-notice
+```
+
+Print what it gives, as it is: the turn and cost limits are not enforced for the main agent, there are no closed tool lists, it uses the model and the context of the conversation, the budget guard of the subagents still applies, and the build depends on the session staying alive. Do not print `--build-warning` as well. The worktree, the claim and every step after it are those of any interactive build; the claim gives the issue `building` and `local`, so the cloud leaves it alone. If `go-worktree.mjs create` ends in exit 5 or 6 (a tool of the project is missing, or its dependencies cannot be installed), nothing was claimed or built: show its message, which names the `go` label and a session on their own machine, and stop. If the container is lost during the build, the groups of tasks already pushed stay on the branch; the documentation (`docs/execution.md`) says how to recover the issue that stayed in `building`.
 
 Then make the worktree:
 

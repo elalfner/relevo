@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { cloudState, readCloudFacts, whereGoRuns } from '../scripts/lib/go-where.mjs';
 
 test('a remote session is told apart by CLAUDE_CODE_REMOTE, as everywhere else', () => {
@@ -40,3 +45,81 @@ test('readCloudFacts reads the workflow, the secrets and the variable with gh ap
   assert.ok(calls.every((c) => c[0] === 'api'), 'only REST calls, which work in a remote session');
   assert.deepEqual(readCloudFacts({ gh: () => { throw new Error('HTTP 403'); }, repo: 'o/r' }), { workflowPresent: false, secrets: null, variable: null });
 });
+
+const WEB = { CLAUDE_CODE_REMOTE: 'true' };
+const CLOUD_UP = { workflowPresent: true, secrets: ['ANTHROPIC_API_KEY'] };
+
+test('Scenario: a web session without --here builds nothing and offers the go label, naming --here and the machine', () => {
+  const r = whereGoRuns({ env: WEB, ...CLOUD_UP, issue: '42' });
+  assert.equal(r.mode, 'offer');
+  assert.match(r.message, /`\/relevo:go 42 --here`/);
+  assert.match(r.message, /`go` label/);
+  assert.match(r.message, /your own machine/);
+  assert.match(r.message, /no hard limits of turns or cost/);
+  assert.match(r.message, /model and the context of this conversation/);
+  assert.match(r.message, /tools of the project may be missing/);
+  assert.doesNotMatch(r.message, /no toolchain/);
+});
+
+test('Scenario: --here in a web session builds there, with no message to print', () => {
+  const r = whereGoRuns({ env: WEB, ...CLOUD_UP, here: true });
+  assert.deepEqual([r.mode, r.message, r.note], ['build_here', null, null]);
+  assert.equal(whereGoRuns({ env: WEB, workflowPresent: false, secrets: null, here: true }).mode, 'build_here', 'the cloud plays no part in a build here');
+});
+
+test('Scenario: --local on the web builds nothing, with or without --here, and names the same ways out', () => {
+  for (const here of [false, true]) {
+    const r = whereGoRuns({ env: WEB, ...CLOUD_UP, here, local: true, issue: '42' });
+    assert.equal(r.mode, 'refuse_local');
+    assert.match(r.message, /`--local` does not work on the web/);
+    assert.match(r.message, /`\/relevo:go 42 --here`/);
+    assert.match(r.message, /`go` label/);
+    assert.match(r.message, /your own machine/);
+  }
+});
+
+test('Scenario: the cloud cannot build - the refusal still names --here and the own machine, and no go label', () => {
+  for (const [facts, reason] of [[{ workflowPresent: false }, 'no_workflow'], [{ workflowPresent: true, secrets: [] }, 'no_credential'], [{ workflowPresent: true, secrets: ['ANTHROPIC_API_KEY'], variable: 'off' }, 'paused']]) {
+    for (const local of [false, true]) {
+      const r = whereGoRuns({ env: WEB, ...facts, local });
+      assert.equal(r.cloud.reason, reason);
+      assert.match(r.message, /--here/);
+      assert.match(r.message, /your own machine/);
+      assert.doesNotMatch(r.message, /`go` label/);
+    }
+  }
+});
+
+test('Scenario: --here outside a web session is ignored with one line that says it was not needed', () => {
+  const r = whereGoRuns({ env: {}, ...CLOUD_UP, here: true });
+  assert.deepEqual([r.mode, r.note], ['machine', 'here_not_needed']);
+  assert.match(r.message, /--here was not needed here/);
+  const plain = whereGoRuns({ env: {}, ...CLOUD_UP });
+  assert.deepEqual([plain.mode, plain.note, plain.message], ['machine', null, null]);
+  const local = whereGoRuns({ env: {}, ...CLOUD_UP, local: true });
+  assert.deepEqual([local.mode, local.message], ['machine', null], '--local outside the web is not touched');
+});
+
+test('the messages come in Spanish with --language es', () => {
+  assert.match(whereGoRuns({ env: WEB, ...CLOUD_UP, language: 'es-AR' }).message, /límites duros[\s\S]*--here[\s\S]*propia máquina/);
+  assert.match(whereGoRuns({ env: WEB, ...CLOUD_UP, local: true, language: 'es' }).message, /`--local` no funciona en la web/);
+  assert.match(whereGoRuns({ env: {}, ...CLOUD_UP, here: true, language: 'es' }).message, /no hacía falta/);
+});
+
+test('go-where.mjs reads --here, --local and --issue and prints the mode', () => {
+  const bin = fileURLToPath(new URL('../scripts/go-where.mjs', import.meta.url));
+  const run = (extra) => JSON.parse(execFileSync('node', [bin, '--repo', 'o/r', ...extra], { encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_REMOTE: 'true', PATH: `${fakeGh()}:${process.env.PATH}` } }));
+  assert.equal(run([]).mode, 'offer');
+  assert.equal(run(['--here']).mode, 'build_here');
+  assert.equal(run(['--here', '--local']).mode, 'refuse_local');
+  assert.match(run(['--issue', '42']).message, /go 42 --here/);
+});
+
+/** A folder with a fake `gh` that answers every api call as a repository where the cloud can build. */
+function fakeGh() {
+  const dir = mkdtempSync(join(tmpdir(), 'fake-gh-'));
+  const gh = join(dir, 'gh');
+  writeFileSync(gh, `#!/bin/sh\ncase "$2" in\n  */actions/secrets) echo '{"secrets":[{"name":"ANTHROPIC_API_KEY"}]}';;\n  */variables/*) exit 1;;\n  *) echo '{}';;\nesac\n`);
+  chmodSync(gh, 0o755);
+  return dir;
+}

@@ -135,8 +135,23 @@ test('Scenario: the platform cannot be resolved - nothing is installed and the b
 });
 
 test('a stop names how to build the issue again', () => {
-  const { r } = step('Platform: web\n', {});
+  const { r } = step('Platform: web\n', {}, { env: {} });
   assert.equal(r.status, 'stop');
   assert.match(r.messages.join('\n'), /no lock file/);
   assert.match(r.messages.at(-1), /\/relevo:go 42 \(add --retry when the issue is build-failed\)/);
+});
+
+test('Scenario: a tool of the project is missing in a web session - nothing is claimed and the message names the go label and the own machine', () => {
+  const { r } = step('Platform: web\n', {}, { env: { CLAUDE_CODE_REMOTE: 'true' } });
+  assert.equal(r.status, 'stop');
+  const last = r.messages.at(-1);
+  assert.match(last, /nothing was claimed/);
+  assert.match(last, /`go` label to #42/);
+  assert.match(last, /\/relevo:go 42 in a session on your own machine/);
+  assert.doesNotMatch(last, /--retry/);
+});
+
+test('outside a web session the stop is the same as before', () => {
+  const { r } = step('Platform: web\n', {}, { env: {} });
+  assert.match(r.messages.at(-1), /\(add --retry when the issue is build-failed\)/);
 });
