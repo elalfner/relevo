@@ -140,7 +140,9 @@ test('Scenario: Workflow edited - an Allow-paths line that names a path that can
 
 test('a glob that would cover a protected path fails the check, and so does the project rules file', () => {
   assert.equal(checkIssueDraft({ title: 'Add a chart', body: WITH_ALLOW('Allow-paths: **') }).ok, false);
-  assert.equal(checkIssueDraft({ title: 'Add a chart', body: WITH_ALLOW('Allow-paths: CLAUDE.md') }).ok, true, 'without a rules file it is an ordinary file');
+  assert.equal(checkIssueDraft({ title: 'Add a chart', body: WITH_ALLOW('Allow-paths: CLAUDE.md') }).ok, false, 'CLAUDE.md can never be allowed, with or without a rules file');
+  assert.equal(checkIssueDraft({ title: 'Add a chart', body: WITH_ALLOW('Allow-paths: website/claude.md') }).ok, false, 'at any depth and in any letter case');
+  assert.equal(checkIssueDraft({ title: 'Add a chart', body: WITH_ALLOW('Allow-paths: NOTCLAUDE.md') }).ok, true);
   const r = checkIssueDraft({ title: 'Add a chart', body: WITH_ALLOW('Allow-paths: CLAUDE.md'), rulesFile: 'CLAUDE.md' });
   assert.equal(r.ok, false);
   assert.match(r.problems[0], /"CLAUDE\.md"/);

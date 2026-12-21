@@ -17,7 +17,8 @@ test('the Relevo configuration, its stack folder and the folders of skills are h
 
 test('the file with the project rules is hard-protected, so a defect cannot be fixed by rewriting the rule', () => {
   assert.equal(checkProtected(['CLAUDE.md'], { rulesFile: 'CLAUDE.md' }).violations[0].tier, 'hard');
-  assert.equal(checkProtected(['CLAUDE.md']).ok, true, 'without a rules file, an ordinary file');
+  assert.equal(checkProtected(['CLAUDE.md']).violations[0].tier, 'hard', 'without a rules file it is still protected, at any depth');
+  assert.equal(checkProtected(['README.md']).ok, true, 'without a rules file, an ordinary file');
   assert.equal(checkProtected(['docs/rules.md'], { rulesFile: './docs/rules.md' }).violations[0].tier, 'hard');
 });
 
@@ -88,7 +89,8 @@ test('Scenario: Several rules files - every listed file is protected, a single n
   assert.equal(checkProtected(['CLAUDE.md'], { rulesFile: list }).violations[0].tier, 'hard');
   assert.equal(checkProtected(['README.md'], { rulesFile: list }).ok, true);
   assert.equal(checkProtected(['CLAUDE.md'], { rulesFile: 'CLAUDE.md' }).ok, false);
-  assert.equal(checkProtected(['CLAUDE.md'], { rulesFile: [] }).ok, true);
+  assert.equal(checkProtected(['CLAUDE.md'], { rulesFile: [] }).ok, false, 'CLAUDE.md is protected with no rules file too');
+  assert.equal(checkProtected(['docs/guide.md'], { rulesFile: [] }).ok, true);
   assert.deepEqual(hardPathsInAllow(['.ai/rules/backend.md'], { rulesFile: list }), ['.ai/rules/backend.md']);
 });
 
@@ -145,4 +147,16 @@ test('platform folders are read from the registry, once each, without slashes at
 test('an Allow-paths entry that would cover the skills of a platform can never be allowed', () => {
   assert.deepEqual(hardPathsInAllow(['app/.claude/skills/x/SKILL.md', 'app/lib/main.dart', 'app/**'], APP), ['app/.claude/skills/x/SKILL.md', 'app/**']);
   assert.deepEqual(hardPathsInAllow(['app/.claude/skills/x/SKILL.md']), [], 'without the platform folder it is an ordinary path');
+});
+
+test('Scenario: CLAUDE.md is protected at any depth - with or without qa.rules_from, in any letter case, and no Allow-paths line allows it', () => {
+  for (const path of ['CLAUDE.md', 'website/CLAUDE.md', 'a/b/c/CLAUDE.md', 'claude.md', 'docs/Claude.MD']) {
+    const r = checkProtected([path], { allow: ['**', path] });
+    assert.equal(r.ok, false, `${path} must be refused`);
+    assert.deepEqual(r.violations, [{ path, tier: 'hard', rule: 'CLAUDE.md' }]);
+  }
+  assert.match(formatViolations(checkProtected(['website/CLAUDE.md']).violations), /^website\/CLAUDE\.md {2}protected path \(CLAUDE\.md\)/);
+  assert.equal(checkProtected(['CLAUDE.md'], { rulesFile: 'CLAUDE.md' }).violations[0].rule, 'CLAUDE.md', 'listed in qa.rules_from: still refused');
+  assert.equal(checkProtected(['NOTCLAUDE.md', 'claude.md.bak', 'docs/CLAUDE.md.bak', 'MYCLAUDE.md', 'CLAUDE.mdx', 'docs/claude.txt']).ok, true, 'a name that only contains the text is not protected');
+  assert.deepEqual(hardPathsInAllow(['CLAUDE.md', 'website/CLAUDE.md', 'claude.md', '**', 'lib/**', 'NOTCLAUDE.md']), ['CLAUDE.md', 'website/CLAUDE.md', 'claude.md', '**']);
 });
