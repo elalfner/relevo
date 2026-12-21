@@ -1,7 +1,7 @@
 ## 1. The decision
 
-- [ ] 1.1 Add `scripts/lib/recovery.mjs` (facts to one recovery, including undecided, stalled, stranded, files project) with tests in `tests/recovery.test.mjs`, one per scenario it decides.
-- [ ] 1.2 Add `scripts/recovery.mjs`, which gathers the facts and prints the JSON and the line; test it with injected git and gh.
+- [x] 1.1 Add `scripts/lib/recovery.mjs` (facts to one recovery, including undecided, stalled, stranded, files project) with tests in `tests/recovery.test.mjs`, one per scenario it decides.
+- [x] 1.2 Add `scripts/recovery.mjs`, which gathers the facts and prints the JSON and the line; test it with injected git and gh.
 
 ## 2. The planner and the flags
 

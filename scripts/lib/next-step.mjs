@@ -316,6 +316,86 @@ const TABLE = {
   },
 };
 
+// The recovery of a failed build (lib/recovery.mjs decides which one). `raise-limit` is the `stalled` variant of the table.
+const RECOVERY = {
+  resume: {
+    command: '/relevo:go {n}',
+    who: 'assignee',
+    hint: { en: 'it continues the build from where it stopped and builds only the pending tasks (in the cloud, apply relevo:go)', es: 'continúa el build desde donde se detuvo y construye solo las tareas pendientes (en la nube, ponle relevo:go)' },
+  },
+  rebuild: {
+    command: '/relevo:go {n}',
+    who: 'assignee',
+    hint: { en: 'there is no branch, so it builds from the beginning (in the cloud, apply relevo:go)', es: 'no hay rama, así que construye desde el principio (en la nube, ponle relevo:go)' },
+  },
+  fix: {
+    command: '/relevo:fix {n}',
+    who: 'assignee',
+    hint: { en: 'it corrects the finished work that was judged defective', es: 'corrige el trabajo terminado que se juzgó defectuoso' },
+  },
+  retry: {
+    command: '/relevo:go {n} --retry',
+    who: 'assignee',
+    hint: { en: 'the branch has nothing to continue for the issue as it is now; it asks you once, deletes the branch and builds from the beginning', es: 'la rama no tiene nada que continuar para el issue como está ahora; te pregunta una vez, borra la rama y construye desde el principio' },
+  },
+  undecided: {
+    command: null,
+    who: 'assignee',
+    hint: { en: 'Relevo cannot decide how #{n} continues; it saw: {facts}. Do you want to keep what is there, or start over?', es: 'Relevo no puede decidir cómo sigue #{n}; vio: {facts}. ¿Quieres conservar lo que hay o empezar de nuevo?' },
+  },
+};
+
+// What the recovery saw, in words.
+const RECOVERY_FACTS = {
+  en: {
+    state: (v) => `the issue is ${v}`,
+    'no-branch': () => 'there is no branch of the issue',
+    branch: (v) => `the branch is ${v}`,
+    tip: (v) => `its last commit is "${v}"`,
+    empty: () => 'it has no commit over the base',
+    foreign: (v) => `it has a commit that is not Relevo's: "${v}"`,
+    stranded: () => 'the kept worktree holds work that no commit has',
+    reason: (v) => v,
+    unreadable: (v) => `${({ labels: 'the labels of the issue', branch: 'the branch of the issue', commits: 'the commits of the branch' })[v] ?? v} could not be read`,
+  },
+  es: {
+    state: (v) => `el issue está en ${v}`,
+    'no-branch': () => 'el issue no tiene rama',
+    branch: (v) => `la rama es ${v}`,
+    tip: (v) => `su último commit es "${v}"`,
+    empty: () => 'no tiene ningún commit sobre la base',
+    foreign: (v) => `tiene un commit que no es de Relevo: "${v}"`,
+    stranded: () => 'el worktree guardado tiene trabajo que ningún commit recoge',
+    reason: (v) => v,
+    unreadable: (v) => `no se pudo leer ${({ labels: 'las etiquetas del issue', branch: 'la rama del issue', commits: 'los commits de la rama' })[v] ?? v}`,
+  },
+};
+
+/** One fact that the recovery saw, in words. */
+export const recoveryFact = (id, value, language = 'en') => RECOVERY_FACTS[pickLanguage(language)][id](value);
+
+/**
+ * The next step of a recovery: { command, who, hint, line }. `limits` names the limits to raise (`raise-limit`), and `facts` are the
+ * sentences of `recoveryFact` that `undecided` lists.
+ */
+export function recoveryStep({ kind, issue, language = 'en', limits = null, facts = [] }) {
+  if (kind === 'raise-limit') {
+    const { command, who, hint, line } = nextStep({ state: 'build-failed', reason: 'stalled', issue, language, limits });
+    return { command, who, hint, line };
+  }
+  const chosen = RECOVERY[kind];
+  if (!chosen) throw new Error(`unknown recovery "${kind}"`);
+  const lang = pickLanguage(language);
+  const command = chosen.command === null ? null : fill(chosen.command, issue);
+  // The facts go in last and as they are: they hold text of commits, which is not a template.
+  const hint = fill(chosen.hint[lang], issue).replace('{facts}', () => facts.join('; '));
+  const who = WHO[lang][chosen.who];
+  const line = command === null
+    ? `${PREFIX[lang].act} (${who}): ${hint}`
+    : `${PREFIX[lang].act}: ${command} (${who}): ${hint}.`;
+  return { command, who: chosen.who, hint, line };
+}
+
 // The step after `init`. It is not the state of an issue, so it is not an entry of the table.
 const AFTER_INIT = {
   en: 'after the steps above, run /relevo:think to explore an idea, and then /relevo:issue to write the issue',

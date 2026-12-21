@@ -12,6 +12,21 @@ import { isCheckpoint, isOwnCommit, issueHashOf, wipSubject } from './wip-commit
 
 const REF = /^[A-Za-z0-9._/-]+$/;
 
+/** The reasons of `existing` that mean the branch is Relevo's but was made for a text of the issue that is not the one now. */
+export const STALE_TEXT = {
+  noHash: 'the tip of the branch carries no hash of the issue text',
+  changed: 'the text of the issue changed since the last checkpoint',
+};
+
+/** The commits of the branch over the base, newest first, as { sha, subject, body }. Throws when git cannot read them. */
+export function branchCommits({ git, base, branch, local = false }) {
+  const log = git(['log', '--format=%H%x1f%s%x1f%b%x1e', local ? `${base}..${branch}` : `origin/${base}..origin/${branch}`]);
+  return log.split('\x1e').map((c) => c.replace(/^\n/, '')).filter((c) => c.trim()).map((c) => {
+    const [sha, subject, body] = c.split('\x1f');
+    return { sha: sha.trim(), subject: (subject ?? '').trim(), body: body ?? '' };
+  });
+}
+
 /**
  * { state, reason, commits, checkpoints, tip }:
  *   absent    no such branch on the remote
@@ -25,23 +40,19 @@ export function resumeState({ git, base, branch, issue, issueHash, local = false
   } catch {
     return { state: 'absent', reason: null };
   }
-  let log;
+  let commits;
   try {
-    log = git(['log', '--format=%H%x1f%s%x1f%b%x1e', local ? `${base}..${branch}` : `origin/${base}..origin/${branch}`]);
+    commits = branchCommits({ git, base, branch, local });
   } catch (error) {
     return { state: 'existing', reason: `git could not read the branch: ${String(error.message).split('\n')[0].slice(0, 160)}` };
   }
-  const commits = log.split('\x1e').map((c) => c.replace(/^\n/, '')).filter((c) => c.trim()).map((c) => {
-    const [sha, subject, body] = c.split('\x1f');
-    return { sha: sha.trim(), subject: (subject ?? '').trim(), body: body ?? '' };
-  });
   if (commits.length === 0) return { state: 'existing', reason: 'the branch has no commit over the base' };
   const foreign = commits.find((c) => !isOwnCommit(c.subject, issue));
   if (foreign) return { state: 'existing', reason: `a commit that is not one of Relevo's for this issue: "${foreign.subject.slice(0, 80)}"` };
   const tip = commits[0];
   if (!isCheckpoint(tip.subject, issue) && tip.subject !== wipSubject(issue, 'limit')) return { state: 'existing', reason: 'the tip of the branch is not a checkpoint' };
   const hash = issueHashOf(tip.body);
-  if (!hash) return { state: 'existing', reason: 'the tip of the branch carries no hash of the issue text' };
-  if (!issueHash || hash !== issueHash) return { state: 'existing', reason: 'the text of the issue changed since the last checkpoint' };
+  if (!hash) return { state: 'existing', reason: STALE_TEXT.noHash };
+  if (!issueHash || hash !== issueHash) return { state: 'existing', reason: STALE_TEXT.changed };
   return { state: 'resume', reason: null, commits: commits.length, checkpoints: commits.filter((c) => isCheckpoint(c.subject, issue)).length, tip: tip.sha.slice(0, 7) };
 }
