@@ -84,6 +84,7 @@ export function filesBackend({ repoRoot = process.cwd(), labels = {}, now = () =
       return `${ISSUES_DIR}/${n}.md`;
     },
     issueEditBody: (n, body) => { write(issuePath(n), renderIssueFile({ title: need(n).title, body })); },
+    issueEdit: (n, { title, body }) => { const cur = need(n); write(issuePath(n), renderIssueFile({ title: title ?? cur.title, body: body ?? cur.body })); },
     /** `add` and `remove` are label names. Adding `ready` stores the hash of the text that is being approved. */
     stateSet: (n, { add = [], remove = [] }) => {
       const current = need(n);

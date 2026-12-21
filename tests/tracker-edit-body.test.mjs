@@ -4,16 +4,17 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { editBody } from '../scripts/lib/tracker/edit-body.mjs';
+import { editBody, editIssue } from '../scripts/lib/tracker/edit-body.mjs';
 import { filesBackend } from '../scripts/lib/tracker/files.mjs';
 
 // A fake GitHub tracker that records what it was asked to write.
-function fakeTracker(labels, { state = 'OPEN', body = 'old' } = {}) {
+function fakeTracker(labels, { state = 'OPEN', body = 'old', title = 'Old title' } = {}) {
   const calls = [];
   return {
     calls,
-    issueGet: () => ({ state, labels: labels.map((name) => ({ name })), body }),
+    issueGet: () => ({ state, labels: labels.map((name) => ({ name })), body, title }),
     issueEditBody: (n, b) => calls.push(['edit', n, b]),
+    issueEdit: (n, c) => calls.push(['edit-both', n, c]),
     stateSet: (n, change) => calls.push(['state', n, change]),
   };
 }
@@ -130,4 +131,87 @@ test('Scenario: Editing an approved issue of a files project - refused, then wit
 test('the files backend is not changed: the guard is the tracker verb that skills call', () => {
   const t = filesBackend({ repoRoot: dir });
   assert.equal(typeof t.issueEditBody, 'function');
+});
+
+const runIssue = (labels, input, issue = {}) => {
+  const tracker = fakeTracker(labels, issue);
+  const result = editIssue({ tracker, number: 5, ...input });
+  return { result, calls: tracker.calls };
+};
+
+test('Scenario: Only the title - the text is not sent', () => {
+  const { result, calls } = runIssue([], { title: 'New title' });
+  assert.equal(result.titleChanged, true);
+  assert.deepEqual(calls, [['edit-both', 5, { title: 'New title' }]]);
+});
+
+test('Scenario: Title and text - one write', () => {
+  const { calls } = runIssue(['relevo:needs-spec'], { title: 'New title', body: 'new' });
+  assert.deepEqual(calls, [['edit-both', 5, { title: 'New title', body: 'new' }]]);
+});
+
+test('Scenario: Same title - no title change; the text alone goes through the body edit', () => {
+  const same = runIssue([], { title: ' Old title ' });
+  assert.equal(same.result.outcome, 'unchanged');
+  assert.deepEqual(same.calls, []);
+  const bodyOnly = runIssue([], { title: 'Old title', body: 'new' });
+  assert.deepEqual(bodyOnly.calls, [['edit', 5, 'new']]);
+});
+
+test('Scenario: Approved issue - refused without the option, one withdrawal with it for title and text', () => {
+  const refused = runIssue(['relevo:ready'], { title: 'New title', body: 'new' });
+  assert.equal(refused.result.ok, false);
+  assert.deepEqual(refused.calls, []);
+  const done = runIssue(['relevo:ready'], { title: 'New title', body: 'new', withdraw: true });
+  assert.equal(done.result.outcome, 'withdrawn');
+  assert.deepEqual(done.calls, [['state', 5, { remove: ['relevo:ready'] }], ['edit-both', 5, { title: 'New title', body: 'new' }]]);
+});
+
+test('Scenario: A state that does not allow the edit - neither title nor text changes and the label is named', () => {
+  ['relevo:building', 'relevo:built', 'relevo:pr-open', 'relevo:go'].forEach((label) => {
+    const { result, calls } = runIssue(label === 'relevo:go' ? ['relevo:ready', label] : [label], { title: 'New title', body: 'new', withdraw: true });
+    assert.equal(result.ok, false);
+    assert.deepEqual(calls, []);
+    assert.match(result.message, new RegExp(label));
+  });
+});
+
+test('Scenario: Issue with a branch - the text is written, the title is kept and the reason is given', () => {
+  const { result, calls } = runIssue([], { title: 'New title', body: 'new', hasBranch: () => true });
+  assert.equal(result.ok, true);
+  assert.equal(result.titleChanged, false);
+  assert.deepEqual(calls, [['edit', 5, 'new']]);
+  assert.match(result.message, /two branches/);
+  const onlyTitle = runIssue([], { title: 'New title', hasBranch: () => true });
+  assert.equal(onlyTitle.result.ok, false);
+  assert.deepEqual(onlyTitle.calls, []);
+});
+
+test('Scenario: Branch cannot be read - the title is kept, the text is written, and no approval is withdrawn for a title alone', () => {
+  const hasBranch = () => { throw new Error('network down'); };
+  const both = runIssue([], { title: 'New title', body: 'new', hasBranch });
+  assert.deepEqual(both.calls, [['edit', 5, 'new']]);
+  assert.match(both.result.message, /could not be read.*network down/);
+  const onlyTitle = runIssue(['relevo:ready'], { title: 'New title', withdraw: true, hasBranch });
+  assert.equal(onlyTitle.result.ok, false);
+  assert.deepEqual(onlyTitle.calls, [], 'ready stays when nothing is written');
+});
+
+test('issue-edit in a files project: title only, text kept, branch keeps the title, approved issue needs the option', () => {
+  writeFileSync(join(scratch, 'a.md'), 'body of three\n');
+  assert.equal(tracker('issue-create', '--title', 'Three', '--body-file', join(scratch, 'a.md')).status, 0);
+  const n = JSON.parse(tracker('issue-list', '--fields', 'number,title').stdout).find((i) => i.title === 'Three').number;
+  const done = tracker('issue-edit', String(n), '--title', 'Three renamed');
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(done.stdout, /title was written/);
+  assert.match(fileOf(n), /^# Three renamed\n\nbody of three\n$/);
+
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x'], { cwd: dir, env });
+  execFileSync('git', ['branch', `feature/${n}-three-renamed`], { cwd: dir, env });
+  const kept = tracker('issue-edit', String(n), '--title', 'Another');
+  assert.equal(kept.status, 1);
+  assert.match(kept.stderr, /two branches/);
+  assert.match(fileOf(n), /^# Three renamed/);
+
+  assert.equal(tracker('issue-edit', String(n)).status, 2);
 });
