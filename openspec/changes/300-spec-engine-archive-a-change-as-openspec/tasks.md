@@ -1,8 +1,8 @@
 ## 1. The engine
 
-- [ ] 1.1 Port the parsers OpenSpec 2.4.1 archives with (requirement blocks, delta sections, code fences, HTML comments, structure, line endings) to `scripts/lib/spec-engine/`, each ported file starting with the credit line of D21; verify with unit tests for fences, comments, CRLF and case or spacing variants
-- [ ] 1.2 Port the merge of deltas (rename, remove, modify, add), its clashes, new capabilities and retired specifications; verify with one test per scenario
-- [ ] 1.3 Add `scripts/spec.mjs archive <change> -y`: the checks that make OpenSpec stop, writing the specifications, moving the change to the dated archive folder, refusing a missing or archived change and any path or link that leaves `openspec/`; verify with tests
+- [x] 1.1 Port the parsers OpenSpec 2.4.1 archives with (requirement blocks, delta sections, code fences, HTML comments, structure, line endings) to `scripts/lib/spec-engine/`, each ported file starting with the credit line of D21; verify with unit tests for fences, comments, CRLF and case or spacing variants
+- [x] 1.2 Port the merge of deltas (rename, remove, modify, add), its clashes, new capabilities and retired specifications; verify with one test per scenario
+- [x] 1.3 Add `scripts/spec.mjs archive <change> -y`: the checks that make OpenSpec stop, writing the specifications, moving the change to the dated archive folder, refusing a missing or archived change and any path or link that leaves `openspec/`; verify with tests
 
 ## 2. Proof and credit
 

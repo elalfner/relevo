@@ -1,0 +1,11 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+const file = process.argv[2];
+let t = readFileSync(file, 'utf8');
+const a = t.indexOf('    let renamedApplied = 0;');
+const b = t.indexOf('    const keptOrder = [];');
+let body = t.slice(a, b);
+let n = 0;
+body = body.replace(/^( +)throw new Error\((.*)\);\n/gm, (_, pad, message) => { n += 1; return `${pad}clashes.push(${message});\n${pad}continue;\n`; });
+if (n !== 10) throw new Error(`expected 9 clashes, found ${n}`);
+t = `${t.slice(0, a)}    const clashes = [];\n${body}    if (clashes.length > 0) throw new Error(clashes.join('\\n'));\n${t.slice(b)}`;
+writeFileSync(file, t);
