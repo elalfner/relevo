@@ -49,15 +49,15 @@ The commit that keeps the work of a group, so that a run that is cut loses at mo
 _Avoid_: save point, partial commit, snapshot
 
 **Resume**:
-To continue a build that stopped before it finished, from its branch, building only the tasks that are still open.
+To continue, from its branch, a build that stopped before QA judged it, building only the tasks that are still open, even when the text of the issue changed since.
 _Avoid_: retry, fix, restart
 
 **Retry**:
-To build again from the beginning an issue whose failed build left no branch.
+To build an issue again from the beginning, only when the person asks to start over.
 _Avoid_: resume, continue, fix
 
 **Fix**:
-To correct the work on the branch of an issue that was built or that stopped, whatever the reason.
+To correct finished work that someone judged defective: QA rejected it, the review found a failure, or a reviewer requested changes.
 _Avoid_: resume, retry, rebuild
 
 **Hand-off**:
@@ -147,3 +147,7 @@ _Avoid_: advanced mode
 **Assumed values**:
 The block at the end of the quick setup that lists each default `init` chose for the person and how to change it.
 _Avoid_: defaults list
+
+**Recovery**:
+The one command that says how an issue continues after a failed build, decided from what the issue and its branch hold now.
+_Avoid_: workaround, guessed next step

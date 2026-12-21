@@ -15,4 +15,4 @@
 
 ## 4. Documentation
 
-- [ ] 4.1 `GLOSSARY.md`: replace **Resume**, **Fix** and **Retry** and add **Recovery** after the existing entries, exactly as in "Documentation from the issue" of design.md; change nothing else there.
+- [x] 4.1 `GLOSSARY.md`: replace **Resume**, **Fix** and **Retry** and add **Recovery** after the existing entries, exactly as in "Documentation from the issue" of design.md; change nothing else there.
