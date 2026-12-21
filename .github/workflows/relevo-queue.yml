@@ -1,0 +1,140 @@
+# relevo-template: 0.26.0
+# Relevo: re-evaluates the queue and starts the issues that are now eligible.
+# Copy to .github/workflows/relevo-queue.yml next to relevo-go.yml (it starts builds through that workflow).
+#
+# Two jobs. `requeue` runs only on the events that can free a place for a waiting issue: an issue closed, `relevo:building` or
+# `relevo:built` removed, `relevo:urgent` added, a dispatch (from go and ship) and a schedule every 2 hours, so a lost event does not
+# stall the queue. Any other label change skips the job at its condition and is not billed. `/relevo:init` writes the names of
+# these three labels from `labels` in relevo.yml into the condition, so renamed labels still run it. It acts on `queued` and `blocked` issues, and on a `ready` issue whose
+# `relevo:go` label is older than 15 minutes (a request nobody answered: the cloud was paused, or the run was lost); a `ready`
+# issue with no go label is approved and waits for a decision, so it is left alone. Needs a relevo.yml at the repository root.
+# `withdraw` runs when the title or body of an issue is edited: an issue that is `ready`, `queued` or `blocked` loses its
+# approval at once and a comment says who edited it, who approved it and that it must be approved again. It only changes labels and
+# posts a comment, so it needs no model credential and the variable RELEVO_CLOUD_GO does not pause it.
+# The scripts come from the published package @elalfner/relevo, at the version pinned in RELEVO_VERSION.
+
+# Runner: `runs-on` comes from `runner.labels` in relevo.yml (`/relevo:init` writes it into this file, `/relevo:doctor` checks it).
+# The runner needs git, gh and jq; Node and the tools of the job are installed per job. A self-hosted runner is assumed to
+# persist between jobs, so the job puts its tools under $RUNNER_TEMP and removes what it adds to the workspace.
+
+name: relevo-queue
+
+# The version of @elalfner/relevo whose scripts this workflow runs. The plugin's templates carry the version they
+# were released with, and `/relevo:init` reports this file as different when it is older; change it by hand to update.
+env:
+  RELEVO_VERSION: '0.26.0'
+
+on:
+  issues:
+    types: [closed, labeled, unlabeled, edited]
+  schedule:
+    - cron: '41 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+  actions: write
+
+jobs:
+  requeue:
+    # Paused together with the go workflow by the repository variable RELEVO_CLOUD_GO set to `off`. An edit is answered by `withdraw`.
+    if: >-
+      github.event.action != 'edited' && vars.RELEVO_CLOUD_GO != 'off' &&
+      (github.event_name != 'issues' || github.event.action == 'closed' ||
+      (github.event.action == 'unlabeled' && (github.event.label.name == 'relevo:building' || github.event.label.name == 'relevo:built')) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'relevo:urgent'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One evaluation at a time; a second one waits and then sees the first one's labels.
+    concurrency:
+      group: relevo-queue
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install the Relevo scripts
+        # The published package at the version pinned above; no repository is cloned for them. A package without the
+        # script this job runs stops the run here, before anything is changed.
+        run: |
+          mkdir -p .relevo-plugin
+          npm pack "@elalfner/relevo@$RELEVO_VERSION" --silent --pack-destination "$RUNNER_TEMP" > /dev/null
+          tar -xzf "$RUNNER_TEMP"/elalfner-relevo-*.tgz --strip-components=1 -C .relevo-plugin
+          for f in scripts/requeue.mjs; do
+            [ -f ".relevo-plugin/$f" ] || { echo "::error::The Relevo package $RELEVO_VERSION lacks $f"; exit 1; }
+          done
+
+      - name: Evaluate the queue and dispatch builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Only needed when `links` in relevo.yml lists a private repository: a read-only token (issues, pull
+          # requests and contents) stored as the secret RELEVO_LINKS_TOKEN. Here it is used only to read the issues the
+          # dependencies name, never to write, and an empty value is fine (public repositories are read without it).
+          GH_LINKS_TOKEN: ${{ secrets.RELEVO_LINKS_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          # relevo:credential begin
+          # Without a model credential nothing is dispatched.
+          HAS_CREDENTIAL: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          # relevo:credential end
+        run: |
+          result=$(node .relevo-plugin/scripts/requeue.mjs --repo "$GITHUB_REPOSITORY" --credential "$HAS_CREDENTIAL")
+          echo "$result"
+          # The builds start apart, not all at once: when several issues were waiting for a slot or for a usage limit to reset, starting
+          # them together would spend the same quota at the same time. The script says how long to wait (at most 5 minutes in all).
+          stagger=$(echo "$result" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).stagger_seconds || 0)')
+          first=true
+          for issue in $(echo "$result" | node -e 'JSON.parse(require("fs").readFileSync(0,"utf8")).start.forEach(n=>console.log(n))'); do
+            if [ "$first" = "false" ] && [ "$stagger" -gt 0 ]; then sleep "$stagger"; fi
+            first=false
+            gh workflow run relevo-go.yml --repo "$GITHUB_REPOSITORY" -f issue="$issue"
+          done
+
+      # A runner may keep its workspace between jobs (a self-hosted one does): remove what this job added to it.
+      - name: Remove what this job added
+        if: always()
+        run: rm -rf .relevo-plugin
+
+  withdraw:
+    # An edit of the text of an approved issue. Not paused by RELEVO_CLOUD_GO: a local `go` still reads the approval. It uses only the
+    # token of this run (`issues: write`) and reads no secret.
+    if: github.event_name == 'issues' && github.event.action == 'edited'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Edits of one issue are answered one after the other and never cancelled; other issues do not wait for it.
+    concurrency:
+      group: relevo-withdraw-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install the Relevo scripts
+        # The published package at the version pinned above. A package without the script stops the run here, before anything is changed.
+        run: |
+          mkdir -p .relevo-plugin
+          npm pack "@elalfner/relevo@$RELEVO_VERSION" --silent --pack-destination "$RUNNER_TEMP" > /dev/null
+          tar -xzf "$RUNNER_TEMP"/elalfner-relevo-*.tgz --strip-components=1 -C .relevo-plugin
+          for f in scripts/withdraw-on-edit.mjs; do
+            [ -f ".relevo-plugin/$f" ] || { echo "::error::The Relevo package $RELEVO_VERSION lacks $f"; exit 1; }
+          done
+
+      - name: Withdraw the approval of the edited issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node .relevo-plugin/scripts/withdraw-on-edit.mjs --repo "$GITHUB_REPOSITORY" --event "$GITHUB_EVENT_PATH"
+
+      # A runner may keep its workspace between jobs (a self-hosted one does): remove what this job added to it.
+      - name: Remove what this job added
+        if: always()
+        run: rm -rf .relevo-plugin
