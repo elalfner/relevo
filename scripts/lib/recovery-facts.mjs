@@ -87,3 +87,16 @@ export function gatherFacts({ issue, config, git, gh = null, repo = null, cwd = 
 export function recoveryOf(options) {
   return decideRecovery(gatherFacts(options), { language: options.language ?? options.config.language });
 }
+
+/** The recovery of each of `numbers`, by number. One that cannot be read is left out: the caller then shows `go`, which chooses. */
+export function recoveriesOf({ numbers, ...options }) {
+  const found = {};
+  for (const issue of numbers) {
+    try {
+      found[issue] = recoveryOf({ ...options, issue });
+    } catch {
+      // the report is read-only and goes on without it
+    }
+  }
+  return found;
+}

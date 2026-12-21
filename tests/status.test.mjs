@@ -932,3 +932,13 @@ test('a request for the last edit that fails is reported as not read', () => {
   assert.equal(data.unread.filter((u) => u.what === 'edit').length, 1);
   assert.deepEqual(buildStatus({ config, me: 'ana', now: NOW, ...data }).readyForMe, []);
 });
+
+test('Scenario: Every command shows the recovery - status shows the command of the recovery, or its line, and go when none was read', () => {
+  const config = { labels: {}, team: { members: [], spec_writer: 'w' }, review: {}, limits: { building_alert_hours: 3, review_sla_hours: 24 } };
+  const issues = [1, 2, 3].map((number) => ({ number, title: `t${number}`, labels: ['relevo:build-failed'], assignees: ['ana'] }));
+  const recoveries = { 1: { command: '/relevo:go 1 --retry', line: 'l1' }, 2: { command: null, line: 'raise the limit' } };
+  const report = buildStatus({ config, issues, recoveries, me: 'ana' });
+  assert.deepEqual(report.onMe.map((e) => e.command), ['/relevo:go 1 --retry', null, '/relevo:go 3']);
+  assert.deepEqual(report.waiting.ana.map((w) => w.command), ['/relevo:go 1 --retry', null, '/relevo:go 3']);
+  assert.match(renderStatus(report, 'en'), /#2 t2 → raise the limit/);
+});

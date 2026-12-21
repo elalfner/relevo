@@ -26,7 +26,7 @@ test('Scenario: Nothing waiting - every issue shipped says so', () => {
   assert.deepEqual(renderStatusFiles(statusFiles({ config, issues: [] })), ['Nothing is waiting: every issue is shipped.']);
 });
 
-test('the next command follows the state, and a failed build with a branch goes to fix', () => {
+test('the next command follows the state, and a failed build shows its recovery', () => {
   const issues = [
     { number: 1, title: 'a', labels: [] },
     { number: 2, title: 'b', labels: L('relevo:building', 'relevo:local') },
@@ -34,13 +34,15 @@ test('the next command follows the state, and a failed build with a branch goes 
     { number: 4, title: 'd', labels: L('relevo:build-failed') },
     { number: 5, title: 'e', labels: L('relevo:needs-spec') },
     { number: 6, title: 'f', labels: L('relevo:queued') },
+    { number: 7, title: 'g', labels: L('relevo:build-failed') },
   ];
-  const text = renderStatusFiles(statusFiles({ config, issues, branches: ['feature/4-d'] })).join('\n');
+  const text = renderStatusFiles(statusFiles({ config, issues, recoveries: { 4: { command: '/relevo:fix 4', line: 'x' }, 7: { command: null, line: 'it cannot decide' } } })).join('\n');
   assert.match(text, /#1 a \[draft\] -> approve it with \/relevo:issue 1/);
   assert.match(text, /#2 b \[building\] -> being built: node scripts\/go-local\.mjs status 2/);
-  assert.match(text, /#3 c \[build failed\] -> \/relevo:go 3 --retry/);
+  assert.match(text, /#3 c \[build failed\] -> \/relevo:go 3\n/);
   assert.match(text, /#4 d \[build failed\] -> \/relevo:fix 4/);
   assert.match(text, /#5 e \[needs a better text\] -> \/relevo:issue 5/);
+  assert.match(text, /#7 g \[build failed\] -> it cannot decide/);
   assert.match(text, /#6 f \[ready\] -> \/relevo:go 6/);
 });
 

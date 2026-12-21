@@ -584,7 +584,7 @@ const RUN = { issue: 12, run: 'https://example.test/run/1', assignee: 'persona-b
 
 test('run_failed_early: the run failed before it decided, in both languages, with the labels of the English text', () => {
   const en = renderMessage('run_failed_early', { ...RUN, job_status: 'failure' }, 'en');
-  assert.equal(en, '@persona-b The run failed before it could decide what to do (job status: failure), so nothing was built. Read the log to see why: https://example.test/run/1. When the cause is fixed, apply `relevo:go` so that the cloud builds it again, or run `/relevo:go 12 --retry` on your machine.');
+  assert.equal(en, '@persona-b The run failed before it could decide what to do (job status: failure), so nothing was built. Read the log to see why: https://example.test/run/1. When the cause is fixed, apply `relevo:go` so that the cloud builds it again, or run `/relevo:go 12` on your machine.');
   const es = renderMessage('run_failed_early', { ...RUN, job_status: 'failure' }, 'es');
   assert.match(es, /^@persona-b La ejecución falló antes de poder decidir/);
   assert.match(es, /`relevo:go`.*`\/relevo:go 12 --retry`/);
@@ -623,7 +623,7 @@ test('run_no_outcome situation kept: the next step is --resume, or the branch of
   const kept = { ...RUN, situation: 'kept', rescue_branch: 'feature/12-x' };
   const en = renderMessage('run_no_outcome', kept, 'en');
   assert.match(en, /The run stopped before it finished \(the runner cut it, or the job was cancelled or timed out\)\./);
-  assert.match(en, /kept on the branch `feature\/12-x` as a work-in-progress commit\. Run `\/relevo:go 12 --resume` to continue it/);
+  assert.match(en, /kept on the branch `feature\/12-x` as a work-in-progress commit\. Run `\/relevo:go 12` to continue it/);
   assert.match(en, / https:\/\/example\.test\/run\/1$/);
   assert.match(renderMessage('run_no_outcome', { ...kept, cut: 'cost' }, 'en'), /\(the runner stopped it at its cost limit \(--max-budget-usd\)\)/);
   assert.match(renderMessage('run_no_outcome', { ...kept, cut: 'turns', usage_limit: true }, 'en'), /\(the usage limit \(or the credit\) of the model account was reached\)/, 'a usage limit wins over a cut');
@@ -631,7 +631,7 @@ test('run_no_outcome situation kept: the next step is --resume, or the branch of
   assert.match(own, /not on the branch of the issue, so the work is on a branch of its own/);
   assert.doesNotMatch(own, /\/relevo:fix/);
   const es = renderMessage('run_no_outcome', kept, 'es');
-  assert.match(es, /Ejecuta `\/relevo:go 12 --resume` para continuarlo/);
+  assert.match(es, /Ejecuta `\/relevo:go 12` para continuarlo/);
   assert.match(renderMessage('run_no_outcome', { ...kept, rescue_branch: 'rescue/x' }, 'es'), /una rama aparte/);
   assert.throws(() => renderMessage('run_no_outcome', { ...RUN, situation: 'kept' }, 'en'), /needs "rescue_branch"/);
   assert.throws(() => renderMessage('run_no_outcome', { ...RUN, situation: 'nothing' }, 'en'), /unknown situation/);
@@ -651,8 +651,8 @@ test('Scenario: The branch holds a checkpoint / no checkpoint - kept says that r
   const kept = { ...RUN, situation: 'kept', rescue_branch: 'feature/12-x' };
   const fromStart = /from the start|desde el principio/;
   const withCheckpoints = renderMessage('run_no_outcome', { ...kept, checkpoints: 2 }, 'en');
-  assert.match(withCheckpoints, /Run `\/relevo:go 12 --resume` to continue it \(in the cloud, apply `relevo:go`\): it will resume from the last checkpoint \(2 saved\) and build only the pending tasks/);
-  assert.match(renderMessage('run_no_outcome', { ...kept, checkpoints: 2 }, 'es'), /Ejecuta `\/relevo:go 12 --resume` para continuarlo \(en la nube, pon `relevo:go`\): va a reanudar desde el último checkpoint \(2 guardados\) y construir solo las tareas pendientes/);
+  assert.match(withCheckpoints, /Run `\/relevo:go 12` to continue it \(in the cloud, apply `relevo:go`\): it will resume from the last checkpoint \(2 saved\) and build only the pending tasks/);
+  assert.match(renderMessage('run_no_outcome', { ...kept, checkpoints: 2 }, 'es'), /Ejecuta `\/relevo:go 12` para continuarlo \(en la nube, pon `relevo:go`\): va a reanudar desde el último checkpoint \(2 guardados\) y construir solo las tareas pendientes/);
   const none = renderMessage('run_no_outcome', { ...kept, checkpoints: 0 }, 'en');
   assert.match(none, /resume from the work kept on the branch \(no checkpoint was saved yet\)/);
   assert.match(renderMessage('run_no_outcome', { ...kept, checkpoints: 0 }, 'es'), /reanudar desde el trabajo guardado en la rama \(todavía no hay ningún checkpoint\)/);
@@ -824,7 +824,7 @@ test('no message tells a person that applying ready alone builds an issue', () =
   });
   ['usage_limit_stopped', 'no_result'].forEach((situation) => {
     const text = renderMessage('run_no_outcome', { ...RUN, situation, job_status: 'failure' }, 'en');
-    assert.match(text, /apply `relevo:go` so that the cloud builds it again, or run `\/relevo:go 12 --retry` on your machine/, situation);
+    assert.match(text, /apply `relevo:go` so that the cloud builds it again, or run `\/relevo:go 12` on your machine/, situation);
   });
 });
 
@@ -912,13 +912,13 @@ const LIMIT_STOP = { issue: 97, title: 'Screen', assignee: 'persona-a', branch: 
 test('Scenario: A run stopped at a limit - the next step is --resume with the tasks done, the cloud way, and no word of QA rejecting', () => {
   const en = renderMessage('build_failed', LIMIT_STOP, 'en');
   assert.match(en, /\(4 of 9 tasks done\)/);
-  assert.match(en, /Your next step: \/relevo:go 97 --resume \(it continues the build from where it stopped/);
+  assert.match(en, /Your next step: \/relevo:go 97 \(it continues the build from where it stopped/);
   assert.match(en, /apply relevo:go/);
   assert.doesNotMatch(en, /Your next step: \/relevo:fix/);
   assert.doesNotMatch(en, /QA still rejected|did not approve/);
   const es = renderMessage('build_failed', LIMIT_STOP, 'es');
   assert.match(es, /\(4 de 9 tareas hechas\)/);
-  assert.match(es, /Tu siguiente paso: \/relevo:go 97 --resume/);
+  assert.match(es, /Tu siguiente paso: \/relevo:go 97/);
 });
 
 test('Scenario: QA rejected the work - the next step is fix, as before', () => {
@@ -930,7 +930,7 @@ test('Scenario: QA rejected the work - the next step is fix, as before', () => {
 test('a limit stop whose tasks are not known names the next step without a figure', () => {
   const { tasks_done, tasks_total, ...unknown } = LIMIT_STOP;
   const en = renderMessage('build_failed', unknown, 'en');
-  assert.match(en, /Your next step: \/relevo:go 97 --resume/);
+  assert.match(en, /Your next step: \/relevo:go 97/);
   assert.doesNotMatch(en, /tasks done/);
 });
 
@@ -967,16 +967,16 @@ test('Scenario: A refused resume with turns and cost off - go_resume_stalled nam
 test('Scenario: A run cut by the runner on the branch of the issue - the next step is --resume, and a branch of its own keeps the old text', () => {
   const kept = { ...RUN, situation: 'kept', rescue_branch: 'feature/12-x' };
   const en = renderMessage('run_no_outcome', kept, 'en');
-  assert.match(en, /Run `\/relevo:go 12 --resume` to continue it/);
+  assert.match(en, /Run `\/relevo:go 12` to continue it/);
   assert.doesNotMatch(en, /\/relevo:fix/);
-  assert.match(renderMessage('run_no_outcome', kept, 'es'), /Ejecuta `\/relevo:go 12 --resume` para continuarlo/);
+  assert.match(renderMessage('run_no_outcome', kept, 'es'), /Ejecuta `\/relevo:go 12` para continuarlo/);
   const own = renderMessage('run_no_outcome', { ...kept, rescue_branch: 'rescue/feature/12-x' }, 'en');
   assert.doesNotMatch(own, /--resume/);
 });
 
 test('the stop after the retries of a usage limit says --resume continues from the branch that kept the work', () => {
   const data = { ...RUN, situation: 'usage_limit_stopped', rescue_state: 'kept', rescue_branch: 'feature/12-x', max: 3 };
-  assert.match(renderMessage('run_no_outcome', data, 'en'), /`\/relevo:go 12 --resume` continues from it/);
+  assert.match(renderMessage('run_no_outcome', data, 'en'), /`\/relevo:go 12` continues from it/);
 });
 
 // ---------- the record of QA in the closing comment
@@ -1047,18 +1047,18 @@ test('Scenario: The first checkpoint is refused for a path Allow-paths can allow
   assert.match(en, /was NOT pushed: the first checkpoint was refused and its work stays uncommitted in the worktree of the run, where it is kept/);
   assert.match(en, /Refused path: docs\/x\.md \(outside the platform\)/);
   assert.match(en, /Allow-paths: docs\/x\.md/);
-  assert.match(en, /Your next step: \/relevo:go 31 --resume/);
+  assert.match(en, /Your next step: \/relevo:go 31/);
   assert.doesNotMatch(en, /--retry|build it again|nothing was pushed, so there is no branch to fix/);
   const es = renderMessage('build_failed', STRANDED, 'es');
   assert.match(es, /NO se subió: el primer checkpoint fue rechazado/);
-  assert.match(es, /Tu siguiente paso: \/relevo:go 31 --resume/);
+  assert.match(es, /Tu siguiente paso: \/relevo:go 31/);
   assert.doesNotMatch(es, /--retry|de nuevo|no se subió nada/);
 });
 
 test('Scenario: The first checkpoint is refused for a hard-protected path - the comment explains the step of the person', () => {
   const { allow_line, ...hard } = { ...STRANDED, reason: 'protected path in the diff', refused_path: '.relevo/stacks/x.md', refused_reason: 'protected path' };
   const en = renderMessage('build_failed', hard);
-  assert.match(en, /a person makes that edit on the base branch and reverts the change in the worktree, then runs \/relevo:go 31 --resume/);
+  assert.match(en, /a person makes that edit on the base branch and reverts the change in the worktree, then runs \/relevo:go 31/);
   assert.doesNotMatch(en, /Allow-paths|--retry|build it again/);
   assert.match(renderMessage('build_failed', hard, 'es'), /una persona hace esa edición en la rama base y revierte el cambio en el worktree/);
 });

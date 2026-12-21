@@ -10,8 +10,8 @@
 
 ## 3. What shows it
 
-- [ ] 3.1 `next-step.mjs`, `messages.mjs`, `status.mjs`, `status-files.mjs`: `build-failed` commands come from the recovery; the failure comment keeps what failed and takes its command from the recovery; tests.
-- [ ] 3.2 `skills/go`, `skills/fix`, `skills/review`, `skills/status` (SKILL.md): ask `recovery.mjs` and show its answer; `fix` changes nothing when the recovery is not fix; `go` asks the one confirmation for `--retry`.
+- [x] 3.1 `next-step.mjs`, `messages.mjs`, `status.mjs`, `status-files.mjs`: `build-failed` commands come from the recovery; the failure comment keeps what failed and takes its command from the recovery; tests.
+- [x] 3.2 `skills/go`, `skills/fix`, `skills/review`, `skills/status` (SKILL.md): ask `recovery.mjs` and show its answer; `fix` changes nothing when the recovery is not fix; `go` asks the one confirmation for `--retry`.
 
 ## 4. Documentation
 

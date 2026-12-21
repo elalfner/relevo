@@ -134,7 +134,7 @@ const TABLE = {
     },
     // The build stopped before it finished (a limit, a cut) and its work was kept: nothing was rejected, so the build is continued, not corrected.
     resume: {
-      command: '/relevo:go {n} --resume',
+      command: '/relevo:go {n}',
       who: 'assignee',
       hint: {
         en: 'it continues the build from where it stopped and builds only the pending tasks (in the cloud, apply relevo:go); /relevo:fix {n} is for work that QA rejected',
@@ -155,8 +155,8 @@ const TABLE = {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'install the toolchain in the build job of relevo-go.yml (the template has the step for Flutter and Laravel, and /relevo:doctor checks it), then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} --retry on your machine',
-        es: 'instala el toolchain en el job de build de relevo-go.yml (la plantilla trae el paso para Flutter y Laravel, y /relevo:doctor lo comprueba), luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} --retry en tu máquina',
+        en: 'install the toolchain in the build job of relevo-go.yml (the template has the step for Flutter and Laravel, and /relevo:doctor checks it), then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} on your machine',
+        es: 'instala el toolchain en el job de build de relevo-go.yml (la plantilla trae el paso para Flutter y Laravel, y /relevo:doctor lo comprueba), luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} en tu máquina',
       },
     },
     // QA rejected and no finding can be corrected by the developer agent: the retries were skipped. The work that
@@ -199,8 +199,8 @@ const TABLE = {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'enable the step that installs the dependencies in the build job of relevo-go.yml (/relevo:doctor checks it), then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} --retry on your machine',
-        es: 'activa el paso que instala las dependencias en el job de build de relevo-go.yml (/relevo:doctor lo comprueba), luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} --retry en tu máquina',
+        en: 'enable the step that installs the dependencies in the build job of relevo-go.yml (/relevo:doctor checks it), then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} on your machine',
+        es: 'activa el paso que instala las dependencias en el job de build de relevo-go.yml (/relevo:doctor lo comprueba), luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} en tu máquina',
       },
     },
     'delete-branch': {
@@ -223,7 +223,7 @@ const TABLE = {
     // The first checkpoint of a local build was refused and nothing was pushed: the work is kept in the worktree of the run (stranded work),
     // and `--resume` adopts it once the cause is fixed. Three steps, by what was refused.
     stranded: {
-      command: '/relevo:go {n} --resume',
+      command: '/relevo:go {n}',
       who: 'assignee',
       hint: {
         en: 'the work is kept in the worktree of the run: add the line named above to the issue with /relevo:issue {n} if the path is right, then it commits that work, pushes the branch and builds only the pending tasks',
@@ -234,16 +234,16 @@ const TABLE = {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'the work is kept in the worktree of the run, but it includes a protected path that no run may change: a person makes that edit on the base branch and reverts the change in the worktree, then runs /relevo:go {n} --resume',
-        es: 'el trabajo se guardó en el worktree de la ejecución, pero incluye una ruta protegida que ninguna ejecución puede cambiar: una persona hace esa edición en la rama base y revierte el cambio en el worktree, y luego ejecuta /relevo:go {n} --resume',
+        en: 'the work is kept in the worktree of the run, but it includes a protected path that no run may change: a person makes that edit on the base branch and reverts the change in the worktree, then runs /relevo:go {n}',
+        es: 'el trabajo se guardó en el worktree de la ejecución, pero incluye una ruta protegida que ninguna ejecución puede cambiar: una persona hace esa edición en la rama base y revierte el cambio en el worktree, y luego ejecuta /relevo:go {n}',
       },
     },
     'stranded-never': {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'the work is kept in the worktree of the run, but such a file (a restricted file, a temporary marker or a possible credential) is never adopted: take it out of the worktree, then run /relevo:go {n} --resume',
-        es: 'el trabajo se guardó en el worktree de la ejecución, pero un archivo así (restringido, con un marcador temporal o una posible credencial) nunca se adopta: sácalo del worktree y ejecuta /relevo:go {n} --resume',
+        en: 'the work is kept in the worktree of the run, but such a file (a restricted file, a temporary marker or a possible credential) is never adopted: take it out of the worktree, then run /relevo:go {n}',
+        es: 'el trabajo se guardó en el worktree de la ejecución, pero un archivo así (restringido, con un marcador temporal o una posible credencial) nunca se adopta: sácalo del worktree y ejecuta /relevo:go {n}',
       },
     },
     // Nothing was pushed, so there is no branch to correct: the cause is resolved first, then the issue is built again.
@@ -251,8 +251,8 @@ const TABLE = {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'nothing was pushed, so there is no branch to fix: resolve the cause named above, then build it again on your machine with /relevo:go {n} --retry, or apply relevo:go so that the cloud builds it again',
-        es: 'no se subió nada, así que no hay rama que corregir: resuelve la causa indicada arriba, luego constrúyelo de nuevo en tu máquina con /relevo:go {n} --retry, o ponle relevo:go para que la nube lo construya de nuevo',
+        en: 'nothing was pushed, so there is no branch to fix: resolve the cause named above, then build it again on your machine with /relevo:go {n}, or apply relevo:go so that the cloud builds it again',
+        es: 'no se subió nada, así que no hay rama que corregir: resuelve la causa indicada arriba, luego constrúyelo de nuevo en tu máquina con /relevo:go {n}, o ponle relevo:go para que la nube lo construya de nuevo',
       },
     },
     // Nothing was built: the base branch versions a file on the restricted list, which no command of Relevo can fix.
@@ -260,8 +260,8 @@ const TABLE = {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'a restricted file is versioned on the base branch: rotate any secret in it, remove it from the repository (git rm --cached) and keep it ignored, merge that into the base branch, then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} --retry on your machine',
-        es: 'un archivo restringido está versionado en la rama base: rota cualquier secreto que tenga, quítalo del repositorio (git rm --cached) y mantenlo ignorado, fusiona eso en la rama base, luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} --retry en tu máquina',
+        en: 'a restricted file is versioned on the base branch: rotate any secret in it, remove it from the repository (git rm --cached) and keep it ignored, merge that into the base branch, then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} on your machine',
+        es: 'un archivo restringido está versionado en la rama base: rota cualquier secreto que tenga, quítalo del repositorio (git rm --cached) y mantenlo ignorado, fusiona eso en la rama base, luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} en tu máquina',
       },
     },
     // Nothing was built: the OpenSpec schema of the change is not one Relevo reads, which no command of Relevo can change.
@@ -269,8 +269,8 @@ const TABLE = {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'the OpenSpec schema is not spec-driven, which is the one Relevo builds with: set `schema: spec-driven` in openspec/config.yaml (and in the .openspec.yaml of the change if it names another), merge that into the base branch, then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} --retry on your machine',
-        es: 'el esquema de OpenSpec no es spec-driven, que es el que usa Relevo para construir: pon `schema: spec-driven` en openspec/config.yaml (y en el .openspec.yaml del cambio si nombra otro), fusiona eso en la rama base, luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} --retry en tu máquina',
+        en: 'the OpenSpec schema is not spec-driven, which is the one Relevo builds with: set `schema: spec-driven` in openspec/config.yaml (and in the .openspec.yaml of the change if it names another), merge that into the base branch, then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} on your machine',
+        es: 'el esquema de OpenSpec no es spec-driven, que es el que usa Relevo para construir: pon `schema: spec-driven` en openspec/config.yaml (y en el .openspec.yaml del cambio si nombra otro), fusiona eso en la rama base, luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} en tu máquina',
       },
     },
   },

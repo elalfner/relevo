@@ -59,7 +59,7 @@ function stateOf(issue, names) {
   return order.find((k) => issue.labels.includes(names[k])) ?? null;
 }
 
-export function buildStatus({ config, issues, prs = [], milestones = [], externalBlocks = {}, cloudBuilds = true, cloudReason = null, unread = [], usage = [], localUsage = [], qaRecords = [], stages = [], localBuilds, me = null, now = new Date() }) {
+export function buildStatus({ config, issues, prs = [], milestones = [], externalBlocks = {}, cloudBuilds = true, cloudReason = null, unread = [], usage = [], localUsage = [], qaRecords = [], stages = [], localBuilds, recoveries = {}, me = null, now = new Date() }) {
   const names = resolveLabelNames(config.labels);
   const entries = issues.map((i) => ({
     number: i.number, title: i.title, state: stateOf(i, names), assignee: i.assignees[0] ?? null, milestone: i.milestone ?? null,
@@ -77,12 +77,20 @@ export function buildStatus({ config, issues, prs = [], milestones = [], externa
   })).filter((e) => e.state);
 
   const mine = me ? entries.filter((e) => e.assignee === me) : [];
-  const nextCommand = { built: 'review', 'in-review': 'review', 'build-failed': 'fix', 'changes-requested': 'fix' };
+  const nextCommand = { built: 'review', 'in-review': 'review', 'changes-requested': 'fix' };
+  // A failed build continues as the recovery says (lib/recovery.mjs): its command, or its line when there is none to run. With no
+  // recovery read, `go` with no flag, which chooses by itself.
+  const commandOf = (state, number) => {
+    if (state !== 'build-failed') return { command: `/relevo:${nextCommand[state]} ${number}` };
+    const found = recoveries[number];
+    if (!found?.line) return { command: `/relevo:go ${number}` };
+    return found.command ? { command: found.command } : { command: null, line: found.line };
+  };
   const onMe = [];
   const approvedStates = ['ready', 'queued', 'blocked'];
   const approveAgain = mine.filter((e) => approvedStates.includes(e.state) && e.editedAfterReady);
   ['built', 'in-review', 'build-failed', 'changes-requested'].forEach((state) => {
-    mine.filter((e) => e.state === state).forEach((e) => onMe.push({ ...e, command: `/relevo:${nextCommand[state]} ${e.number}` }));
+    mine.filter((e) => e.state === state).forEach((e) => onMe.push({ ...e, ...commandOf(state, e.number) }));
   });
   const toReview = me
     ? prs.filter((p) => p.reviewer === me && !p.approved).map((p) => ({ number: p.issue, pr: p.url, since: p.requested_at }))
@@ -154,7 +162,7 @@ export function buildStatus({ config, issues, prs = [], milestones = [], externa
     (waiting[login] ??= []).push(line);
   };
   entries.forEach((e) => {
-    if (['built', 'in-review', 'build-failed', 'changes-requested'].includes(e.state)) add(e.assignee, { number: e.number, state: e.state, command: `/relevo:${nextCommand[e.state]} ${e.number}` });
+    if (['built', 'in-review', 'build-failed', 'changes-requested'].includes(e.state)) add(e.assignee, { number: e.number, state: e.state, ...commandOf(e.state, e.number) });
     if (e.state === 'needs-spec') add(specWriter, { number: e.number, state: e.state });
     if (e.needsReviewer) add(specWriter, { number: e.number, state: 'needs-reviewer' });
   });
@@ -259,7 +267,7 @@ export function renderStatus(report, language = 'en') {
     section(t.blocked, sw.blocked.map((e) => withWaits(e, `#${e.number} ${e.title}`)));
     section(t.needsReviewer, sw.needsReviewer.map((e) => `#${e.number} ${e.title}`));
   }
-  section(t.onMe, report.onMe.map((e) => `#${e.number} ${e.title} → ${e.approveAgain ? t.approveAgain : e.command}`));
+  section(t.onMe, report.onMe.map((e) => `#${e.number} ${e.title} → ${e.approveAgain ? t.approveAgain : e.command ?? e.line}`));
   section(t.localBuilds, (report.localBuilds ?? []).map((b) => {
     const line = renderMessage('local_progress', {
       phase: b.phase.phase, attempt: b.phase.attempt, of: b.phase.of, minutes: b.minutes,

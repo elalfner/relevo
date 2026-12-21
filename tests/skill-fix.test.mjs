@@ -176,11 +176,10 @@ test('Scenario: Files project - the fix skill reads the local base and pushes no
   assert.match(section, /use the local `<base>` and `<branch>`, and skip every `git fetch`, `git pull` and `git push`/);
 });
 
-test('Scenario: Fix says that --resume continues an unfinished build, and only for the commits of a build that did not finish (resume-a-cut-build)', () => {
-  assert.match(body, /`\/relevo:go <issue> --resume`/);
-  assert.match(body, /wip: stopped by limit.*checkpoint|checkpoint.*wip: stopped by limit/s);
-  assert.match(body, /goes on with the correction only if the person wants to correct the work instead|only if the person wants to correct/);
-  assert.match(body, /For `wip: rejected by QA`[^.]*(does not|never|not) mention `--resume`|rejected by QA[^.]*no `--resume`/s);
+test('Scenario: Every command shows the recovery - fix asks recovery.mjs and changes nothing unless it says fix', () => {
+  assert.match(body, /scripts\/recovery\.mjs --issue <issue>/);
+  assert.match(body, /On `kind` `fix` or `none`, go on as usual\. On any other kind change nothing, say its `line` once and stop/);
+  assert.doesNotMatch(body, /--resume|delete the remote branch/);
 });
 
 test('Scenario: Fix finishes - the comment gets the state, the assignee is told with no ask, and no step is written by hand', () => {

@@ -4,9 +4,9 @@
 //   node scripts/status.mjs --input state.json [--me login] [--now ISO] [--json]
 // exit 0: reported   exit 2: invalid configuration or bad arguments
 
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { loadConfig } from './lib/config.mjs';
 import { realGh, realGhLinks } from './lib/github.mjs';
 import { buildStatus, renderStatus } from './lib/status.mjs';
@@ -14,6 +14,8 @@ import { gatherStatus } from './lib/status-data.mjs';
 import { realState } from './lib/build-state.mjs';
 import { readLocalBuilds } from './lib/status-local.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
+import { ghClient } from './lib/gh-client.mjs';
+import { recoveriesOf } from './lib/recovery-facts.mjs';
 import { renderStatusFiles, statusFiles } from './lib/status-files.mjs';
 import { resolveLabelNames } from './lib/labels.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
@@ -33,6 +35,9 @@ const loaded = loadConfig(readFileSync(configPath, 'utf8'));
 if (!loaded.ok) fail(loaded.errors.map((e) => `error: ${e.message}`).join('\n'));
 const { config } = loaded;
 
+const cwd = dirname(configPath);
+const git = (args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+
 // A files project: the issues come from the files, with no GitHub, no person to identify and no deadlines.
 if (config.tracker === 'files') {
   const { tracker } = loadTracker({ configPath });
@@ -50,7 +55,9 @@ if (config.tracker === 'files') {
     } catch { /* an issue whose text cannot be read is not reported as changed */ }
     return { ...i, approvalChanged: changed };
   });
-  const report = statusFiles({ config, issues, branches });
+  const failed = issues.filter((i) => i.labels.some((l) => l.name === names['build-failed'])).map((i) => i.number);
+  const recoveries = recoveriesOf({ numbers: failed, config, git, cwd, configPath });
+  const report = statusFiles({ config, issues, branches, recoveries });
   console.log(process.argv.includes('--json') ? JSON.stringify(report, null, 2) : renderStatusFiles(report, config.language).join('\n'));
   process.exit(0);
 }
@@ -80,6 +87,8 @@ if (arg('input')) {
     }
   };
   data = gatherStatus({ gh: realGh, ghLinks: realGhLinks(), repo, config, me: meName, withUsage: true, mergeProbe });
+  const failed = data.issues.filter((i) => i.labels.includes(resolveLabelNames(config.labels)['build-failed'])).map((i) => i.number);
+  if (failed.length) data = { ...data, recoveries: recoveriesOf({ numbers: failed, config, git, gh: ghClient(), repo, cwd, configPath }) };
   // The builds running on this machine come from the state beside the worktrees; outside a repository there are none to show.
   try {
     const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });

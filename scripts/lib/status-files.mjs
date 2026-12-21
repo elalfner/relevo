@@ -16,8 +16,7 @@ const TEXT = {
       building: (n) => `being built: node scripts/go-local.mjs status ${n}`,
       built: (n) => `/relevo:review ${n}`,
       'in-review': (n) => `/relevo:review ${n}`,
-      'build-failed-branch': (n) => `/relevo:fix ${n}`,
-      'build-failed': (n) => `/relevo:go ${n} --retry`,
+      'build-failed': (n) => `/relevo:go ${n}`,
       'needs-spec': (n) => `/relevo:issue ${n}`,
       edited: (n) => `approve it again with ready: /relevo:issue ${n}`,
     },
@@ -33,8 +32,7 @@ const TEXT = {
       building: (n) => `se está construyendo: node scripts/go-local.mjs status ${n}`,
       built: (n) => `/relevo:review ${n}`,
       'in-review': (n) => `/relevo:review ${n}`,
-      'build-failed-branch': (n) => `/relevo:fix ${n}`,
-      'build-failed': (n) => `/relevo:go ${n} --retry`,
+      'build-failed': (n) => `/relevo:go ${n}`,
       'needs-spec': (n) => `/relevo:issue ${n}`,
       edited: (n) => `apruébalo de nuevo con ready: /relevo:issue ${n}`,
     },
@@ -43,20 +41,23 @@ const TEXT = {
 
 /**
  * @param {{ config: object, issues: {number: number, title: string, labels: {name: string}[]}[], branches?: string[] }} input
- *   `issues` are the open issues; `branches` the local `feature/<n>-*` branches.
- * @returns {{ items: {issue: number, title: string, state: string, next: string}[], branches: {branch: string, issue: number}[] }}
+ *   `issues` are the open issues; `branches` the local `feature/<n>-*` branches; `recoveries` the recovery of each
+ *   `build-failed` issue by number.
+ * @returns {{ items: {issue: number, title: string, state: string, next?: string}[], branches: {branch: string, issue: number}[] }}
  */
-export function statusFiles({ config, issues, branches = [] }) {
+export function statusFiles({ config, issues, branches = [], recoveries = {} }) {
   const names = resolveLabelNames(config.labels);
   const has = (i, key) => i.labels.some((l) => l.name === names[key]);
   const branchOf = (n) => branches.find((b) => new RegExp(`^feature/${n}-`).test(b)) ?? null;
   const items = [...issues].sort((a, b) => a.number - b.number).map((i) => {
     const state = ['building', 'in-review', 'built', 'build-failed', 'needs-spec', 'ready', 'queued'].find((k) => has(i, k)) ?? 'draft';
     const normal = (state === 'ready' || state === 'queued') && i.approvalChanged === true ? 'edited' : state === 'queued' ? 'ready' : state;
-    return { issue: i.number, title: i.title, state: normal, branch: branchOf(i.number) };
+    // A failed build continues as the recovery says (lib/recovery.mjs): its command, or its line when there is none to run.
+    const found = normal === 'build-failed' ? recoveries[i.number] : null;
+    return { issue: i.number, title: i.title, state: normal, branch: branchOf(i.number), ...(found?.line ? { next: found.command ?? found.line } : {}) };
   });
   const waiting = items.filter((i) => ['built', 'in-review'].includes(i.state) && i.branch).map((i) => ({ branch: i.branch, issue: i.issue }));
-  return { items: items.map(({ branch, ...rest }) => ({ ...rest, hasBranch: branch !== null })), branches: waiting };
+  return { items: items.map(({ branch, ...rest }) => rest), branches: waiting };
 }
 
 /** The report as lines of text, in `language` (en or es). */
@@ -65,8 +66,7 @@ export function renderStatusFiles(report, language = 'en') {
   if (report.items.length === 0) return [t.nothing];
   const lines = [`${t.title}:`];
   report.items.forEach((i) => {
-    const key = i.state === 'build-failed' && i.hasBranch ? 'build-failed-branch' : i.state;
-    lines.push(`  #${i.issue} ${i.title} [${t.state[i.state] ?? i.state}] -> ${(t.next[key] ?? (() => ''))(i.issue)}`);
+    lines.push(`  #${i.issue} ${i.title} [${t.state[i.state] ?? i.state}] -> ${i.next ?? (t.next[i.state] ?? (() => ''))(i.issue)}`);
   });
   if (report.branches.length > 0) {
     lines.push('', `${t.branches}:`, ...report.branches.map((b) => `  ${b.branch} (#${b.issue})`));

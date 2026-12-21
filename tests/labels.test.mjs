@@ -91,7 +91,7 @@ test('Scenario: the failed-build label is build-failed, and its description name
   const l = LABELS.find((x) => x.key === 'build-failed');
   assert.equal(l.name, 'relevo:build-failed');
   assert.equal(l.kind, 'exit');
-  assert.equal(l.description, 'Build failed. Next: /relevo:go <n> --resume or /relevo:fix <n>; the comment says which');
+  assert.equal(l.description, 'Build failed. Next: /relevo:go <n> or /relevo:fix <n>; the comment says which');
   assert.ok(!LABEL_KEYS.includes('qa-failed'));
 });
 

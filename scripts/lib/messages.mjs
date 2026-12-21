@@ -346,7 +346,7 @@ export const CATALOG = {
     local_status: ['{{line}}', '{{change_line}}', '{{end_line}}', '{{usage_line}}'],
     local_no_build: ['There is no local build of #{{issue}} on this machine.'],
     local_progress_off: ['The progress of this build is not available (its folder could not be made or read); the build runs as usual.'],
-    local_rescued: ['The run of #{{issue}} was cut: {{detail}}. The issue is build-failed; continue it with go-local.mjs {{issue}} --resume (or --retry when no branch reached the remote).'],
+    local_rescued: ['The run of #{{issue}} was cut: {{detail}}. The issue is build-failed; continue it with /relevo:go {{issue}} --local.'],
     local_rescue_failed: ['The run of #{{issue}} was cut and its work was NOT saved: {{detail}}. Nothing was deleted: the worktree is kept as it is.'],
     local_worktree_has_work: ['{{worktree}} already exists and holds changes that are not committed: run go-local.mjs {{issue}} --resume, which saves that work before it continues.'],
     local_resume_running: ['#{{issue}} cannot be resumed: a build seems to be running (its last change was {{minutes}} min ago). Nothing was changed; try again when it has been quiet for more than 15 minutes or has ended.'],
@@ -626,7 +626,7 @@ export const CATALOG = {
     local_status: ['{{line}}', '{{change_line}}', '{{end_line}}', '{{usage_line}}'],
     local_no_build: ['No hay una construcción local de #{{issue}} en esta máquina.'],
     local_progress_off: ['El progreso de esta construcción no está disponible (no se pudo crear o leer su carpeta); la construcción sigue como siempre.'],
-    local_rescued: ['La ejecución de #{{issue}} se cortó: {{detail}}. El issue queda en build-failed; continúalo con go-local.mjs {{issue}} --resume (o --retry si no llegó a existir una rama en el remoto).'],
+    local_rescued: ['La ejecución de #{{issue}} se cortó: {{detail}}. El issue queda en build-failed; continúalo con /relevo:go {{issue}} --local.'],
     local_rescue_failed: ['La ejecución de #{{issue}} se cortó y su trabajo NO se guardó: {{detail}}. No se borró nada: el worktree queda como está.'],
     local_worktree_has_work: ['{{worktree}} ya existe y tiene cambios sin commitear: ejecuta go-local.mjs {{issue}} --resume, que guarda ese trabajo antes de continuar.'],
     local_resume_running: ['#{{issue}} no se puede reanudar: parece que una construcción está en marcha (su último cambio fue hace {{minutes}} min). No se cambió nada; vuelve a intentarlo cuando lleve más de 15 minutos quieta o haya terminado.'],
@@ -939,8 +939,8 @@ function contradictionLine(values, es) {
 const RETRY = '`relevo:build-failed`';
 // How a failed build that left nothing to correct is built again: the cloud rebuilds it with `go`, a machine with --retry.
 const REBUILD = {
-  en: (n) => `apply \`relevo:go\` so that the cloud builds it again, or run \`/relevo:go ${n} --retry\` on your machine`,
-  es: (n) => `pon \`relevo:go\` para que la nube lo construya de nuevo, o ejecuta \`/relevo:go ${n} --retry\` en tu máquina`,
+  en: (n) => `apply \`relevo:go\` so that the cloud builds it again, or run \`/relevo:go ${n}\` on your machine`,
+  es: (n) => `pon \`relevo:go\` para que la nube lo construya de nuevo, o ejecuta \`/relevo:go ${n}\` en tu máquina`,
 };
 // How a build is started again from an approval: the approval first, then the request or a local build.
 const READY_AGAIN = {
@@ -988,7 +988,7 @@ function runNoOutcome(values, es) {
         : { en: 'resume from the last point saved on the branch', es: 'reanudar desde el último punto guardado en la rama' };
     const next = own
       ? (es ? ` La ejecución no estaba en la rama del issue, así que el trabajo está en una rama aparte: cámbiate a ella y revísalo, o constrúyelo desde el principio (${REBUILD.es(values.issue)}):` : ` The run was not on the branch of the issue, so the work is on a branch of its own: check it out and review it, or build from the start (${REBUILD.en(values.issue)}):`)
-      : (es ? ` Ejecuta \`/relevo:go ${values.issue} --resume\` para continuarlo (en la nube, pon \`relevo:go\`): va a ${resume.es}. Si el texto del issue cambió o una persona hizo un commit en la rama, se rechaza y dice por qué; para empezar de cero, borra la rama remota y usa \`--retry\`:` : ` Run \`/relevo:go ${values.issue} --resume\` to continue it (in the cloud, apply \`relevo:go\`): it will ${resume.en}. If the text of the issue changed or a person committed to the branch, it is refused and says why; to start over, delete the remote branch and use \`--retry\`:`);
+      : (es ? ` Ejecuta \`/relevo:go ${values.issue}\` para continuarlo (en la nube, pon \`relevo:go\`): va a ${resume.es}. Si no se puede continuar (cambió el texto del issue o una persona hizo un commit en la rama), el mismo comando dice qué hacer:` : ` Run \`/relevo:go ${values.issue}\` to continue it (in the cloud, apply \`relevo:go\`): it will ${resume.en}. If it cannot be continued (the text of the issue changed or a person committed to the branch), the same command says what to do:`);
     return es
       ? `${mention(values)}La ejecución se detuvo antes de terminar (${why}). El trabajo hecho antes de detenerse se guardó en la rama \`${values.rescue_branch}\` como un commit de trabajo en curso.${next} ${values.run}`
       : `${mention(values)}The run stopped before it finished (${why}). The work done before the stop was kept on the branch \`${values.rescue_branch}\` as a work-in-progress commit.${next} ${values.run}`;
@@ -998,7 +998,7 @@ function runNoOutcome(values, es) {
   if (values.situation === 'usage_limit_stopped') {
     const max = present(values.max) ? values.max : 3;
     const keptBranch = values.rescue_state === 'kept' && present(values.rescue_branch)
-      ? (es ? ` El trabajo hecho está en la rama \`${values.rescue_branch}\`: \`/relevo:go ${values.issue} --resume\` continúa desde ahí.` : ` The work done is on the branch \`${values.rescue_branch}\`: \`/relevo:go ${values.issue} --resume\` continues from it.`)
+      ? (es ? ` El trabajo hecho está en la rama \`${values.rescue_branch}\`: \`/relevo:go ${values.issue}\` continúa desde ahí.` : ` The work done is on the branch \`${values.rescue_branch}\`: \`/relevo:go ${values.issue}\` continues from it.`)
       : kept;
     return es
       ? `${mention(values)}La ejecución volvió a detenerse por el límite de uso (o el crédito) de la cuenta del modelo, tras ${max} reintentos automáticos. Los reintentos se detuvieron aquí para no gastar la cuota que esperan. El código no tiene ningún problema: cuando la cuota esté disponible, ${REBUILD.es(values.issue)}. ${values.run}${keptBranch}`
