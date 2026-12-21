@@ -3,7 +3,8 @@
 // change folder moves to the archive. A refusal or a failed write leaves openspec/ as it was.
 
 import { closeSync, cpSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
+import { isRestricted } from '../restricted-paths.mjs';
 import { SPEC_NO_REQUIREMENTS } from './constants.mjs';
 import { Refusal, inside, lstatOrNull, openFolder } from './files.mjs';
 import { matchLineEnding } from './line-endings.mjs';
@@ -31,6 +32,14 @@ function changeFolder(folder, changesDir, name) {
   return changeDir;
 }
 
+const projectConfig = (folder) => folder.readIfAny(join(folder.base, 'config.yaml')) ?? folder.readIfAny(join(folder.base, 'config.yml')) ?? '';
+
+/** Whether a schema other than the built-in one can apply to a change of this project. */
+function hasOwnSchema(folder) {
+  const named = /^schema:[ \t]*['"]?([\w.-]+)/m.exec(projectConfig(folder))?.[1];
+  return (named !== undefined && named !== 'spec-driven') || folder.entries(join(folder.base, 'schemas')).some((e) => e.isDirectory());
+}
+
 /** A folder that only wraps other changes would take them to the archive unfinished. */
 function refuseWrapper(folder, changeDir, name) {
   const isChange = (dir) => CHANGE_MARKERS.some((file) => folder.entries(dir).some((e) => e.name === file && !e.isDirectory()))
@@ -38,7 +47,12 @@ function refuseWrapper(folder, changeDir, name) {
   const folders = (dir) => folder.entries(dir).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => join(dir, e.name));
   const wraps = (dir, depth) => depth <= 3 && folders(dir).some((child) => isChange(child) || wraps(child, depth + 1));
   const ownFile = folder.entries(changeDir).some((e) => !e.isDirectory() && !e.name.startsWith('.'));
-  if (!isChange(changeDir) && !ownFile && wraps(changeDir, 1)) throw new Refusal(`"${name}" is not a change: it is a folder that wraps other changes`);
+  if (isChange(changeDir) || ownFile) return;
+  if (wraps(changeDir, 1)) throw new Refusal(`"${name}" is not a change: it is a folder that wraps other changes`);
+  // What a schema of the project generates also makes a subfolder a change, and only OpenSpec reads those schemas.
+  if (hasOwnSchema(folder) && folders(changeDir).some((child) => hasAnyFileUnder(folder, child))) {
+    throw new Refusal(`"${name}" may be a folder that wraps other changes, and this engine does not read the project's schemas; archive the change with OpenSpec`);
+  }
 }
 
 /** Refuses a change that holds a link out of openspec/. */
@@ -52,8 +66,7 @@ function checkLinks(folder, dir) {
 
 /** Preset links in the project's configuration can stop OpenSpec, and this engine cannot tell whether they would. */
 function refusePresets(folder) {
-  const config = folder.readIfAny(join(folder.base, 'config.yaml')) ?? folder.readIfAny(join(folder.base, 'config.yml')) ?? '';
-  if (/^(['"]?)presets?\1\s*:/m.test(config)) throw new Refusal('openspec/config.yaml links presets, which this engine does not read; archive the change with OpenSpec');
+  if (/^(['"]?)presets\1\s*:/m.test(projectConfig(folder))) throw new Refusal('openspec/config.yaml links presets, which this engine does not read; archive the change with OpenSpec');
 }
 
 const onlyNoRequirements = (errors) => errors.length > 0 && errors.every((message) => message === SPEC_NO_REQUIREMENTS);
@@ -119,12 +132,17 @@ function prune(dir, specsDir) {
   }
 }
 
-function move(from, to) {
+function move(from, to, base, list) {
   try {
     renameSync(from, to);
   } catch (err) {
     // Windows refuses to rename a folder that something is watching, and a mount can separate the two folders.
     if (err.code !== 'EPERM' && err.code !== 'EXDEV') throw err;
+    // Unlike a rename, a copy opens every file, so a change that holds a restricted one stays where it is.
+    const restricted = readdirSync(from, { withFileTypes: true, recursive: true })
+      .map((entry) => join('openspec', relative(base, join(entry.parentPath ?? entry.path, entry.name))))
+      .find((path) => isRestricted(path, list));
+    if (restricted) throw new Refusal(`${restricted} is a restricted file, so the change cannot be copied to the archive`);
     cpSync(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
     rmSync(from, { recursive: true });
   }
@@ -195,7 +213,7 @@ export function archiveChange({ root, name, list, today = localDate() }) {
     throw new Refusal(`another archive is running; if none is, remove ${lock}`);
   }
   try {
-    apply(folder, specsDir, changes, () => move(changeDir, destination));
+    apply(folder, specsDir, changes, () => move(changeDir, destination, folder.base, list));
   } finally {
     closeSync(claim);
     unlinkSync(lock);

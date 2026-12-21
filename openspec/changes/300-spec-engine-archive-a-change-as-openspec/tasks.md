@@ -6,5 +6,5 @@
 
 ## 2. Proof and credit
 
-- [ ] 2.1 Add a contract test in `tests/` that replays the archived changes of this repository in date order from empty specifications through the engine and through OpenSpec 2.4.1 and compares both `openspec/` folders after each change, plus fixtures for the edge cases; skipped with a message without OpenSpec 2.4.1; verify with `npm test`
-- [ ] 2.2 Update `NOTICE`: reproduce `Copyright (c) 2025 FISSION AI INC` instead of `2024 OpenSpec Contributors` and stop saying the plugin includes no OpenSpec file (C1); verify by reading it and with `npm test`
+- [x] 2.1 Add a contract test in `tests/` that replays the archived changes of this repository in date order from empty specifications through the engine and through OpenSpec 2.4.1 and compares both `openspec/` folders after each change, plus fixtures for the edge cases; skipped with a message without OpenSpec 2.4.1; verify with `npm test`
+- [x] 2.2 Update `NOTICE`: reproduce `Copyright (c) 2025 FISSION AI INC` instead of `2024 OpenSpec Contributors` and stop saying the plugin includes no OpenSpec file (C1); verify by reading it and with `npm test`

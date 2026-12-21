@@ -1,13 +1,15 @@
 Relevo is released under the MIT License (see LICENSE). It works together with, and
 builds on, the following MIT-licensed works. The Relevo plugin (what is installed from `skills/`,
-`agents/` and `templates/`) does not include the files of the first two: `skills/think/SKILL.md`
-runs their skills as they are, once they are installed in the project. The third is different: the
-interface rules under `knowledge/interface/` are rewritten from its guidelines and ship with the
-plugin, so its notice travels with them. This repository does keep copies of them as
-development tooling, unmodified, so that Relevo can be worked on with the same skills it runs:
-the OpenSpec skills and commands under `.claude/`, and the mattpocock/skills skills under
-`.agents/skills/` (linked from `.claude/skills/`). Their copyright and permission notices are
-reproduced here.
+`agents/` and `templates/`) does not include the files of the first: `skills/think/SKILL.md`
+runs its skills as they are, once they are installed in the project. The second is run in the
+same way, and part of it also ships with the plugin: the files of the spec engine under
+`scripts/lib/spec-engine/` that say they are ported from OpenSpec 2.4.1 are adapted from its
+code, so its notice travels with them. The third ships with the plugin too: the interface rules
+under `knowledge/interface/` are rewritten from its guidelines. For the first two, this
+repository does keep copies of them as development tooling, unmodified, so that Relevo can be
+worked on with the same skills it runs: the OpenSpec skills and commands under `.claude/`, and
+the mattpocock/skills skills under `.agents/skills/` (linked from `.claude/skills/`). Their
+copyright and permission notices are reproduced here.
 
 1. mattpocock/skills (https://github.com/mattpocock/skills)
    Copyright (c) 2026 Matt Pocock
@@ -15,9 +17,10 @@ reproduced here.
    "domain-modeling" skills.
 
 2. OpenSpec (https://github.com/Fission-AI/OpenSpec)
-   Copyright (c) 2024 OpenSpec Contributors
-   Used by: skills/think/SKILL.md, which runs the "openspec-explore" skill, and the
-   OpenSpec workflow that Relevo's specifications and `go` skill use through its command line.
+   Copyright (c) 2025 FISSION AI INC
+   Used by: scripts/lib/spec-engine/, whose ported files archive a change as OpenSpec 2.4.1
+   does; skills/think/SKILL.md, which runs the "openspec-explore" skill; and the OpenSpec
+   workflow that Relevo's specifications and `go` skill use through its command line.
 
 3. UI UX Pro Max (https://github.com/nextlevelbuilder/ui-ux-pro-max-skill)
    Copyright (c) 2024 Next Level Builder

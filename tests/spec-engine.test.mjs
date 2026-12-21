@@ -166,6 +166,7 @@ test('the checks that stop OpenSpec stop the archive', async (t) => {
     'a lost scenario': [{ [SPEC]: spec(block('A')), [DELTA]: modified(block('A', 'other')) }, /scenario\(s\) not present/],
     'skip_specs in metadata without a schema': [{ [METADATA]: 'skip_specs: true\n', 'openspec/changes/c/proposal.md': 'x' }, /skip_specs/],
     'a folder that wraps changes': [{ 'openspec/changes/c/inner/proposal.md': 'x' }, /wraps other changes/],
+    'a folder a schema of the project could make a wrapper': [{ 'openspec/config.yaml': 'schema: mine\n', 'openspec/changes/c/inner/notes.md': 'x' }, /does not read the project's schemas/],
     'a preset': [{ [METADATA]: 'preset: team\n' }, /preset/]
   };
   for (const [label, [files, pattern]] of Object.entries(stops)) {
