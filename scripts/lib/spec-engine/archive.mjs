@@ -1,0 +1,208 @@
+// Ported from OpenSpec 2.4.1, (c) 2025 Fission AI Inc, MIT License
+// `archive <change> -y`: every check that makes OpenSpec stop runs first, then the specifications are written and the
+// change folder moves to the archive. A refusal or a failed write leaves openspec/ as it was.
+
+import { closeSync, cpSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join, sep } from 'node:path';
+import { SPEC_NO_REQUIREMENTS } from './constants.mjs';
+import { Refusal, inside, lstatOrNull, openFolder } from './files.mjs';
+import { matchLineEnding } from './line-endings.mjs';
+import { buildUpdatedSpec } from './merge.mjs';
+import { readMarkers } from './metadata.mjs';
+import { discoverSpecFiles, hasAnyFileUnder } from './spec-files.mjs';
+import { deltaErrors, specErrors, validatesDeltas } from './validate.mjs';
+
+const CHANGE_MARKERS = ['.openspec.yaml', 'proposal.md', 'tasks.md', 'design.md'];
+
+function localDate(date = new Date()) {
+  const two = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
+function changeFolder(folder, changesDir, name) {
+  if (!name || name === '.' || name === '..' || name === 'archive' || name.startsWith('-') || /[\\/]/.test(name)) {
+    throw new Refusal(`"${name ?? ''}" is not the name of a change`);
+  }
+  const changeDir = join(changesDir, name);
+  folder.real(changesDir);
+  const stat = lstatOrNull(changeDir);
+  if (stat?.isSymbolicLink()) throw new Refusal(`change "${name}" is a symbolic link; replace it with a real folder`);
+  if (!stat?.isDirectory()) throw new Refusal(`change "${name}" not found (or already archived)`);
+  return changeDir;
+}
+
+/** A folder that only wraps other changes would take them to the archive unfinished. */
+function refuseWrapper(folder, changeDir, name) {
+  const isChange = (dir) => CHANGE_MARKERS.some((file) => folder.entries(dir).some((e) => e.name === file && !e.isDirectory()))
+    || hasAnyFileUnder(folder, join(dir, 'specs'));
+  const folders = (dir) => folder.entries(dir).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => join(dir, e.name));
+  const wraps = (dir, depth) => depth <= 3 && folders(dir).some((child) => isChange(child) || wraps(child, depth + 1));
+  const ownFile = folder.entries(changeDir).some((e) => !e.isDirectory() && !e.name.startsWith('.'));
+  if (!isChange(changeDir) && !ownFile && wraps(changeDir, 1)) throw new Refusal(`"${name}" is not a change: it is a folder that wraps other changes`);
+}
+
+/** Refuses a change that holds a link out of openspec/. */
+function checkLinks(folder, dir) {
+  for (const entry of folder.entries(dir)) {
+    const path = join(dir, entry.name);
+    if (entry.isSymbolicLink()) folder.real(path);
+    else if (entry.isDirectory()) checkLinks(folder, path);
+  }
+}
+
+/** Preset links in the project's configuration can stop OpenSpec, and this engine cannot tell whether they would. */
+function refusePresets(folder) {
+  const config = folder.readIfAny(join(folder.base, 'config.yaml')) ?? folder.readIfAny(join(folder.base, 'config.yml')) ?? '';
+  if (/^(['"]?)presets?\1\s*:/m.test(config)) throw new Refusal('openspec/config.yaml links presets, which this engine does not read; archive the change with OpenSpec');
+}
+
+const onlyNoRequirements = (errors) => errors.length > 0 && errors.every((message) => message === SPEC_NO_REQUIREMENTS);
+const operations = ({ added, modified, removed, renamed }) => added + modified + removed + renamed;
+
+/** What the archive would do to each capability; throws every reason to refuse, of every capability. */
+function plan(folder, changeDir, specsDir, name, retirementDeclared) {
+  const planned = [];
+  const problems = [];
+  for (const { id, path } of discoverSpecFiles(folder, join(changeDir, 'specs'))) {
+    const target = join(specsDir, ...id.split('/'), 'spec.md');
+    const previous = folder.readIfAny(target);
+    let built;
+    try {
+      built = buildUpdatedSpec({ id, source: folder.read(path), target: previous }, name);
+    } catch (err) {
+      problems.push(err.message);
+      continue;
+    }
+    let outcome = 'write';
+    if (retirementDeclared && built.noRequirementBlocks && built.unaccountedContent.length === 0 && onlyNoRequirements(specErrors(id, built.rebuilt))) {
+      if (previous === undefined) outcome = 'skip';
+      else if (built.counts.removed > 0) outcome = 'retire';
+    }
+    if (outcome === 'write') {
+      const errors = specErrors(id, built.rebuilt);
+      if (errors.length > 0) {
+        const kept = built.unaccountedContent.slice(0, 3).map((line) => `"${line}"`).join(', ');
+        const hint = !built.noRequirementBlocks || previous === undefined ? ''
+          : kept ? `\n  to retire it, first move or delete: ${kept}` : '\n  to retire it, set retire_capabilities: true in the change\'s .openspec.yaml';
+        problems.push(`the rebuilt specification of ${id} is not valid:\n  ${errors.join('\n  ')}${hint}`);
+      }
+    }
+    planned.push({ id, target, previous, outcome, built });
+  }
+  if (problems.length > 0) throw new Refusal(problems.join('\n'));
+  return planned;
+}
+
+/** The writes and deletions of a plan, each checked before the first one happens. */
+function mutations(folder, specsDir, planned) {
+  const specsReal = folder.real(specsDir);
+  const owners = new Map();
+  const list = planned.filter(({ outcome, built }) => outcome === 'retire' || (outcome === 'write' && operations(built.counts) > 0));
+  for (const item of list) {
+    const real = folder.real(item.target);
+    const stat = lstatOrNull(real) && statSync(real);
+    const identity = stat ? `${stat.dev}:${stat.ino}` : real;
+    if (owners.has(identity)) throw new Refusal(`${owners.get(identity)} and ${item.id} resolve to the same specification file`);
+    owners.set(identity, item.id);
+    if (item.outcome === 'retire' && !lstatSync(item.target).isSymbolicLink() && !inside(specsReal, real)) {
+      throw new Refusal(`cannot retire ${item.id}: its spec.md resolves outside openspec/specs/`);
+    }
+  }
+  return list;
+}
+
+/** Removes the folders a retirement left empty, never the specs folder itself and never through a link. */
+function prune(dir, specsDir) {
+  for (let current = dir; current !== specsDir && current.startsWith(specsDir + sep); current = dirname(current)) {
+    if (lstatSync(current).isSymbolicLink() || readdirSync(current).length > 0) return;
+    rmdirSync(current);
+  }
+}
+
+function move(from, to) {
+  try {
+    renameSync(from, to);
+  } catch (err) {
+    // Windows refuses to rename a folder that something is watching, and a mount can separate the two folders.
+    if (err.code !== 'EPERM' && err.code !== 'EXDEV') throw err;
+    cpSync(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+    rmSync(from, { recursive: true });
+  }
+}
+
+function apply(folder, specsDir, list, moveChange) {
+  const undo = [];
+  try {
+    // Every write comes before the first deletion, as in OpenSpec.
+    for (const { target, previous, built } of list.filter((m) => m.outcome === 'write')) {
+      const file = folder.real(target);
+      const before = previous === undefined ? undefined : readFileSync(file);
+      mkdirSync(dirname(target), { recursive: true });
+      undo.push(() => {
+        if (before !== undefined) return writeFileSync(file, before);
+        rmSync(file, { force: true });
+        prune(dirname(file), specsDir);
+      });
+      writeFileSync(file, previous === undefined ? built.rebuilt : matchLineEnding(built.rebuilt, previous));
+    }
+    for (const { target } of list.filter((m) => m.outcome === 'retire')) {
+      const aside = `${target}.retiring-${process.pid}`;
+      renameSync(target, aside);
+      undo.push(() => renameSync(aside, target));
+    }
+    moveChange();
+  } catch (err) {
+    for (const step of undo.reverse()) step();
+    throw err;
+  }
+  for (const { target } of list.filter((m) => m.outcome === 'retire')) {
+    unlinkSync(`${target}.retiring-${process.pid}`);
+    prune(dirname(target), specsDir);
+  }
+}
+
+/** Archives one change of the openspec/ folder in `root`. Returns the archive name, what changed and the warnings. */
+export function archiveChange({ root, name, list, today = localDate() }) {
+  const folder = openFolder(root, list);
+  const changesDir = join(folder.base, 'changes');
+  const specsDir = folder.real(join(folder.base, 'specs'));
+  const archiveDir = join(changesDir, 'archive');
+  const changeDir = changeFolder(folder, changesDir, name);
+  if (lstatOrNull(archiveDir) && !inside(folder.real(changesDir), folder.real(archiveDir))) throw new Refusal('openspec/changes/archive leads outside openspec/changes/');
+
+  refuseWrapper(folder, changeDir, name);
+  checkLinks(folder, changeDir);
+  refusePresets(folder);
+  const { skipSpecs, retireCapabilities } = readMarkers(folder, changeDir);
+  if (validatesDeltas(folder, changeDir, skipSpecs)) {
+    const errors = deltaErrors(folder, changeDir, skipSpecs);
+    if (errors.length > 0) throw new Refusal(`the deltas of "${name}" are not valid:\n  ${errors.join('\n  ')}`);
+  }
+
+  const archiveName = /^\d{4}-\d{2}-\d{2}-/.test(name) ? name : `${today}-${name}`;
+  const destination = join(archiveDir, archiveName);
+  if (lstatOrNull(destination)) throw new Refusal(`archive "${archiveName}" already exists`);
+  const planned = plan(folder, changeDir, specsDir, name, retireCapabilities.declared);
+  const changes = mutations(folder, specsDir, planned);
+
+  mkdirSync(archiveDir, { recursive: true });
+  const lock = join(archiveDir, '.openspec-archive.lock');
+  let claim;
+  try {
+    claim = openSync(lock, 'wx');
+  } catch (err) {
+    if (err.code !== 'EEXIST') throw err;
+    throw new Refusal(`another archive is running; if none is, remove ${lock}`);
+  }
+  try {
+    apply(folder, specsDir, changes, () => move(changeDir, destination));
+  } finally {
+    closeSync(claim);
+    unlinkSync(lock);
+  }
+  return {
+    archivedAs: archiveName,
+    specs: changes.map(({ id, outcome, built }) => ({ id, outcome, counts: built.counts })),
+    warnings: planned.flatMap(({ built }) => built.warnings)
+  };
+}
