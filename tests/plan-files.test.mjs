@@ -98,9 +98,10 @@ test('a failed build is retried only with --retry and when it left no branch', (
   const p = project();
   const n = issue(p);
   p.tracker.stateSet(n, { add: ['relevo:build-failed'], remove: ['relevo:ready'] });
-  assert.match(one(p, n).reason, /--retry/);
+  assert.equal(one(p, n).action, 'skip', 'with no recovery read nothing is guessed');
+  assert.equal(one(p, n, { recovery: { issue: n, kind: 'rebuild', command: `/relevo:go ${n}`, line: 'x' } }).action, 'start');
   assert.equal(one(p, n, { retry: true }).action, 'start');
-  assert.match(one(p, n, { retry: true, hasBranch: () => true }).reason, /fix/);
+  assert.equal(one(p, n, { retry: true, hasBranch: () => true }).action, 'start', 'go-plan asks before the branch is deleted');
   rmSync(p.dir, { recursive: true });
 });
 
@@ -130,12 +131,12 @@ test('--resume continues a failed build whose branch the check accepts, and refu
   assert.ok(started.labels.remove.includes('relevo:build-failed'));
   const none = planFiles({ config: p.config, tracker: p.tracker, only: n, resume: true, hasBranch: () => false, resumeCheck: resumable }).decisions[0];
   assert.equal(none.action, 'skip');
-  assert.match(none.reason, /nothing to continue.*--retry/);
+  assert.match(none.reason, /nothing to continue/);
   const refused = planFiles({ config: p.config, tracker: p.tracker, only: n, resume: true, hasBranch: () => true, resumeCheck: () => ({ state: 'existing', reason: 'the text of the issue changed since the last checkpoint' }) }).decisions[0];
   assert.equal(refused.action, 'skip');
   assert.match(refused.reason, /cannot be resumed.*text of the issue changed/);
   const withoutFlag = planFiles({ config: p.config, tracker: p.tracker, only: n, hasBranch: () => true, resumeCheck: resumable }).decisions[0];
-  assert.match(withoutFlag.reason, /--retry|fix/, 'without the flag a failed build is as before');
+  assert.equal(withoutFlag.action, 'skip', 'without the flag and without a recovery nothing is built');
   rmSync(p.dir, { recursive: true });
 });
 

@@ -5,8 +5,8 @@
 
 ## 2. The planner and the flags
 
-- [ ] 2.1 `go-plan.mjs`/`lib/plan.mjs`: `go` with no flag on a `build-failed` issue resumes or rebuilds as the recovery says; on a fix, retry or undecided case it changes nothing and says it once; `--resume` on judged work gives the fix command; tests.
-- [ ] 2.2 `--retry` with a branch: the planner reports the branch to confirm (and never in an unwatched run); a `--confirm-delete <branch>` step deletes only that branch of that issue after the yes; replace `retry-refusal.mjs` wording with the recovery; a refusal of the command the recovery gave says it is a defect of Relevo; tests.
+- [x] 2.1 `go-plan.mjs`/`lib/plan.mjs`: `go` with no flag on a `build-failed` issue resumes or rebuilds as the recovery says; on a fix, retry or undecided case it changes nothing and says it once; `--resume` on judged work gives the fix command; tests.
+- [x] 2.2 `--retry` with a branch: the planner reports the branch to confirm (and never in an unwatched run); a `--confirm-delete <branch>` step deletes only that branch of that issue after the yes; replace `retry-refusal.mjs` wording with the recovery; a refusal of the command the recovery gave says it is a defect of Relevo; tests.
 
 ## 3. What shows it
 

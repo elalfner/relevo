@@ -38,8 +38,7 @@ const ALLOWED = {
   // GitHub-only features: a files project never runs them.
   'scripts/gate-selftest.mjs': 1,
   'scripts/lib/gate-selftest.mjs': 2,
-  'scripts/go-plan.mjs': 1, // the remote branch of a rebuild; the files path looks at local branches
-  'scripts/lib/retry-refusal.mjs': 4,
+  'scripts/lib/retry-branch.mjs': 2, // the remote branch of a retry; a files project lists and deletes local ones
   'scripts/lib/doctor.mjs': 1,
   'scripts/lib/gh-web.mjs': 1,
   'scripts/lib/next-step.mjs': 1,
