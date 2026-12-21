@@ -63,5 +63,6 @@ test('Spanish verbs count as a change', () => {
 
 test('each path is reported once per line and a rules file that is not set protects nothing extra', () => {
   assert.equal(find('- **WHEN** x\n- **THEN** it edits CLAUDE.md and CLAUDE.md').length, 1);
-  assert.deepEqual(protectedMentions({ body: wrap('- **WHEN** x\n- **THEN** it edits CLAUDE.md') }), []);
+  assert.deepEqual(protectedMentions({ body: wrap('- **WHEN** x\n- **THEN** it edits CLAUDE.md') }).map((m) => m.path), ['CLAUDE.md'], 'CLAUDE.md is protected with no rules file too');
+  assert.deepEqual(protectedMentions({ body: wrap('- **WHEN** x\n- **THEN** it edits README.md') }), []);
 });

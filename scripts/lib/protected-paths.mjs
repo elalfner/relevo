@@ -3,14 +3,18 @@
 // Two tiers:
 //   hard  never allowed, whatever the issue says: workflows, the Relevo configuration, the folders of skills and
 //         the file with the project rules (a defect is fixed in the code, not by rewriting the rule), and what carries
-//         the instructions or the permissions of another agent (`.agents/`, `.gemini/`, `AGENTS.md`, `GEMINI.md`):
+//         the instructions or the permissions of an agent (`.agents/`, `.gemini/`, `AGENTS.md`, `GEMINI.md`, `CLAUDE.md`):
 //         a run that could edit them could rewrite its own instructions.
 //   soft  dependency manifests and lock files: allowed only when the issue lists them in an `Allow-paths:` line.
 
 export const HARD_PATTERNS = ['.github/', 'relevo.yml', '.relevo/', '.claude/skills/', '.agents/', '.gemini/', 'skills-lock.json'];
 
 // Files that an agent reads from the folder of whatever it edits, so they are protected at any depth.
-export const HARD_ANY_DEPTH = ['AGENTS.md', 'GEMINI.md'];
+export const HARD_ANY_DEPTH = ['AGENTS.md', 'GEMINI.md', 'CLAUDE.md'];
+
+// Names matched without regard to letter case, because file systems differ in case (`claude.md` is `CLAUDE.md` on some).
+const CASE_INSENSITIVE = new Set(['CLAUDE.md']);
+const anyDepthRule = (name) => HARD_ANY_DEPTH.find((f) => (CASE_INSENSITIVE.has(f) ? f.toLowerCase() === name.toLowerCase() : f === name)) ?? null;
 
 export const SOFT_FILES = [
   'pubspec.yaml', 'pubspec.lock',
@@ -77,7 +81,7 @@ const matchesHard = (path, pattern) => {
 /** The hard rule a path breaks, or null. */
 export function hardRule(path, { rulesFile = null, platformPaths = [] } = {}) {
   const name = clean(path).split('/').pop();
-  return hardPatterns(rulesFile, platformPaths).find((pattern) => matchesHard(path, pattern)) ?? HARD_ANY_DEPTH.find((f) => f === name) ?? null;
+  return hardPatterns(rulesFile, platformPaths).find((pattern) => matchesHard(path, pattern)) ?? anyDepthRule(name);
 }
 
 /** Is the file a dependency manifest or lock file (soft tier)? */

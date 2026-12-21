@@ -66,7 +66,7 @@ Una entrada de glosario es un nombre, una definición de una o dos frases y las 
 
 ### 5. Archivos de dependencias que el cambio puede tocar (opcional)
 
-Una ejecución sin supervisión nunca cambia los workflows (`.github/`), `relevo.yml`, `.relevo/`, las carpetas de skills ni el archivo de reglas del proyecto, y no cambia los manifiestos de dependencias ni los archivos de bloqueo (`pubspec.yaml`, `pubspec.lock`, `package.json`, `composer.json` y sus archivos de bloqueo) salvo que el issue lo diga. Cuando el cambio necesita una dependencia nueva, lista los archivos que puede tocar:
+Una ejecución sin supervisión nunca cambia los workflows (`.github/`), `relevo.yml`, `.relevo/`, las carpetas de skills, el archivo de reglas del proyecto ni un `CLAUDE.md`, `AGENTS.md` o `GEMINI.md` en cualquier carpeta, y no cambia los manifiestos de dependencias ni los archivos de bloqueo (`pubspec.yaml`, `pubspec.lock`, `package.json`, `composer.json` y sus archivos de bloqueo) salvo que el issue lo diga. Cuando el cambio necesita una dependencia nueva, lista los archivos que puede tocar:
 
 ```markdown
 Allow-paths: pubspec.yaml, pubspec.lock
@@ -193,7 +193,7 @@ Una regla que el issue no salta sigue bloqueando en QA: un revisor que encuentra
 
 ### 11. Rutas protegidas y nombres sin confirmar (se avisa, no hay nada que escribir)
 
-Mientras escribes el issue, un script avisa de dos cosas y nunca hace fallar la comprobación: una ruta que una corrida sin supervisión no cambia (el archivo de reglas, un workflow, `relevo.yml`, una carpeta de skills, o un manifiesto de dependencias que ninguna línea `Allow-paths:` cubre) que una línea pide cambiar o, las duras, solo nombra; y un supuesto de `## Assumptions` sobre algo fuera del repositorio (un permiso, endpoint, campo o claim, escrito entre comillas invertidas) que ningún archivo del repositorio contiene. No se leen las líneas de `Out of scope`, `Code pointers`, `Design reference`, `External inputs`, el código entre cercas ni las líneas que dicen "no cambiar".
+Mientras escribes el issue, un script avisa de dos cosas y nunca hace fallar la comprobación: una ruta que una corrida sin supervisión no cambia (el archivo de reglas, un `CLAUDE.md`, `AGENTS.md` o `GEMINI.md` en cualquier carpeta, un workflow, `relevo.yml`, una carpeta de skills, o un manifiesto de dependencias que ninguna línea `Allow-paths:` cubre) que una línea pide cambiar o, las duras, solo nombra; y un supuesto de `## Assumptions` sobre algo fuera del repositorio (un permiso, endpoint, campo o claim, escrito entre comillas invertidas) que ningún archivo del repositorio contiene. No se leen las líneas de `Out of scope`, `Code pointers`, `Design reference`, `External inputs`, el código entre cercas ni las líneas que dicen "no cambiar".
 
 - Para una ruta protegida: una persona hace esa edición y el issue la deja fuera, o la tarea se reescribe para que nada la necesite; para un manifiesto de dependencias, también se lista en `Allow-paths:`. Una ruta dura no se puede listar ahí, y la comprobación dice por qué. Si el build llega hasta ahí, la comprobación de la especificación y la guarda del commit igual detienen el cambio, y el comentario nombra la política ("una corrida sin supervisión no puede editar este archivo").
 - Para un nombre sin confirmar: confírmalo y escríbelo en `Data contract`, `Decisions` o `Constraints`; o déjalo como insumo `manual` en `External inputs`, y el build sigue y el traspaso lo lista en "Supuesto, sin confirmar"; o escríbelo en `## Open questions`, y el build espera hasta que una persona responda.
