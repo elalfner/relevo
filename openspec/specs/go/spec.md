@@ -581,11 +581,19 @@ When the workflow tells the gate that no model credential exists, a `start` deci
 - **THEN** the decision is applied as without the flag
 
 ### Requirement: The limits of a run are written once
-The turn and cost limits and the closed lists of allowed and disallowed tools SHALL be produced by one function from `relevo.yml`, used by the local run, and the workflow template SHALL carry the same values, which a test compares.
+The turn and cost limits and the closed lists of allowed and disallowed tools SHALL be produced by one function from `relevo.yml`, used by the local run, and the go workflow SHALL take the turn and cost limits from `relevo.yml` through the decision of the `decide` job, so no number is written in the workflow. A limit that is `none` SHALL produce no flag. A test SHALL compare the tool lists of the template and the function.
 
 #### Scenario: Template and local run agree
-- **WHEN** the tool lists or the limits of the template and the shared function differ
+- **WHEN** the tool lists of the template and the shared function differ
 - **THEN** a test fails
+
+#### Scenario: The workflow carries no number
+- **WHEN** `relevo.yml` has numbers in both limits and the installed go workflow is the current one
+- **THEN** the agent step of the cloud build receives those numbers, read from `relevo.yml`, with nothing to edit in the workflow file
+
+#### Scenario: A workflow of an earlier version
+- **WHEN** the installed go workflow was installed by an earlier version
+- **THEN** it keeps the numbers written in it until `/relevo:init` updates it
 
 ### Requirement: Sections of the issue are copied word for word
 `go` SHALL copy the sections `Decisions`, `Constraints`, `Code pointers`, `Screens and behaviour`, `Data contract`, `Verification` and `Assumptions` of the issue into `design.md`, each under the heading `From the issue: <Section>`, using a script that copies the text unchanged. The `Documentation` section keeps its own task and heading.
@@ -2175,7 +2183,7 @@ A valid `go` label on a `build-failed` issue whose branch the resume check accep
 - **THEN** both resume it, or both refuse it for the same reason
 
 ### Requirement: A resume that finishes no task stops the loop
-When a resumed run stops again at a limit with no task finished, the `build-failed` comment SHALL say that resuming again will not help and what to change, SHALL NOT name `--resume`, and SHALL record the limits in force. A later `--resume` or `go` label SHALL be refused until a limit of `relevo.yml` is higher than the recorded one.
+When a resumed run stops again at a limit with no task finished, the `build-failed` comment SHALL say that resuming again will not help and what to change, SHALL NOT name `--resume`, and SHALL record the limits in force. A later `--resume` or `go` label SHALL be refused until a limit of `relevo.yml` is higher than the recorded one, where turning a limit to `none` counts as higher.
 
 #### Scenario: A resume makes no progress
 - **WHEN** a resumed run ends at the minutes limit with the same tasks done as when it started
@@ -2192,6 +2200,14 @@ When a resumed run stops again at a limit with no task finished, the `build-fail
 #### Scenario: A resume that finished tasks
 - **WHEN** a resumed run finishes two tasks and then stops at a limit
 - **THEN** the comment names `--resume` as the next step with the tasks done
+
+#### Scenario: A limit turned off
+- **WHEN** a resume finished no task and was stopped, and a person then changes one of the recorded limits to `none`
+- **THEN** the resume is allowed, as when the limit is raised
+
+#### Scenario: Stopped by time with turns and cost off
+- **WHEN** a run is stopped by the time limit while `limits.run_max_turns` and `limits.run_max_cost` are `none`
+- **THEN** the comments and the next step show no number for a turn or cost limit and do not ask the person to raise one, because a limit that is `none` is never shown as a number nor asked to be raised
 
 ### Requirement: The developer marks each task when it finishes it
 The developer agent SHALL mark a task `[x]` in `tasks.md` as soon as the code of that task exists and its own checks pass, with one edit per task and before it starts the next, and SHALL NOT leave the marks for the end of its launch. A task whose content is the full test run SHALL be marked when that run passes. The checkbox SHALL remain the only edit the developer makes to the files of the change, in every mode. A task that cannot be finished SHALL stay unchecked, and the report SHALL say why.
@@ -2612,3 +2628,21 @@ Every launch of `relevo:dev` by `go` in build, fix, replica or integrate mode, i
 #### Scenario: The documentation
 - **WHEN** a person reads the section on limits of `docs/execution.md` or `docs/execution.es.md`
 - **THEN** it says that the developer receives the time of the minutes limit and of the hard stop, and that a cut loses no work
+
+### Requirement: A limit of none passes no flag
+A cloud or local run SHALL be started without `--max-turns` when `limits.run_max_turns` is `none` and without `--max-budget-usd` when `limits.run_max_cost` is `none`, and no turn or cost limit SHALL stop it; the time limit still applies.
+
+#### Scenario: Both limits off
+- **WHEN** `relevo.yml` sets `limits.run_max_turns: none` and `limits.run_max_cost: none`, and a cloud or local build runs
+- **THEN** the run is started without `--max-turns` and `--max-budget-usd`, and no turn or cost limit stops it
+
+#### Scenario: Only one limit off
+- **WHEN** only `limits.run_max_cost` is `none`
+- **THEN** the run keeps `--max-turns` with its number and has no `--max-budget-usd`
+
+### Requirement: The budget guard of the subagents honours none
+When `limits.run_max_turns` is `none`, the budget guard SHALL NOT stop the launch of the next agent for the turns of the subagents, in a cloud, local or interactive run, and SHALL still stop it when the time limit is reached.
+
+#### Scenario: Many turns with no limit
+- **WHEN** `limits.run_max_turns` is `none` and the subagents of a run have used more than 100 turns
+- **THEN** the next agent is launched, unless the time limit was reached
