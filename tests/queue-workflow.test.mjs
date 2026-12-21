@@ -24,7 +24,38 @@ test('Scenario: The cloud is paused - the edit job is not paused by RELEVO_CLOUD
 });
 
 test('an edit does not re-evaluate the queue', () => {
-  assert.match(job('requeue'), /if: github\.event\.action != 'edited'/);
+  assert.match(job('requeue'), /github\.event\.action != 'edited'/);
+});
+
+test('Scenario: the schedule fires at minute 41 of every second hour', () => {
+  assert.match(queue, /cron: '41 \*\/2 \* \* \*'/);
+});
+
+// Evaluates the job condition for an event, the way GitHub would, on the default label names.
+const runs = ({ name = 'issues', action, label, paused = false }) => {
+  const cond = /if: >-\n([\s\S]*?)\n    runs-on/.exec(job('requeue'))[1].replace(/\s+/g, ' ');
+  const github = { event_name: name, event: { action, label: { name: label } } };
+  const vars = { RELEVO_CLOUD_GO: paused ? 'off' : 'on' };
+  return new Function('github', 'vars', `return ${cond.replaceAll('github.event.action', 'github.event.action')};`)(github, vars);
+};
+
+test('Scenario: only the events that can free a slot run the requeue job', () => {
+  assert.equal(runs({ action: 'labeled', label: 'relevo:building' }), false);
+  assert.equal(runs({ action: 'labeled', label: 'relevo:local' }), false);
+  assert.equal(runs({ action: 'unlabeled', label: 'relevo:ready' }), false);
+  assert.equal(runs({ action: 'labeled', label: 'bug' }), false);
+  assert.equal(runs({ action: 'unlabeled', label: 'bug' }), false);
+  assert.equal(runs({ action: 'unlabeled', label: 'relevo:building' }), true);
+  assert.equal(runs({ action: 'unlabeled', label: 'relevo:built' }), true);
+  assert.equal(runs({ action: 'labeled', label: 'relevo:urgent' }), true);
+  assert.equal(runs({ action: 'closed' }), true);
+  assert.equal(runs({ name: 'schedule' }), true);
+  assert.equal(runs({ name: 'workflow_dispatch' }), true);
+});
+
+test('Scenario: RELEVO_CLOUD_GO off skips the job for every event', () => {
+  assert.equal(runs({ action: 'closed', paused: true }), false);
+  assert.equal(runs({ name: 'schedule', paused: true }), false);
 });
 
 test('C2: the edit job uses only the token of its run and reads no secret', () => {

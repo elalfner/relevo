@@ -4,6 +4,10 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **The queue runs only on events that can free a slot, and looks every 2 hours (#288).** The `requeue` job of `relevo-queue` runs for an issue closed, `building` or `built` removed, `urgent` added, a dispatch and the schedule (`41 */2 * * *`, instead of every 30 minutes); every other label change skips it and is billed nothing. `/relevo:init` writes the effective names of those three labels into the condition and reports the file as not up to date when `labels` changes. The waits of a usage-limit retry stay, as minimum waits. A repository gets the change when `/relevo:init` updates its `relevo-queue.yml`.
+
 ### Added
 
 - **`/relevo:go <n> --here` builds in a session on the web (#293).** A person who works only in Claude Code on the web can build an approved issue in the container of the session: the issue is planned, claimed with `building` and `local` (so the cloud leaves it alone) and ends in `built`. Only a person types it; nothing offers it. One notice, with no question, says that the turn and cost limits are not enforced for the main agent, that there are no closed tool lists, that it uses the model and the context of the conversation, that the guard of the subagents still applies and that the build depends on the session staying alive. Without `--here`, `go` on the web still builds nothing and offers the `go` label, now naming `--here` and a session on your own machine; `--local` does not work there, with or without `--here`; outside the web `--here` is ignored with one line. A missing tool stops before any claim and names the `go` label and your own machine. `scripts/go-where.mjs` decides the mode. The docs say how to recover an issue left in `building` when the container is lost.

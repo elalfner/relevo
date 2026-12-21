@@ -7,7 +7,7 @@
 
 import { ANTIGRAVITY_SUBAGENT_TIERS, antigravityAgentDiagnostics, loadConfig } from './config.mjs';
 import { LEGACY_PLATFORMS } from './platforms.mjs';
-import { labelDefinitions } from './labels.mjs';
+import { labelDefinitions, resolveLabelNames } from './labels.mjs';
 import { agentWorkflow, withRestricted } from './agent-workflow.mjs';
 import { restrictedList } from './restricted-paths.mjs';
 import { activeCredentialLine, credentialMode, SUBSCRIPTION_SECRET, API_KEY_SECRET } from './execution-mode.mjs';
@@ -142,6 +142,18 @@ export function runnerLine(workflow, labels, buildLabels = null) {
     const wanted = job === 'build' ? buildLabels : list;
     return wanted.length === 1 && wanted[0] === DEFAULT_RUNNER[0] ? line : line.replace('ubuntu-latest', runsOnValue(wanted));
   }).join('\n');
+}
+
+/**
+ * The queue workflow with the effective names of the labels that run its `requeue` job (`building`, `built`, `urgent`) in its
+ * condition, from `labels` in relevo.yml. A text that does not name the default labels (an older published template) is left as it is.
+ */
+export function queueLabels(workflow, overrides = {}) {
+  const names = resolveLabelNames(overrides ?? {});
+  return ['building', 'built', 'urgent'].reduce((text, key) => {
+    const def = `'relevo:${key}'`;
+    return names[key] === `relevo:${key}` ? text : text.replaceAll(`github.event.label.name == ${def}`, `github.event.label.name == '${names[key].replaceAll("'", "''")}'`);
+  }, workflow);
 }
 
 /** The text of a `platforms:` block for { name: { stack, path, targets } }. */
@@ -560,7 +572,8 @@ export function planInit({ facts, answers, templates, current, admin, upgrades =
   WORKFLOW_FILES.forEach((file) => {
     if (runs === 'local' && cloudFiles.includes(file)) return;
     const shared = file === 'relevo-go.yml' ? credentialLine(templates.workflows[file], credential) : templates.workflows[file];
-    const wanted = runnerLine(withRestricted(agentWorkflow(shared, build, templates.agentBlocks), restrictedList(facts.config)), runnerLabels, runnerBuildLabels);
+    const rendered = runnerLine(withRestricted(agentWorkflow(shared, build, templates.agentBlocks), restrictedList(facts.config)), runnerLabels, runnerBuildLabels);
+    const wanted = file === 'relevo-queue.yml' ? queueLabels(rendered, facts.config?.labels) : rendered;
     const have = current.workflows[file] ?? null;
     // The state of the update is asked for only when the file exists and differs: it may need the network.
     const upgrade = () => (typeof upgrades === 'function' ? upgrades(file) : upgrades[file]);

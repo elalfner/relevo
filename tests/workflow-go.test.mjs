@@ -224,7 +224,7 @@ test('Scenario: Private linked repository - the gate step of go and the queue st
 test('Scenario: Paused - RELEVO_CLOUD_GO=off is read by the gate of go and by the queue, and the missing credential is passed on', () => {
   const queue = readFileSync(`${root}templates/workflows/relevo-queue.yml`, 'utf8');
   assert.match(jobText('decide'), /if: vars\.RELEVO_CLOUD_GO != 'off'/);
-  assert.match(queue, /requeue:\n[^\n]*\n\s+if: github\.event\.action != 'edited' && vars\.RELEVO_CLOUD_GO != 'off'/);
+  assert.match(queue, /requeue:\n[^\n]*\n\s+if: >-\n\s+github\.event\.action != 'edited' && vars\.RELEVO_CLOUD_GO != 'off'/);
   const credential = /HAS_CREDENTIAL: \$\{\{ secrets\.ANTHROPIC_API_KEY != '' \|\| secrets\.CLAUDE_CODE_OAUTH_TOKEN != '' \}\}/;
   assert.match(jobText('decide'), credential);
   assert.match(queue, credential);
