@@ -1,4 +1,4 @@
-# relevo-template: 0.24.0
+# relevo-template: 0.25.0
 # Relevo: builds an issue in the cloud. It starts when someone with write access applies `relevo:go` to an issue that is `relevo:ready`
 # (`ready` approves the text and starts nothing; `go` requests the build). A build on a machine (/relevo:go <n>) never starts it.
 # `go` on a `relevo:build-failed` issue starts it too: a rebuild when no branch was left, and a resume (from the branch, building only the
@@ -11,8 +11,8 @@
 #
 # Needs: a model credential secret (ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN), and a relevo.yml at the
 # repository root.
-# Keep the numbers in claude_args in line with limits.run_max_turns and limits.run_max_cost.
-# Where the numbers disagree the lower one wins, so this file can only make a run cheaper than relevo.yml says.
+# The turn and cost limits of claude_args are read from relevo.yml by the `decide` job: nothing to edit here. A limit that is
+# `none` in relevo.yml passes no flag, so no turn or cost limit stops the run (the time limit still does).
 
 # Runner: `runs-on` comes from `runner.labels` in relevo.yml (`/relevo:init` writes it into this file, `/relevo:doctor` checks it),
 # except the `build` job, which takes `runner.build_labels` when that is set: it is the only heavy job, so the runners that carry
@@ -25,7 +25,7 @@ name: relevo-go
 # The version of @elalfner/relevo whose scripts this workflow runs. The plugin's templates carry the version they
 # were released with, and `/relevo:init` reports this file as different when it is older; change it by hand to update.
 env:
-  RELEVO_VERSION: '0.24.0'
+  RELEVO_VERSION: '0.25.0'
   # The version of OpenSpec that the job installs for itself.
   OPENSPEC_VERSION: '2.2.0'
   # The version of Bun that the build job installs, caches and hands to the agent action. It is the one claude-code-action
@@ -81,6 +81,9 @@ jobs:
       platform: ${{ steps.plan.outputs.platform }}
       stack: ${{ steps.plan.outputs.stack }}
       path: ${{ steps.plan.outputs.path }}
+      # The turn and cost limits of relevo.yml (empty for `none`): the agent step turns them into flags.
+      max_turns: ${{ steps.plan.outputs.max_turns }}
+      max_cost: ${{ steps.plan.outputs.max_cost }}
     steps:
       # The repository holds relevo.yml; the plugin holds the scripts that apply the gates.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -603,8 +606,8 @@ jobs:
             }
           # relevo:restricted end
           claude_args: >-
-            --max-turns 100
-            --max-budget-usd 5
+            ${{ needs.decide.outputs.max_turns && format('--max-turns {0}', needs.decide.outputs.max_turns) || '' }}
+            ${{ needs.decide.outputs.max_cost && format('--max-budget-usd {0}', needs.decide.outputs.max_cost) || '' }}
             --plugin-dir ${{ runner.temp }}/relevo
             --allowedTools "Bash,Read,Write,Edit,Glob,Grep,Task"
             --disallowedTools "WebFetch,WebSearch,Bash(curl:*),Bash(wget:*)"

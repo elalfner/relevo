@@ -83,6 +83,7 @@ const SAMPLE = {
   go_use_fix: { issue: 1, actor: 'a' },
   go_resume_stalled: { issue: 1, actor: 'a' },
   approval_withdrawn: { issue: 1, edited: 'body', approver: 'a' },
+  approval_withdrawn_on_edit: { issue: 1, edited: 'body', editor: 'e', approver: 'a' },
   urgent_denied: { issue: 1, actor: 'a' },
   urgent_denied_maintainer: { issue: 1, actor: 'a' },
   blocked_notice: { issue: 1, title: 't', blockers: '#2' },

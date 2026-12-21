@@ -22,6 +22,8 @@ export function githubBackend({ gh, repo = null }) {
       ...(milestone ? ['--milestone', milestone] : []), ...(assignee ? ['--assignee', assignee] : []), ...scope,
     ], body).trim(),
     issueEditBody: (n, body) => { gh(['issue', 'edit', String(n), '--body-file', '-', ...scope], body); },
+    /** Changes the title and/or the body in one call. */
+    issueEdit: (n, { title, body }) => { gh(['issue', 'edit', String(n), ...(title !== undefined ? ['--title', title] : []), ...(body !== undefined ? ['--body-file', '-'] : []), ...scope], body); },
     /** Moves the issue between lifecycle states: `add` and `remove` are label names. */
     stateSet: (n, { add = [], remove = [] }) => {
       if (add.length + remove.length === 0) return;

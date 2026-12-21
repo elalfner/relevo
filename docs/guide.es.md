@@ -90,7 +90,7 @@ Cuando la puerta está roja, el agente de desarrollo lo corrige antes de que cor
 
 ### Se acabó la cuota
 
-Una ejecución en la nube que se detiene por un límite de uso o un crédito vacío lo dice en el último comentario, y el issue vuelve solo a `queued`: el comentario dice cuándo se reintentará (después de la hora de restablecimiento que da el log de la ejecución, en UTC, o, si el log no la da, tras una espera de 30 minutos, luego 2 horas y luego 5 horas, y dice que esa hora es una estimación). El reintento continúa desde el trabajo que se guardó en la rama, empieza solo (los demás issues en espera siguen cuando termina) y se hace como máximo 3 veces; después el issue queda en `build-failed` y el comentario te pide que lo revises. El issue sigue siendo recuperable: hasta entonces la nube lo reintenta sola, y después puedes volver a pedir el build más tarde con la etiqueta `go`, o construirlo en tu máquina con `/relevo:go <n> --retry`. Con una suscripción la cuota se comparte con el uso interactivo de la misma cuenta, así que un día muy activo puede agotarla.
+Una ejecución en la nube que se detiene por un límite de uso o un crédito vacío lo dice en el último comentario, y el issue vuelve solo a `queued`: el comentario dice cuándo se reintentará (después de la hora de restablecimiento que da el log de la ejecución, en UTC, o, si el log no la da, tras una espera de 30 minutos, luego 2 horas y luego 5 horas, y dice que esa hora es una estimación; las esperas son mínimas, porque la cola mira cada 2 horas y después de cada build, así que el reintento empieza en la primera mirada posterior a su hora). El reintento continúa desde el trabajo que se guardó en la rama, empieza solo (los demás issues en espera siguen cuando termina) y se hace como máximo 3 veces; después el issue queda en `build-failed` y el comentario te pide que lo revises. El issue sigue siendo recuperable: hasta entonces la nube lo reintenta sola, y después puedes volver a pedir el build más tarde con la etiqueta `go`, o construirlo en tu máquina con `/relevo:go <n> --retry`. Con una suscripción la cuota se comparte con el uso interactivo de la misma cuenta, así que un día muy activo puede agotarla.
 
 ### No sé cuál es el comportamiento correcto
 
@@ -156,10 +156,10 @@ Si la máquina no tiene automatización de navegador, no se revisó nada y `thin
 
 - Con una clave de API, `limits.run_max_cost` es un tope real de gasto; con una suscripción es solo nocional y los controles son `limits.run_max_turns` y un `limits.concurrent_agents` bajo.
 - Cada ejecución en la nube deja un comentario con sus turnos, costo y tokens cuando el log los tiene.
-- Una ejecución que alcanza su límite de turnos o de costo se detiene y el issue queda en `build-failed` con el motivo.
+- Una ejecución que alcanza su límite de turnos o de costo se detiene y el issue queda en `build-failed` con el motivo. Ambos límites se pueden poner en `none` en `relevo.yml` (o con la pregunta de `/relevo:init`); el límite de tiempo sigue deteniendo una ejecución.
 
 ## Repositorios públicos
 
 - Pon `trust: public`. Solo se construye un issue que un mantenedor aprobó con `ready`, y cuyo build un mantenedor pidió con `go` o inició con `/relevo:go`, y `review.mode` no puede ser `none`.
-- El issue que escribió un desconocido no se construye hasta que un mantenedor lo haya leído: cópialo a un issue tuyo, o edítalo, y pon `ready` tú. Lo que lees es lo que se construye: una edición posterior retira la aprobación.
+- El issue que escribió un desconocido no se construye hasta que un mantenedor lo haya leído: cópialo a un issue tuyo, o edítalo, y pon `ready` tú. Lo que lees es lo que se construye: una edición posterior retira la aprobación al instante, se haga donde se haga: la etiqueta se quita y un comentario dice quién editó, quién aprobó y que hay que aprobar de nuevo el issue (donde están instalados los workflows de Relevo; `/relevo:go` también lo comprueba antes de construir).
 - Lee [Modelo de seguridad](security.es.md) antes de empezar: dice qué está protegido y qué no.

@@ -153,7 +153,7 @@ No. El merge lo pide una persona. Para exigir además la aprobación de otra, ac
 <details>
 <summary><b>¿Cuánto cuesta?</b></summary>
 
-Relevo es MIT y gratuito. Pagas el modelo, con una API key o tu suscripción, y el runner si usas la nube de GitHub. Con API key, el límite de costo por ejecución es un tope real.
+Relevo es MIT y gratuito. Pagas el modelo, con una API key o tu suscripción, y el runner si usas la nube de GitHub. Con API key, el límite de costo por ejecución es un tope real (salvo que lo pongas en `none`).
 
 </details>
 

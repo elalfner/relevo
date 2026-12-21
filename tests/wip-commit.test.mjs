@@ -112,7 +112,9 @@ test('the script prints the context through a fake gh, and a failed read still p
   writeFileSync(join(dir, 'comments.json'), payload);
   writeFileSync(join(dir, 'gh'), `#!/bin/sh\nif [ -n "$FAIL" ]; then echo "HTTP 403" >&2; exit 1; fi\ncat "${join(dir, 'comments.json')}"\n`);
   chmodSync(join(dir, 'gh'), 0o755);
-  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}` };
+  // In a web session Relevo reads GitHub over REST and never calls `gh`, so the fake one would not be used.
+  const { CLAUDE_CODE_REMOTE: _remote, ...inherited } = process.env;
+  const env = { ...inherited, PATH: `${dir}:${process.env.PATH}` };
   const ok = JSON.parse(execFileSync(process.execPath, [script, '--repo', 'o/r', '--issue', '37', '--subject', 'wip: rejected by QA (#37)'], { env, encoding: 'utf8' }));
   assert.deepEqual({ kept: ok.kept, found: ok.found, finding: ok.finding }, { kept: true, found: true, finding: 'tests could not run' });
   const bad = JSON.parse(execFileSync(process.execPath, [script, '--repo', 'o/r', '--issue', '37', '--subject', 'x'], { env: { ...env, FAIL: '1' }, encoding: 'utf8' }));

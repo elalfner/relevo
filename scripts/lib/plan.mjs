@@ -38,12 +38,13 @@
 // Output: { decisions: [...], summary }, in the order the issues were processed.
 
 import { namedFiles, parseIssueBody, sharedFiles } from './issue-parse.mjs';
-import { LABELS, resolveLabelNames, transition } from './labels.mjs';
+import { resolveLabelNames, transition } from './labels.mjs';
 import { branchName, changeId } from './branch.mjs';
 import { issueHash } from './issue-hash.mjs';
 import { resolvePlatform } from './platform-of.mjs';
 import { EPISODE_MS } from './limit-retry.mjs';
 import { stallBlock } from './resume-gate.mjs';
+import { labelsToWithdraw } from './edit-withdrawal.mjs';
 
 const MAY_TRIGGER = new Set(['admin', 'maintain', 'write']);
 // In a public repository only maintainers may start work: anyone with write access could otherwise start a
@@ -78,7 +79,7 @@ export function withoutCredential(decisions, issues = [], labelOverrides = {}) {
   });
 }
 
-export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null }) {
+export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null, canAsk = false }) {
   if (place !== 'cloud' && place !== 'local') throw new Error(`unknown place "${place}": expected cloud or local`);
   const cloud = place === 'cloud';
   const names = resolveLabelNames(config.labels);
@@ -232,7 +233,6 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
   const report = (issue, reason, extra = {}) => {
     decisions.push({ issue: issue.number, action: 'report', reason, labels: { add: [], remove: [] }, comment: null, assign: null, ...extra });
   };
-  const EXCLUSIVE = LABELS.filter((l) => l.kind !== 'overlay').map((l) => names[l.key]);
   const dropReady = (issue) => ({ add: [], remove: issue.labels.filter((l) => l === names.ready) });
 
   // What a local build reports about an issue it cannot take, by the state of the issue.
@@ -285,7 +285,7 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
         return;
       }
       decision(issue, 'refuse', `the go label cannot be taken by this issue (${kind})`, {
-        comment: { kind, data: { issue: issue.number, ...(issue.go_by ? { actor: issue.go_by } : {}), ...(kind === 'go_already_built' ? { state: builtState(issue) } : {}) } },
+        comment: { kind, data: { issue: issue.number, ...(issue.go_by ? { actor: issue.go_by } : {}), ...(kind === 'go_already_built' ? { state: builtState(issue) } : {}), ...(kind === 'go_resume_stalled' ? { raise: stallOf(issue).raise.join(',') } : {}) } },
       });
       return;
     }
@@ -312,14 +312,33 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       const later = (at) => Boolean(at) && Date.parse(at) > readyAt;
       const body = later(edit.at);
       const title = later(issue.title_edited_at);
+      // On the web only the last change of the whole issue is known (`any_change`): it withdraws the approval the same way.
+      if (body && edit.any_change === true) {
+        const remove = labelsToWithdraw(issue.labels, config.labels);
+        decision(issue, 'unapproved', 'the issue changed after ready was applied', {
+          labels: { add: [], remove },
+          comment: { kind: 'approval_withdrawn', data: { issue: issue.number, edited: 'issue', ...(issue.ready_by ? { approver: issue.ready_by } : {}) } },
+        });
+        return;
+      }
       if (body || title) {
+        const edited = body && title ? 'title and body' : body ? 'body' : 'title';
+        // An interactive local `go` lets the person who may approve issues approve the text as it is now: nothing is changed
+        // and the skill asks. Only for an approved issue (a retry or a resume stands in for `ready` and is not asked about).
+        if (canAsk && !cloud && person && mayTrigger.has(permissions[person]) && (has(issue, 'ready') || has(issue, 'queued') || has(issue, 'blocked'))) {
+          report(issue, `the ${edited === 'title and body' ? 'title and body were' : `${edited} was`} edited after ready was applied: the person may approve the text as it is now`, {
+            report: 'approve_edited',
+            approval: { edited, approver: issue.ready_by ?? null, approved_at: issue.ready_at ?? null, ...(body ? { body_edited_at: edit.at } : {}), ...(title ? { title_edited_at: issue.title_edited_at } : {}) },
+          });
+          return;
+        }
         // Back to a draft: every lifecycle label and the request leave; overlays such as `urgent` stay with the issue.
-        const remove = [...EXCLUSIVE, names.go, names.local].filter((n, i, all) => issue.labels.includes(n) && all.indexOf(n) === i);
+        const remove = labelsToWithdraw(issue.labels, config.labels);
         decision(issue, 'unapproved', `the ${body && title ? 'title and body were' : body ? 'body was' : 'title was'} edited after ready was applied`, {
           labels: { add: [], remove },
           comment: {
             kind: 'approval_withdrawn',
-            data: { issue: issue.number, edited: body && title ? 'title and body' : body ? 'body' : 'title', ...(issue.ready_by ? { approver: issue.ready_by } : {}) },
+            data: { issue: issue.number, edited, ...(issue.ready_by ? { approver: issue.ready_by } : {}) },
           },
         });
         return;

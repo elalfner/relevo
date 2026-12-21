@@ -35,7 +35,7 @@ test('Scenario: Issues created - the skill never applies a lifecycle label and c
   assert.match(body, /Create nothing before a clear yes/);
   const beforeOffer = body.slice(0, body.indexOf('## 7. Offer `ready`'));
   assert.ok(!/--add-label|--remove-label|--label|state-set <n> --(add|remove)/.test(beforeOffer), 'no label is touched before the separate question');
-  const edits = beforeOffer.match(/tracker\.mjs (?:state-set|issue-edit-body)[^\n]*/g) ?? [];
+  const edits = beforeOffer.match(/tracker\.mjs (?:state-set|issue-edit-body|issue-edit)[^\n]*/g) ?? [];
   edits.forEach((e) => assert.ok(!/state-set[^\n]*--(add|remove)/.test(e), 'before the offer the tracker may only replace the body'));
 });
 
@@ -107,13 +107,14 @@ test('Scenario: Issue ready - the refusal names the label and the way forward, a
   assert.match(update, /wait for the build to finish or fail first/);
 });
 
-test('Scenario: Approved - nothing is edited before a clear yes, labels are read again and only the body changes', () => {
+test('Scenario: Approved - nothing is edited before a clear yes, labels are read again and the title changes only when the approved draft says so', () => {
   assert.match(update, /Apply nothing before a clear yes/);
-  assert.ok(update.indexOf('check-issue.mjs') < update.indexOf('tracker.mjs issue-edit-body <n> --body-file'));
-  assert.ok(update.indexOf('Apply nothing before a clear yes') < update.indexOf('tracker.mjs issue-edit-body <n> --body-file'));
-  assert.ok(update.indexOf('clear yes') < update.indexOf('tracker.mjs state-set <n> --remove'), 'the approval is withdrawn only on a clear yes');
+  assert.ok(update.indexOf('check-issue.mjs') < update.indexOf('tracker.mjs issue-edit <n> --body-file'));
+  assert.ok(update.indexOf('Apply nothing before a clear yes') < update.indexOf('tracker.mjs issue-edit <n> --body-file'));
+  assert.ok(update.indexOf('clear yes') < update.indexOf('--withdraw-approval'), 'the approval is withdrawn only on a clear yes');
+  assert.match(update, /`--withdraw-approval` only when the person said yes/);
   assert.match(update, /Read the issue again with `node \$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/tracker\.mjs issue-get <n> --fields state,labels`/);
-  assert.match(body, /Never change the title, milestone or assignee of an existing issue, nor its labels except the swap offered in the update flow/);
+  assert.match(body, /Never change the milestone or assignee of an existing issue, nor its title except as the update flow allows[^\n]*, nor its labels except the swap offered in the update flow/);
 });
 
 test('Scenario: Dependency does not exist - every Depends-on is checked, and not against the issue itself', () => {
@@ -357,7 +358,8 @@ test('Scenario: Needs-spec swapped for ready - the swap starts nothing, and go i
 
 test('Scenario: Approval withdrawn to edit - withdrawable asks first, removes ready on a clear yes, and offers the approval at the end', () => {
   assert.match(reference, /ask whether to withdraw the approval to edit it/);
-  assert.match(reference, /On a clear yes, remove `ready`/);
+  assert.match(reference, /On a clear yes, remember that the approval is to be withdrawn/);
+  assert.match(reference, /removes `ready` before it writes/);
   assert.match(reference, /Otherwise change nothing/);
   assert.ok(reference.indexOf('withdraw the approval') < reference.indexOf('**Apply.**'), 'the approval is withdrawn before the edit');
 });
@@ -406,4 +408,17 @@ test('Scenario: size, outside files and a new screen are warned about and never 
   assert.match(text, /write it only if the person accepts/);
   assert.match(text, /a new screen[\s\S]*ask once for a reference or an approved sketch/);
   assert.match(text, /None of these warnings blocks the creation/);
+});
+
+test('Scenario: the title in update mode - proposed with the text, one yes, checked, kept when a branch exists', () => {
+  assert.match(update, /\*\*The title\.\*\*/);
+  assert.match(update, /propose a new one next to the changes when the new text no longer matches the current title/);
+  assert.match(update, /"current title → new title"/);
+  assert.match(update, /branch `feature\/<n>-\*` exists/);
+  assert.match(update, /another title would leave two branches/);
+  assert.match(update, /If it cannot be read whether there is a branch, do not change the title, say why, and update the text/);
+  assert.match(update, /leaves the text exactly as it was/);
+  assert.match(update, /`--title "<title>"`|--title "<title>" --body-file/);
+  assert.ok(update.indexOf('**The title.**') < update.indexOf('**Check.**') && update.indexOf('**Check.**') < update.indexOf('**Approve.**'));
+  assert.match(update, /issue-edit <n> --body-file <file> --title "<new title>"/);
 });

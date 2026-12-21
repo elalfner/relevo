@@ -7,7 +7,7 @@
 
 import { ANTIGRAVITY_SUBAGENT_TIERS, antigravityAgentDiagnostics, loadConfig } from './config.mjs';
 import { LEGACY_PLATFORMS } from './platforms.mjs';
-import { labelDefinitions } from './labels.mjs';
+import { labelDefinitions, resolveLabelNames } from './labels.mjs';
 import { agentWorkflow, withRestricted } from './agent-workflow.mjs';
 import { restrictedList } from './restricted-paths.mjs';
 import { activeCredentialLine, credentialMode, SUBSCRIPTION_SECRET, API_KEY_SECRET } from './execution-mode.mjs';
@@ -117,6 +117,14 @@ export function resolveCredential({ answer = null, secrets = null, installed = n
   return { credential: 'api_key', source: 'default' };
 }
 
+/**
+ * What `init` suggests for the one question about limits: "without" for a subscription token, whose cost is notional,
+ * and "with" for an API key and for any credential it cannot know. The person confirms or changes it.
+ */
+export function suggestedLimits(credential) {
+  return credential === 'subscription' ? 'without' : 'with';
+}
+
 export const DEFAULT_RUNNER = ['ubuntu-latest'];
 
 const runsOnValue = (list) => (list.length === 1 ? list[0] : `[${list.join(', ')}]`);
@@ -142,6 +150,18 @@ export function runnerLine(workflow, labels, buildLabels = null) {
     const wanted = job === 'build' ? buildLabels : list;
     return wanted.length === 1 && wanted[0] === DEFAULT_RUNNER[0] ? line : line.replace('ubuntu-latest', runsOnValue(wanted));
   }).join('\n');
+}
+
+/**
+ * The queue workflow with the effective names of the labels that run its `requeue` job (`building`, `built`, `urgent`) in its
+ * condition, from `labels` in relevo.yml. A text that does not name the default labels (an older published template) is left as it is.
+ */
+export function queueLabels(workflow, overrides = {}) {
+  const names = resolveLabelNames(overrides ?? {});
+  return ['building', 'built', 'urgent'].reduce((text, key) => {
+    const def = `'relevo:${key}'`;
+    return names[key] === `relevo:${key}` ? text : text.replaceAll(`github.event.label.name == ${def}`, `github.event.label.name == '${names[key].replaceAll("'", "''")}'`);
+  }, workflow);
 }
 
 /** The text of a `platforms:` block for { name: { stack, path, targets } }. */
@@ -238,7 +258,12 @@ export function renderConfig(template, answers = {}) {
     out = out.replace(/^(\s*)run_max_cost:[^\n]*$/m, '$1run_max_tokens: 2000000          # REQUIRED with agent.build antigravity: tokens per unattended run; choose your own');
     out = `${out.trimEnd()}\n\n# Which agent builds in the cloud: claude (the default) or antigravity.\nagent:\n  build: antigravity\n`;
     if (answers.runMaxTokens !== undefined) out = set(out, 'run_max_tokens', answers.runMaxTokens);
-  } else if (answers.runMaxCost !== undefined) out = set(out, 'run_max_cost', answers.runMaxCost);
+  } else if (answers.limits !== 'without' && answers.runMaxCost !== undefined) out = set(out, 'run_max_cost', answers.runMaxCost);
+  // "Without limit" turns the turns and the cost off together: only the time limit (and, with Antigravity, the tokens) stop a run.
+  if (answers.limits === 'without') {
+    out = set(out, 'run_max_turns', 'none');
+    if (answers.agentBuild !== 'antigravity') out = set(out, 'run_max_cost', 'none');
+  }
   if (answers.language) out = set(out, 'language', answers.language);
   // The commented example of the template becomes the setting; the default runner leaves the template as it is.
   const ownLabels = answers.runnerLabels && !(answers.runnerLabels.length === 1 && answers.runnerLabels[0] === DEFAULT_RUNNER[0]) ? answers.runnerLabels : null;
@@ -559,8 +584,15 @@ export function planInit({ facts, answers, templates, current, admin, upgrades =
   const cloudFiles = ['relevo-go.yml', 'relevo-queue.yml'];
   WORKFLOW_FILES.forEach((file) => {
     if (runs === 'local' && cloudFiles.includes(file)) return;
+    // The digest has nowhere to post without digest.issue and then fails on every working day that something is waiting:
+    // it is added only with the key, and one that exists without it is reported, never deleted.
+    if (file === 'relevo-digest.yml' && !facts.config?.digest?.issue) {
+      if (current.workflows[file] != null) items.push(item(`workflow.${file}`, 'manual', `.github/workflows/${file} is not needed without digest.issue in relevo.yml, so init does not update it and deletes nothing: delete the file, or set digest.issue to the issue where the digest is posted to keep it`));
+      return;
+    }
     const shared = file === 'relevo-go.yml' ? credentialLine(templates.workflows[file], credential) : templates.workflows[file];
-    const wanted = runnerLine(withRestricted(agentWorkflow(shared, build, templates.agentBlocks), restrictedList(facts.config)), runnerLabels, runnerBuildLabels);
+    const rendered = runnerLine(withRestricted(agentWorkflow(shared, build, templates.agentBlocks), restrictedList(facts.config)), runnerLabels, runnerBuildLabels);
+    const wanted = file === 'relevo-queue.yml' ? queueLabels(rendered, facts.config?.labels) : rendered;
     const have = current.workflows[file] ?? null;
     // The state of the update is asked for only when the file exists and differs: it may need the network.
     const upgrade = () => (typeof upgrades === 'function' ? upgrades(file) : upgrades[file]);

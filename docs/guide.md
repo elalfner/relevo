@@ -90,7 +90,7 @@ When the gate is red the developer agent fixes it before any reviewer runs, and 
 
 ### The quota ran out
 
-A cloud run that stops at a usage limit or an empty credit says so in the last comment, and the issue goes back to `queued` by itself: the comment says when it will retry (after the reset time that the log of the run gives, in UTC, or, when the log does not give one, after a back-off of 30 minutes, then 2 hours, then 5 hours, and it says that the time is a guess). The retry continues from the work that was kept on the branch, starts alone (the other waiting issues follow when it ends) and is made at most 3 times; after that the issue is `build-failed` and the comment asks you to look. The issue stays recoverable: the cloud retries it by itself until then, and afterwards you can request the build again later with the `go` label, or build it on your machine with `/relevo:go <n> --retry`. With a subscription the quota is shared with the interactive use of the same account, so a busy day can use it up.
+A cloud run that stops at a usage limit or an empty credit says so in the last comment, and the issue goes back to `queued` by itself: the comment says when it will retry (after the reset time that the log of the run gives, in UTC, or, when the log does not give one, after a back-off of 30 minutes, then 2 hours, then 5 hours, and it says that the time is a guess; the waits are minimum waits, because the queue looks every 2 hours and after every build, so the retry starts at the first look after its time). The retry continues from the work that was kept on the branch, starts alone (the other waiting issues follow when it ends) and is made at most 3 times; after that the issue is `build-failed` and the comment asks you to look. The issue stays recoverable: the cloud retries it by itself until then, and afterwards you can request the build again later with the `go` label, or build it on your machine with `/relevo:go <n> --retry`. With a subscription the quota is shared with the interactive use of the same account, so a busy day can use it up.
 
 ### I do not know the correct behaviour
 
@@ -156,10 +156,10 @@ If the machine has no browser automation, nothing was checked and `think` says s
 
 - With an API key, `limits.run_max_cost` is a real ceiling on spending; with a subscription it is only notional and the controls are `limits.run_max_turns` and a low `limits.concurrent_agents`.
 - Every cloud run leaves a comment with its turns, cost and tokens when the log has them.
-- A run that reaches its turn or cost limit stops and the issue is `build-failed` with the reason.
+- A run that reaches its turn or cost limit stops and the issue is `build-failed` with the reason. Both limits can be set to `none` in `relevo.yml` (or with the question of `/relevo:init`); the time limit still stops a run.
 
 ## Public repositories
 
 - Set `trust: public`. Only an issue that a maintainer approved with `ready`, and whose build a maintainer requested with `go` or started with `/relevo:go`, is built, and `review.mode` cannot be `none`.
-- An issue written by a stranger is not built until a maintainer has read it: copy it into an issue of your own, or edit it, and apply `ready` yourself. What you read is what is built: a later edit withdraws the approval.
+- An issue written by a stranger is not built until a maintainer has read it: copy it into an issue of your own, or edit it, and apply `ready` yourself. What you read is what is built: a later edit withdraws the approval at once, wherever it is made: the label leaves and a comment says who edited, who approved and that the issue must be approved again (where the Relevo workflows are installed; `/relevo:go` also checks it before it builds).
 - Read [Security model](security.md) before you start: it says what is protected and what is not.

@@ -8,6 +8,7 @@
 //     when whoever ran the command can run it. --json is not changed.
 //   node scripts/next-step.mjs --note                          that sentence alone, for a step a skill words itself
 //   node scripts/next-step.mjs --build-warning --issue 42      what an interactive build says before it builds
+//   node scripts/next-step.mjs --here-notice                  what a build with --here in a web session says, once
 // States: the lifecycle labels without the prefix (built, in-review, pr-open, needs-spec, build-failed, ...), draft and closed.
 // --labels: the labels of an open issue, comma separated and possibly empty; the state is read from them (the configured names
 //   count), `needs-reviewer` adds its own line, and needs-spec or build-failed with no --reason points to the last comment.
@@ -19,7 +20,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig } from './lib/config.mjs';
-import { NEXT_STEP_STATES, afterInit, buildWarning, isUnattended, newConversationNote, nextStep, stepsOfLabels, suggestsNewConversation } from './lib/next-step.mjs';
+import { NEXT_STEP_STATES, afterInit, buildWarning, hereNotice, isUnattended, newConversationNote, nextStep, stepsOfLabels, suggestsNewConversation } from './lib/next-step.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
 
 const arg = (name) => {
@@ -31,8 +32,9 @@ const labels = arg('labels');
 const after = arg('after');
 const noteOnly = process.argv.includes('--note');
 const warning = process.argv.includes('--build-warning');
-if ((!noteOnly && !warning && !arg('state') && labels === undefined && after !== 'init') || (arg('state') && labels !== undefined)) {
-  console.error(`usage: next-step.mjs --state <${NEXT_STEP_STATES.join('|')}> --issue <number> [--reason <reason>] [--language xx] [--json]\n       next-step.mjs --labels "<label,label>" --issue <number> [--reason <reason>]\n       next-step.mjs --after init\n       next-step.mjs --note\n       next-step.mjs --build-warning --issue <number>`);
+const notice = process.argv.includes('--here-notice');
+if ((!noteOnly && !warning && !notice && !arg('state') && labels === undefined && after !== 'init') || (arg('state') && labels !== undefined)) {
+  console.error(`usage: next-step.mjs --state <${NEXT_STEP_STATES.join('|')}> --issue <number> [--reason <reason>] [--language xx] [--json]\n       next-step.mjs --labels "<label,label>" --issue <number> [--reason <reason>]\n       next-step.mjs --after init\n       next-step.mjs --note\n       next-step.mjs --build-warning --issue <number>\n       next-step.mjs --here-notice`);
   process.exit(2);
 }
 
@@ -58,6 +60,8 @@ try {
   } else if (warning) {
     if (!options.issue) throw new Error('--build-warning needs --issue <number>');
     if (watched) console.log(buildWarning(options));
+  } else if (notice) {
+    if (watched) console.log(hereNotice(options));
   } else if (after === 'init') {
     console.log(withNote([afterInit(options.language)], true));
   } else if (labels !== undefined) {

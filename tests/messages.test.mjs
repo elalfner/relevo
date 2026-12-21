@@ -7,6 +7,9 @@ import { join } from 'node:path';
 import { pickLanguage, renderMessage } from '../scripts/lib/messages.mjs';
 import { noticeFor } from '../scripts/lib/local-instance.mjs';
 
+// These tests describe the messages of a terminal and of the cloud, where a branch is deleted with git; in a session on the web they give the branches page (see next-step.test.mjs).
+process.env.CLAUDE_CODE_REMOTE = '';
+
 const BUILT = {
   assignee: 'persona-b',
   issue: 31,
@@ -944,6 +947,23 @@ test('Scenario: A resume that made no progress - the comment says that resuming 
   assert.doesNotMatch(renderMessage('build_failed', LIMIT_STOP, 'en'), /relevo:stalled/, 'a resume that did progress writes no marker');
 });
 
+test('Scenario: Stopped by time with turns and cost off - the comment names only the time limit and the marker keeps none', () => {
+  const data = { ...LIMIT_STOP, stalled: true, limit_turns: 'none', limit_minutes: 50, limit_cost: 'none' };
+  const en = renderMessage('build_failed', data, 'en');
+  assert.match(en, /raise limits\.run_max_minutes \(50\) in relevo\.yml/);
+  assert.doesNotMatch(en, /run_max_turns|run_max_cost|\bnone\b(?![^<]*-->)/);
+  assert.match(en, /<!-- relevo:stalled \{"turns":"none","minutes":50,"cost":"none"\} -->$/);
+  assert.match(renderMessage('build_failed', data, 'es'), /sube limits\.run_max_minutes \(50\) en relevo\.yml/);
+  const one = renderMessage('build_failed', { ...data, limit_turns: 100 }, 'en');
+  assert.match(one, /limits\.run_max_turns \(100\) or limits\.run_max_minutes \(50\)/);
+});
+
+test('Scenario: A refused resume with turns and cost off - go_resume_stalled names only the limits that can be raised', () => {
+  const en = renderMessage('go_resume_stalled', { ...GO, raise: 'run_max_minutes' }, 'en');
+  assert.match(en, /raise limits\.run_max_minutes in relevo\.yml/);
+  assert.doesNotMatch(en, /run_max_turns|run_max_cost/);
+});
+
 test('Scenario: A run cut by the runner on the branch of the issue - the next step is --resume, and a branch of its own keeps the old text', () => {
   const kept = { ...RUN, situation: 'kept', rescue_branch: 'feature/12-x' };
   const en = renderMessage('run_no_outcome', kept, 'en');
@@ -1096,4 +1116,17 @@ test('Scenario: Go - the failure comment carries the notice of the local instanc
     assert.ok(renderMessage('build_failed', { ...base, instance_note: note }, language).split('\n').includes(note), `${language} ${kind}`);
   });
   assert.doesNotMatch(renderMessage('build_failed', base), /outdated/);
+});
+
+test('Scenario: An approved issue is edited - approval_withdrawn_on_edit names the editor, the approver and the next step', () => {
+  const en = renderMessage('approval_withdrawn_on_edit', { issue: 42, edited: 'body', editor: 'eva', approver: 'ana' }, 'en');
+  assert.match(en, /^The body of #42 was edited by @eva after @ana approved it, so the approval was withdrawn and the issue is a draft again\./);
+  assert.match(en, /approve it with ready, then apply go or run `\/relevo:go 42`/);
+  assert.doesNotMatch(en, /was not built/);
+  const es = renderMessage('approval_withdrawn_on_edit', { issue: 42, edited: 'title and body', editor: 'eva', approver: 'ana' }, 'es');
+  assert.match(es, /^El título y la descripción de #42 se editaron por @eva después de que @ana lo aprobara/);
+  assert.match(es, /apruébalo con ready/);
+  assert.match(renderMessage('approval_withdrawn_on_edit', { issue: 42, edited: 'title', editor: 'eva' }, 'en'), /edited by @eva after it was approved/, 'an unknown approver is left out');
+  assert.throws(() => renderMessage('approval_withdrawn_on_edit', { issue: 42, edited: 'labels', editor: 'eva' }, 'en'), /unknown edit/);
+  assert.throws(() => renderMessage('approval_withdrawn_on_edit', { issue: 42, edited: 'body' }, 'en'), /needs "editor"/);
 });

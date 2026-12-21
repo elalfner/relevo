@@ -6,6 +6,7 @@
 
 import { LABELS, resolveLabelNames } from './labels.mjs';
 import { pickLanguage } from './language.mjs';
+import { isRemote } from './gh-web.mjs';
 
 // command: the command to run (`{n}` is the issue number), or null when nobody has to act yet.
 // who:     the role that runs it; the words for each role are in WHO.
@@ -145,8 +146,8 @@ const TABLE = {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'the last resume finished no task, so resuming again will not help: raise limits.run_max_turns, limits.run_max_minutes or limits.run_max_cost in relevo.yml, or split the issue, and then resume it',
-        es: 'la última reanudación no terminó ninguna tarea, así que reanudar de nuevo no ayudará: sube limits.run_max_turns, limits.run_max_minutes o limits.run_max_cost en relevo.yml, o parte el issue, y luego reanúdalo',
+        en: 'the last resume finished no task, so resuming again will not help: raise {limits} in relevo.yml, or split the issue, and then resume it',
+        es: 'la última reanudación no terminó ninguna tarea, así que reanudar de nuevo no ayudará: sube {limits} en relevo.yml, o parte el issue, y luego reanúdalo',
       },
     },
     // Nothing was built: the runner lacks a tool of the profile, and the fix is in the workflow, not a command.
@@ -332,6 +333,12 @@ const BUILD_WARNING = {
   es: 'Si esta conversación ya tenía historial, una nueva o /relevo:go {n} --local gasta menos tokens: el orquestador de este build usa el modelo de este chat.',
 };
 
+// What a build with --here in a web session says once, before it builds: no question, no wait.
+const HERE_NOTICE = {
+  en: 'Building here, in the container of this session: the turn and cost limits of Relevo are not enforced for the main agent, there are no closed tool lists, it uses the model and the context of this conversation, the budget guard of the subagents still applies, and the build depends on this session staying alive.',
+  es: 'Construyendo aquí, en el contenedor de esta sesión: los límites de turnos y de coste de Relevo no se aplican al agente principal, no hay listas cerradas de herramientas, usa el modelo y el contexto de esta conversación, la guarda de presupuesto de los subagentes sigue vigente, y el build depende de que esta sesión siga viva.',
+};
+
 const WHO = {
   en: { assignee: 'the assignee', spec_writer: 'the spec writer', author: 'the author', approver: 'whoever merges', person: 'the person', nobody: '' },
   es: { assignee: 'la persona asignada', spec_writer: 'quien escribe las specs', author: 'el autor', approver: 'quien fusiona', person: 'la persona', nobody: '' },
@@ -353,8 +360,10 @@ export const NEXT_STEP_REASONS = {
   'build-failed': ['fix', 'kept', 'resume', 'stalled', 'toolchain', 'installed', 'input', 'spec', 'policy', 'protected', 'delete-branch', 'restricted', 'rebuild', 'partial', 'stranded', 'stranded-protected', 'stranded-never', 'schema'],
 };
 
-// `{delete}` is the command that deletes the branch when the branch is known, and nothing otherwise.
-const fill = (text, issue, branch = null) => String(text).replaceAll('{n}', String(issue ?? '')).replaceAll('{delete}', branch ? ` (\`git push origin --delete ${branch}\`)` : '');
+// `{delete}` is the command that deletes the branch when the branch is known, and nothing otherwise. A session on the web is not allowed
+// to delete a branch, so there it says where a person does it: the branches page of the repository on GitHub.
+const WEB_DELETE = { en: ' (on the branches page of the repository on GitHub)', es: ' (en la página de ramas del repositorio en GitHub)' };
+const fill = (text, issue, branch = null, { remote = false, lang = 'en' } = {}) => String(text).replaceAll('{n}', String(issue ?? '')).replaceAll('{delete}', branch ? (remote ? WEB_DELETE[lang] ?? WEB_DELETE.en : ` (\`git push origin --delete ${branch}\`)`) : '');
 
 /**
  * The next step for an issue in `state`.
@@ -364,7 +373,7 @@ const fill = (text, issue, branch = null) => String(text).replaceAll('{n}', Stri
  * (`fix` by default, `kept` when the branch holds the work that QA rejected, `input`, `spec` or `policy` when that work was rejected for a finding that the developer agent cannot correct, `installed` when the dependencies of the platform were never installed, `delete-branch` when the branch holds only the specification, `protected` when the commit guard refused a protected path, `restricted` when the base branch versions a restricted file, `rebuild` when nothing was pushed, `partial` when a checkpoint was refused after earlier ones were pushed, `stranded`, `stranded-protected` or `stranded-never` when the first checkpoint of a local build was refused and its work is kept in the worktree, or `schema` when the OpenSpec schema of the change is not one Relevo reads).
  * Returns { state, reason, command, who, hint, line }; `command` is null when nobody has to act yet.
  */
-export function nextStep({ state, reason = null, issue = null, language = 'en', branch = null } = {}) {
+export function nextStep({ state, reason = null, issue = null, language = 'en', branch = null, env = process.env, limits = null } = {}) {
   const entry = TABLE[state];
   if (!entry) throw new Error(`unknown state "${state}": expected one of ${NEXT_STEP_STATES.join(', ')}`);
   const variants = NEXT_STEP_REASONS[state];
@@ -380,7 +389,7 @@ export function nextStep({ state, reason = null, issue = null, language = 'en', 
   if (needsIssue && (issue === null || issue === undefined || issue === '')) throw new Error(`the next step of "${state}" needs the issue number`);
 
   const command = chosen.command === null ? null : fill(chosen.command, issue);
-  const hint = fill(chosen.hint[lang], issue, branch);
+  const hint = fill(chosen.hint[lang], issue, branch, { remote: isRemote(env), lang }).replace('{limits}', joinLimits(limits, lang));
   const who = WHO[lang][chosen.who];
   const person = who ? ` (${who})` : '';
   const line = command === null
@@ -394,6 +403,13 @@ const FROM_COMMENT = {
   'needs-spec': 'spec_writer',
   'build-failed': 'assignee',
 };
+
+/** `limits.run_max_turns, limits.run_max_minutes or limits.run_max_cost` for the limits that can be raised (all three by default; a limit that is `none` is left out). */
+export function joinLimits(names, lang = 'en') {
+  const list = (names ?? ['run_max_turns', 'run_max_minutes', 'run_max_cost']).map((n) => `limits.${n}`);
+  if (list.length === 0) list.push('limits.run_max_minutes');
+  return list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} ${lang === 'es' ? 'o' : 'or'} ${list.at(-1)}`;
+}
 
 /**
  * The state that the labels of an open issue give, under their configured names: the lifecycle label, else `draft`.
@@ -436,6 +452,9 @@ export const suggestsNewConversation = (step) => step.who !== 'nobody' && step.w
 
 /** The warning that an interactive build says before it builds. */
 export const buildWarning = ({ issue, language = 'en' }) => fill(BUILD_WARNING[pickLanguage(language)], issue);
+
+/** The notice of a build with --here. */
+export const hereNotice = ({ language = 'en' } = {}) => HERE_NOTICE[pickLanguage(language)];
 
 /** True in a run that nobody is watching: `go-local.mjs` marks the process it starts, and the cloud is GitHub Actions. */
 export const isUnattended = (env) => env.RELEVO_UNATTENDED === '1' || env.GITHUB_ACTIONS === 'true';

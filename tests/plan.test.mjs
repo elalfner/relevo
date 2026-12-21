@@ -1189,3 +1189,74 @@ test('--resume after a stall with the same limits reports which limits to raise,
   assert.match(d.reason, /run_max_turns/);
   assert.deepEqual(d.labels, { add: [], remove: [] });
 });
+
+test('Scenario: Web session, anything changed after ready - nothing is claimed and the approval is withdrawn', () => {
+  const d = checked(approved(), { ok: true, at: '2026-10-12T10:00:00Z', any_change: true });
+  assert.equal(d.action, 'unapproved');
+  assert.deepEqual(d.labels, { add: [], remove: ['relevo:ready', 'relevo:go'] });
+  assert.equal(d.comment.data.edited, 'issue');
+  assert.match(d.reason, /the issue changed after ready was applied/);
+});
+
+test('Scenario: Web session, nothing changed after ready - the approval holds', () => {
+  assert.equal(checked(approved(), { ok: true, at: READY_AT, any_change: true }).action, 'start');
+  assert.equal(checked(approved(), { ok: true, at: '2026-10-12T08:59:59Z', any_change: true }).action, 'start');
+});
+
+test('Scenario: Web session, the moment of the last change cannot be read - nothing is claimed and the reason is said', () => {
+  const d = checked(approved(), { ok: false, reason: 'the request for the last change failed: HTTP 404' });
+  assert.notEqual(d.action, 'start');
+  assert.match(d.reason, /HTTP 404/);
+});
+
+// --- withdraw-approval-on-edit: an interactive local go offers to approve the text as it is now
+
+const askEdit = (i, edit, extra = {}) => localOne(i, { ...extra, input: { edits: { [i.number]: edit }, canAsk: true, ...(extra.input ?? {}) } });
+const EDITED = { ok: true, at: '2026-10-14T09:00:00Z' };
+
+test('Scenario: The person approves - an edit after ready is reported with who approved and what was edited, and nothing changes', () => {
+  const d = askEdit(approvedOnly({ ready_at: READY_AT, ready_by: 'persona-a', title_edited_at: '2026-10-13T09:00:00Z' }), EDITED);
+  assert.equal(d.action, 'report');
+  assert.equal(d.report, 'approve_edited');
+  assert.deepEqual(d.labels, { add: [], remove: [] });
+  assert.equal(d.comment, null);
+  assert.deepEqual(d.approval, { edited: 'title and body', approver: 'persona-a', approved_at: READY_AT, body_edited_at: EDITED.at, title_edited_at: '2026-10-13T09:00:00Z' });
+});
+
+test('the question is asked for a queued or blocked issue too, and for a title edit alone', () => {
+  ['relevo:queued', 'relevo:blocked'].forEach((label) => {
+    assert.equal(askEdit(approvedOnly({ labels: [label], ready_at: READY_AT }), EDITED).report, 'approve_edited', label);
+  });
+  const t = askEdit(approvedOnly({ ready_at: READY_AT, title_edited_at: '2026-10-13T09:00:00Z' }), { ok: true, at: null });
+  assert.equal(t.approval.edited, 'title');
+  assert.equal(t.approval.body_edited_at, undefined);
+});
+
+test('Scenario: The person stops, or nobody can answer - without canAsk the approval is withdrawn as before', () => {
+  const d = localOne(approvedOnly({ ready_at: READY_AT, ready_by: 'persona-a' }), { input: { edits: { 42: EDITED } } });
+  assert.equal(d.action, 'unapproved');
+  assert.equal(d.comment.kind, 'approval_withdrawn');
+  assert.deepEqual(d.labels, { add: [], remove: ['relevo:ready'] });
+});
+
+test('Scenario: The cloud - nobody is asked there, even with canAsk', () => {
+  const d = checked(approved(), EDITED, { input: { canAsk: true } });
+  assert.equal(d.action, 'unapproved');
+});
+
+test('Scenario: The person may not approve issues - nothing is asked and nothing is built', () => {
+  const d = askEdit(approvedOnly({ ready_at: READY_AT }), EDITED, { input: { person: 'persona-r' } });
+  assert.notEqual(d.report, 'approve_edited');
+  assert.equal(d.action, 'report');
+  assert.equal(d.report, 'no_permission');
+});
+
+test('Scenario: A session on the web - a change of the whole issue is not an edit of the text, so nothing is asked', () => {
+  const d = askEdit(approvedOnly({ ready_at: READY_AT }), { ok: true, at: EDITED.at, any_change: true });
+  assert.equal(d.action, 'unapproved');
+  assert.equal(d.comment.data.edited, 'issue');
+});
+
+test('an issue that was not edited after ready goes on as before, with canAsk', () => {
+  assert.equal(askEdit(approvedOnly({ ready_at: READY_AT }), { ok: true, at: null }).action, 'start');
+});

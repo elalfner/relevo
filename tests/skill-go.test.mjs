@@ -19,7 +19,7 @@ const KNOWN = new Set(['name', 'description', 'when_to_use', 'argument-hint', 'a
 test('frontmatter uses only documented fields', () => {
   Object.keys(meta).forEach((k) => assert.ok(KNOWN.has(k), `unknown skill field "${k}"`));
   assert.equal(meta.name, 'go');
-  assert.equal(meta['argument-hint'], '[issue-number] [--local] [--retry|--resume] [--decision <base64>]');
+  assert.equal(meta['argument-hint'], '[issue-number] [--local|--here] [--retry|--resume] [--decision <base64>]');
 });
 
 test('go pushes code and spends money, so Claude can never start it on its own', () => {
@@ -223,7 +223,7 @@ const whereItRuns = body.match(/## Where it runs\n\n([\s\S]*?)\n\n## OpenSpec co
 
 test('Scenario: Two issues at once - an interactive run makes its worktree with go-worktree.mjs and enters it by path before the preflight', () => {
   assert.ok(existsSync(root('scripts/go-worktree.mjs')));
-  assert.match(whereItRuns, /\*\*In an interactive session\*\* \(started by hand without `--decision` and without `--local`\)/);
+  assert.match(whereItRuns, /\*\*In an interactive session\*\* \(started by hand without `--decision` and without `--local`; a web session with `--here` is one\)/);
   assert.match(whereItRuns, /Before step 0, make a worktree for the issue/);
   assert.match(whereItRuns, /scripts\/go-worktree\.mjs create <issue>/);
   assert.match(whereItRuns, /`EnterWorktree` and its `path` \(never its `name`/);
@@ -249,7 +249,7 @@ test('Scenario: Review stays in the main working tree - the go skill does not to
 test('Scenario: Local flag - /relevo:go <n> --local runs go-local.mjs and does not build in the session', () => {
   assert.match(body, /\*\*When `\$ARGUMENTS` has `--local`\*\*, do not build in this session: run `node \$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/go-local\.mjs <issue>`/);
   assert.match(body, /print `node \$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/go-local\.mjs status <issue>`[^.]*progress[^]*end your turn/);
-  assert.equal(meta['argument-hint'], '[issue-number] [--local] [--retry|--resume] [--decision <base64>]');
+  assert.equal(meta['argument-hint'], '[issue-number] [--local|--here] [--retry|--resume] [--decision <base64>]');
 });
 
 // ---------- issue format v2
@@ -708,10 +708,52 @@ test('Scenario: Draft - in a remote session an issue that is not ready gets noth
   assert.match(remote, /not `ready`[^.]*needs `ready` first/);
 });
 
-test('Scenario: Local flag - the answer is the same with --local, and no option forces a build there; a run of the workflow is not a remote session', () => {
-  assert.match(remote, /also when `\$ARGUMENTS` has `--local`/);
-  assert.match(remote, /No option forces a build here/);
-  assert.match(remote, /When `\$ARGUMENTS` has `--decision <base64>`, skip this section/);
+test('Scenario: Local flag - on the web --local builds nothing, with or without --here, and says that it does not work there', () => {
+  assert.match(remote, /\*\*`refuse_local`\*\* \(`remote` is `true` and `\$ARGUMENTS` has `--local`, with or without `--here`\): build nothing and claim nothing/);
+  assert.match(remote, /says that `--local` does not work on the web and names `--here`, the `go` label and a session on their own machine/);
+  assert.match(remote, /When `\$ARGUMENTS` has `--decision <base64>`, skip this section/, 'a run of the workflow is not a remote session');
+  assert.doesNotMatch(remote, /No option forces a build here/);
+});
+
+test('Scenario: Without --here - nothing is built, the go label is offered, and the reason is the limits and the context, not the toolchain', () => {
+  assert.match(remote, /\*\*`offer`\*\* \(`remote` is `true` with neither option\)[^\n]*Build nothing and claim nothing/);
+  assert.match(remote, /there are no hard limits of turns or cost, a build here would use the model and the context of this conversation, and tools of the project may be missing/);
+  assert.match(remote, /names the ways out: `--here`, the `go` label and a session on their own machine/);
+  assert.doesNotMatch(remote, /no toolchain/);
+  assert.match(remote, /go-where\.mjs --issue <issue> \[--here\] \[--local\]/);
+});
+
+test('Scenario: Building in the session - --here goes on as an interactive build, the person typed it, and nothing offers it', () => {
+  const here = remote.slice(remote.indexOf('- **`build_here`**'), remote.indexOf('- **`refuse_local`**'));
+  assert.match(here, /`\$ARGUMENTS` has `--here` and not `--local`/);
+  assert.match(here, /ask nothing and wait for nothing/);
+  assert.match(here, /Never offer `--here` yourself and never add it to the command: only a person types it/);
+  assert.match(here, /Go on with "Untrusted content" and the steps as an interactive session does/);
+  assert.match(here, /not `ready`, or whose approval does not hold, builds nothing and says the reason as in any session/);
+  assert.match(here, /`--resume` and `--retry` go on to the planner as they are[^\n]*refuses `--retry`[^\n]*compares the text of the issue with the hash on the branch/);
+  const offer = remote.slice(remote.indexOf('- **`offer`**'));
+  assert.doesNotMatch(offer, /build_here|--here` yourself/);
+  assert.match(meta['argument-hint'], /\[--local\|--here\]/);
+});
+
+test('Scenario: the notice - one notice with no question, in place of the warning, and the claim leaves the issue to the session', () => {
+  const where = body.slice(body.indexOf('## Where it runs'), body.indexOf('## OpenSpec commands'));
+  const notice = where.slice(where.indexOf('**When `go-where.mjs` said `build_here`**'), where.indexOf('Then make the worktree'));
+  assert.match(notice, /next-step\.mjs --here-notice/);
+  assert.match(notice, /takes the place of that warning: print only one of them, once, and go on without a question and without waiting/);
+  for (const fact of ['not enforced for the main agent', 'no closed tool lists', 'model and the context of the conversation', 'budget guard of the subagents still applies', 'depends on the session staying alive']) assert.ok(notice.includes(fact), fact);
+  assert.match(notice, /gives the issue `building` and `local`, so the cloud leaves it alone/);
+  assert.match(where, /a web session with `--here` is one/);
+});
+
+test('Scenario: A tool is missing or the container is lost - nothing is claimed with exit 5 or 6, and the recovery is in the documentation', () => {
+  const where = body.slice(body.indexOf('## Where it runs'), body.indexOf('## OpenSpec commands'));
+  assert.match(where, /exit 5 or 6[^\n]*nothing was claimed or built[^\n]*names the `go` label and a session on their own machine/);
+  assert.match(where, /groups of tasks already pushed stay on the branch[^\n]*docs\/execution\.md/);
+});
+
+test('Scenario: Outside the web - the note is printed once and the build goes on', () => {
+  assert.match(remote, /\*\*`machine`\*\* \(`remote` is `false`\): when `note` is `here_not_needed`, print its `message` as one line, once, and go on/);
 });
 
 // ---------- the launches of the developer, and the unmarked tasks of a group
@@ -872,4 +914,16 @@ test('Scenario: Go - the failure path adds the notice and never prepares', () =>
   assert.match(skill, /local-instance\.mjs notice[\s\S]{0,300}`instance_note`/);
   assert.match(skill, /`go` never runs `review\.prepare`/);
   assert.doesNotMatch(skill, /local-instance\.mjs (run|approve)/);
+});
+
+test('Scenario: The person approves or stops - an interactive go asks one question about an edited text and withdraws as before otherwise', () => {
+  const skill = readFileSync(new URL('../skills/go/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /add `--can-ask` to this command/);
+  assert.match(skill, /Add nothing in any other run: nobody can answer there/);
+  assert.match(skill, /`report` with `approve_edited`/);
+  assert.match(skill, /ask one question with two answers: approve the current text and build, or stop/);
+  assert.match(skill, /On approve: apply `ready` again/);
+  assert.match(skill, /remove it first and add it after/);
+  assert.match(skill, /On stop, or on no answer: run the command again without `--can-ask`/);
+  assert.ok(skill.indexOf('`approve_edited`') < skill.indexOf('`unapproved` means the text was edited'));
 });

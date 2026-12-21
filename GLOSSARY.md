@@ -127,3 +127,11 @@ _Avoid_: reviewer (in Relevo, a person), checker, QA agent
 **Local instance**:
 The services that a project's tests need running on the person's machine, shared by every checkout of the repository; the person starts and stops it.
 _Avoid_: stack, environment, server, database
+
+**Session build**:
+A build that runs in the container of a session of Claude Code on the web, at the express request of the person, with the model and the context of the conversation and without hard limits.
+_Avoid_: remote build, web build, here build
+
+**Queue re-evaluation**:
+The decision, made after an event that can free a place for a waiting issue or at a scheduled time, of which waiting issues may start now.
+_Avoid_: requeue, queue run

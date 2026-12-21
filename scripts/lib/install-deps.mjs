@@ -9,6 +9,7 @@
 //   capture(cmd, args, { cwd }) -> stdout (throws when the command fails; `code` is ENOENT when the tool is missing)
 
 import { join } from 'node:path';
+import { isRemote } from './gh-web.mjs';
 import { resolvePlatform } from './platform-of.mjs';
 import { resolveProfile } from './stack-profile.mjs';
 
@@ -79,7 +80,7 @@ export function installDependencies({ plan, folder, capture, unlink }) {
  * An issue whose platform or profile cannot be resolved installs nothing: the planner of `go` refuses it later, with its own message.
  * `issueBody(issue)` -> text, `read(path)` for the profiles.
  */
-export function prepareDependencies({ issue, worktree, config, pluginRoot, issueBody, read, kind, readFile, capture, unlink }) {
+export function prepareDependencies({ issue, worktree, config, pluginRoot, issueBody, read, kind, readFile, capture, unlink, env = process.env }) {
   let body;
   try {
     body = issueBody(issue);
@@ -93,7 +94,10 @@ export function prepareDependencies({ issue, worktree, config, pluginRoot, issue
   const folder = join(worktree, platform.entry.path ?? '.');
   const plan = planInstall({ installed: resolved.profile.installed ?? [], folder, kind, readFile });
   if (plan.action === 'none') return { status: 'none', messages: [] };
-  const again = `build #${issue} again with /relevo:go ${issue} (add --retry when the issue is build-failed)`;
+  // A session on the web builds only with --here, and this stop is the way out of a build that cannot run there: the cloud or a machine.
+  const again = isRemote(env)
+    ? `nothing was claimed: apply the \`go\` label to #${issue} so that the cloud builds it, or build it with /relevo:go ${issue} in a session on your own machine`
+    : `build #${issue} again with /relevo:go ${issue} (add --retry when the issue is build-failed)`;
   if (plan.action === 'stop') return { status: 'stop', messages: [`the build stops before the developer runs: ${plan.reason}`, again] };
   const done = installDependencies({ plan, folder, capture, unlink });
   if (!done.ok) return { status: 'stop', messages: [...done.messages, 'the build stops before the developer runs; nothing was spent on the model', again] };

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Plans what `go` should do. Reads GitHub (or a JSON file), prints the decisions as JSON.
 //
-//   node scripts/go-plan.mjs --repo owner/name [--config relevo.yml] [--place cloud|local] [--credential false] [--running 12,13] [--only 31] [--retry|--resume] [--apply] [--claim] [--github-output file]
+//   node scripts/go-plan.mjs --repo owner/name [--config relevo.yml] [--place cloud|local] [--credential false] [--running 12,13] [--only 31] [--retry|--resume] [--can-ask] [--apply] [--claim] [--github-output file]
 //   node scripts/go-plan.mjs --input state.json  [--config relevo.yml] [--place cloud|local]
 //
 // --place   where the build would run: `cloud` (the default; the workflow) plans the issues that carry the `go` label, or
@@ -21,10 +21,14 @@
 //           check accepts, and a resume that finished no task needs a higher limit in relevo.yml first. Otherwise nothing changes and the
 //           message names the reason and the step that fits. With --input the issue carries `resume_check` and `stalled`.
 //           In the cloud, `go` on a `build-failed` issue whose branch the check accepts is the same resume.
+// --can-ask with --place local, for an interactive session where the person can answer: a `ready`, `queued` or `blocked` issue whose title or
+//           body was edited after `ready`, and a person who may approve issues, is reported as `approve_edited` (with `approval`: who approved
+//           and when, what was edited and when) and nothing changes, so the skill asks. Without the flag the approval is withdrawn as before.
+//           It is ignored in the cloud and where only the last change of the whole issue is known (a session on the web).
 // --apply   carries out every decision except `start` (labels, assignees, comments).
 // --claim   also carries out the `start` decision of the issue given by --only (marks it as building).
 // --github-output FILE  appends `action=<decision action, or none>`, `decision_b64=<the decision as base64 JSON>` and, for a start,
-//                       `platform=`, `stack=` and `path=` (empty otherwise)
+//                       `platform=`, `stack=`, `path=`, `max_turns=` and `max_cost=` (empty otherwise, and empty when the limit is `none`)
 //           to FILE (the GITHUB_OUTPUT file of a workflow step), so a later job can build without planning again.
 //           Needs --only: it describes the decision of one issue.
 // The `start` decisions are returned for the skill to build.
@@ -46,6 +50,8 @@ import { issueHash } from './lib/issue-hash.mjs';
 import { applyFiles, planFiles } from './lib/plan-files.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { assessKept, findStranded } from './lib/stranded-run.mjs';
+import { isRemote } from './lib/gh-web.mjs';
+import { ghClient } from './lib/gh-client.mjs';
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -113,6 +119,10 @@ if (flag('resume') && flag('retry')) fail('--resume and --retry cannot be given 
 const resumeIssue = flag('resume') ? Number(arg('only')) : null;
 if (flag('resume') && !Number.isInteger(resumeIssue)) fail('--resume needs --only <issue>: it resumes one issue');
 
+// In a session on the web a failed build always carries a comment of Relevo, so the rule of the approval (nothing changed after `ready`)
+// would refuse every retry, and a retry has no branch to compare with: it needs a new `ready`. `--resume` compares the hash on the branch.
+if (retryIssue !== null && isRemote(process.env)) fail(`--retry is not available in a session on the web: apply ready again on #${retryIssue} (remove it first if it is there) and run /relevo:go ${retryIssue} without --retry`);
+
 const running = (arg('running') ?? '').split(',').filter(Boolean).map(Number);
 let state;
 let repo = arg('repo') ?? process.env.GITHUB_REPOSITORY;
@@ -157,7 +167,8 @@ if (arg('input')) {
   if (resumeIssue !== null) resume = { issue: resumeIssue, by: person ?? whoAmI() };
   state = gather({ gh: realGh, ghLinks: realGhLinks(), repo, config, running, retry: retry ?? (resume ? { issue: resume.issue } : null), only: Number.isInteger(onlyArg) ? onlyArg : null, person });
   // The issue about to be claimed: when its body was last edited. A failure is passed on as it is, so nothing is built.
-  if (Number.isInteger(onlyArg)) state.last_edited = { [onlyArg]: readLastEdited({ gh: realGh, repo, number: onlyArg }) };
+  // On the web a resume is not held to it: the failed build left a comment, so "nothing changed" would always refuse; the hash on the branch is compared instead.
+  if (Number.isInteger(onlyArg) && !(resume !== null && isRemote(process.env))) state.last_edited = { [onlyArg]: readLastEdited({ gh: realGh, repo, number: onlyArg }) };
   // A `go` label on a `build-failed` issue: a rebuild when nothing was pushed, `fix` when there is a branch. The API is asked, so the
   // `decide` job needs no checkout; a lookup that fails leaves it unknown and the planner builds nothing.
   const names = resolveLabelNames(config.labels);
@@ -189,7 +200,7 @@ if (arg('input')) {
       }
       // On a machine the refusal of `--resume` says why and where to go; the cloud label keeps the comment it has (see plan.mjs).
       if (resume !== null && target.resume_check.state !== 'resume') {
-        fail(resumeRefusal({ issue: onlyArg, branch, check: target.resume_check, kind: readBranchKind({ base: config.branches.base, branch }) }));
+        fail(resumeRefusal({ issue: onlyArg, branch, web: isRemote(process.env) ? repo : null, check: target.resume_check, kind: readBranchKind({ base: config.branches.base, branch }) }));
       }
     } else if (resume !== null && target.has_branch === false) {
       fail(resumeRefusal({ issue: onlyArg, branch: null, check: { state: 'absent', reason: null }, kind: null }));
@@ -200,7 +211,7 @@ if (arg('input')) {
 // A state file may give the minutes of the recent builds as `recent_builds` (gather reads them itself from the workflow runs).
 if (state.recent_builds !== undefined) state.recentBuilds = state.recent_builds;
 const edits = state.last_edited ?? null;
-const result = planGo({ config, repo, ...state, retry, resume, place, person, edits, only: place === 'local' && Number.isInteger(onlyArg) ? onlyArg : null });
+const result = planGo({ config, repo, ...state, retry, resume, place, person, edits, only: place === 'local' && Number.isInteger(onlyArg) ? onlyArg : null, canAsk: flag('can-ask') });
 // `--credential false`: the workflow found no model credential, so nothing may be claimed for a cloud build.
 if (arg('credential') === 'false') {
   result.decisions = withoutCredential(result.decisions, state.issues, config.labels);
@@ -222,7 +233,7 @@ if (strandedGithub) assessStrandedDecision(result.decisions[0], strandedGithub);
 
 if (flag('apply') || flag('claim')) {
   if (!repo) fail('--apply and --claim need --repo owner/name');
-  result.applied = applyDecisions(result.decisions, { gh: realGh, repo, config, includeStart: flag('claim') }).length;
+  result.applied = applyDecisions(result.decisions, { gh: ghClient(), repo, config, includeStart: flag('claim') }).length;
 }
 if (arg('github-output')) {
   if (only === null) fail('--github-output needs --only <issue>: it describes the decision of one issue');
@@ -230,6 +241,6 @@ if (arg('github-output')) {
   const encoded = decision ? Buffer.from(JSON.stringify(decision), 'utf8').toString('base64') : '';
   // The build job installs the toolchain of the stack of the platform; the values are empty unless the decision is `start`.
   const start = decision?.action === 'start' ? decision : {};
-  appendFileSync(arg('github-output'), `action=${decision ? decision.action : 'none'}\ndecision_b64=${encoded}\nplatform=${start.platform ?? ''}\nstack=${start.stack ?? ''}\npath=${start.path ?? ''}\n`);
+  appendFileSync(arg('github-output'), `action=${decision ? decision.action : 'none'}\ndecision_b64=${encoded}\nplatform=${start.platform ?? ''}\nstack=${start.stack ?? ''}\npath=${start.path ?? ''}\nmax_turns=${start.run_max_turns ?? ''}\nmax_cost=${start.run_max_cost ?? ''}\n`);
 }
 console.log(JSON.stringify(result, null, 2));

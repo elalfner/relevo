@@ -329,11 +329,27 @@ On `QA PASSED`, `go` SHALL push the branch, label the issue `built`, and post th
 - **THEN** the message tells the assignee that the issue skipped the queue and how many issues are now waiting for their review
 
 ### Requirement: Queue re-evaluation
-The queue SHALL be re-evaluated on every relevant event (an issue merged, a `built` issue leaving that state, a label change) and on a schedule, so a lost event does not stall the queue.
+The queue SHALL be re-evaluated, by the `requeue` job of `relevo-queue`, only on the events that can free a place for a waiting issue: an issue closed, `building` removed, `built` removed, `urgent` added, `workflow_dispatch` (sent by the `go` and `ship` workflows) and a schedule at minute 41 of every second hour (`41 */2 * * *`), so a lost event does not stall the queue. Any other `labeled` or `unlabeled` event SHALL skip the job through its job-level condition, together with the condition on `RELEVO_CLOUD_GO`.
 
 #### Scenario: Capacity frees up
 - **WHEN** the assignee's `built` issue moves to `in-review` (set by `review` when the person starts the review)
-- **THEN** the oldest eligible `queued` issue for that assignee starts
+- **THEN** the `requeue` job runs and the oldest eligible `queued` issue for that assignee starts
+
+#### Scenario: A label that cannot free a slot
+- **WHEN** a person, or a local command with their token, adds `building`, adds `local` or removes `ready`, or a label that is not Relevo's is added or removed
+- **THEN** the `requeue` job is skipped and no minute is billed
+
+#### Scenario: A slot is freed
+- **WHEN** `building` is removed from an issue, `urgent` is added, or an issue is closed
+- **THEN** the `requeue` job runs and re-evaluates the queue
+
+#### Scenario: Dispatch and schedule
+- **WHEN** the `go` or `ship` workflow dispatches `relevo-queue`, or its schedule fires
+- **THEN** the `requeue` job runs
+
+#### Scenario: Cloud paused
+- **WHEN** the repository variable `RELEVO_CLOUD_GO` is `off`
+- **THEN** the `requeue` job is skipped for every event
 
 ### Requirement: A finished build starts the queue
 When a cloud build run ends, whatever its outcome, the `go` workflow SHALL start a queue evaluation (`relevo-queue`) after the labels of the outcome are set, because labels changed with the workflow token start no workflow by themselves. It SHALL also do so when the light job fails after claiming the issue.
@@ -565,11 +581,19 @@ When the workflow tells the gate that no model credential exists, a `start` deci
 - **THEN** the decision is applied as without the flag
 
 ### Requirement: The limits of a run are written once
-The turn and cost limits and the closed lists of allowed and disallowed tools SHALL be produced by one function from `relevo.yml`, used by the local run, and the workflow template SHALL carry the same values, which a test compares.
+The turn and cost limits and the closed lists of allowed and disallowed tools SHALL be produced by one function from `relevo.yml`, used by the local run, and the go workflow SHALL take the turn and cost limits from `relevo.yml` through the decision of the `decide` job, so no number is written in the workflow. A limit that is `none` SHALL produce no flag. A test SHALL compare the tool lists of the template and the function.
 
 #### Scenario: Template and local run agree
-- **WHEN** the tool lists or the limits of the template and the shared function differ
+- **WHEN** the tool lists of the template and the shared function differ
 - **THEN** a test fails
+
+#### Scenario: The workflow carries no number
+- **WHEN** `relevo.yml` has numbers in both limits and the installed go workflow is the current one
+- **THEN** the agent step of the cloud build receives those numbers, read from `relevo.yml`, with nothing to edit in the workflow file
+
+#### Scenario: A workflow of an earlier version
+- **WHEN** the installed go workflow was installed by an earlier version
+- **THEN** it keeps the numbers written in it until `/relevo:init` updates it
 
 ### Requirement: Sections of the issue are copied word for word
 `go` SHALL copy the sections `Decisions`, `Constraints`, `Code pointers`, `Screens and behaviour`, `Data contract`, `Verification` and `Assumptions` of the issue into `design.md`, each under the heading `From the issue: <Section>`, using a script that copies the text unchanged. The `Documentation` section keeps its own task and heading.
@@ -2159,7 +2183,7 @@ A valid `go` label on a `build-failed` issue whose branch the resume check accep
 - **THEN** both resume it, or both refuse it for the same reason
 
 ### Requirement: A resume that finishes no task stops the loop
-When a resumed run stops again at a limit with no task finished, the `build-failed` comment SHALL say that resuming again will not help and what to change, SHALL NOT name `--resume`, and SHALL record the limits in force. A later `--resume` or `go` label SHALL be refused until a limit of `relevo.yml` is higher than the recorded one.
+When a resumed run stops again at a limit with no task finished, the `build-failed` comment SHALL say that resuming again will not help and what to change, SHALL NOT name `--resume`, and SHALL record the limits in force. A later `--resume` or `go` label SHALL be refused until a limit of `relevo.yml` is higher than the recorded one, where turning a limit to `none` counts as higher.
 
 #### Scenario: A resume makes no progress
 - **WHEN** a resumed run ends at the minutes limit with the same tasks done as when it started
@@ -2176,6 +2200,14 @@ When a resumed run stops again at a limit with no task finished, the `build-fail
 #### Scenario: A resume that finished tasks
 - **WHEN** a resumed run finishes two tasks and then stops at a limit
 - **THEN** the comment names `--resume` as the next step with the tasks done
+
+#### Scenario: A limit turned off
+- **WHEN** a resume finished no task and was stopped, and a person then changes one of the recorded limits to `none`
+- **THEN** the resume is allowed, as when the limit is raised
+
+#### Scenario: Stopped by time with turns and cost off
+- **WHEN** a run is stopped by the time limit while `limits.run_max_turns` and `limits.run_max_cost` are `none`
+- **THEN** the comments and the next step show no number for a turn or cost limit and do not ask the person to raise one, because a limit that is `none` is never shown as a number nor asked to be raised
 
 ### Requirement: The developer marks each task when it finishes it
 The developer agent SHALL mark a task `[x]` in `tasks.md` as soon as the code of that task exists and its own checks pass, with one edit per task and before it starts the next, and SHALL NOT leave the marks for the end of its launch. A task whose content is the full test run SHALL be marked when that run passes. The checkbox SHALL remain the only edit the developer makes to the files of the change, in every mode. A task that cannot be finished SHALL stay unchecked, and the report SHALL say why.
@@ -2476,3 +2508,141 @@ When `go` builds for a platform whose local instance an open review holds, the b
 #### Scenario: The instance is held by a review
 - **WHEN** `go` builds for a platform whose local instance an open review holds
 - **THEN** the build goes on and its report says that the instance was in use
+
+### Requirement: In a remote session the approval holds only if nothing changed after ready
+In a remote session the planner SHALL treat the approval as valid only when nothing in the issue changed after `ready` was applied, because REST dates the last change of an issue and not an edit of its text. Any change SHALL withdraw it. Outside a remote session the rule of the last edit of the text and the title is unchanged.
+
+#### Scenario: Nothing changed
+- **WHEN** the planner checks an issue in a remote session and nothing changed after `ready` was applied
+- **THEN** the approval is valid and the issue can be claimed
+
+#### Scenario: Something changed
+- **WHEN** the planner checks an issue in a remote session and anything in it changed after `ready` was applied
+- **THEN** nothing is claimed, the labels stay as they are, and the message says to remove `ready` and apply it again
+
+#### Scenario: A dependency in a repository the session cannot reach
+- **WHEN** a dependency lives in another repository that the session cannot read
+- **THEN** nothing is claimed and the answer of GitHub is shown
+
+#### Scenario: Only a comment, a label or the assignee changed
+- **WHEN** only a comment, a label or the assignee changed after `ready`
+- **THEN** it counts as a change and the issue is not claimed
+
+#### Scenario: The moment cannot be read
+- **WHEN** the moment of the last change or of the approval cannot be read
+- **THEN** nothing is claimed and the reason is said
+
+### Requirement: Editing an approved issue withdraws the approval when the edit happens
+The queue workflow SHALL withdraw the approval of an issue that is `ready`, `queued` or `blocked` when its title or body is edited, by anyone, with a job of its own that uses only the token of its run, reads no secret and is not paused by `RELEVO_CLOUD_GO`. It SHALL remove the lifecycle label and `go`, and comment who edited, who approved and the next step: read the issue and approve it with `ready`.
+
+#### Scenario: An approved issue is edited
+- **WHEN** the title or body of an issue that is `ready`, `queued` or `blocked` is edited in a repository with the Relevo workflows
+- **THEN** the lifecycle label and `go` are removed and the comment names the editor, the approver, what was edited and the next step
+
+#### Scenario: The text is saved unchanged
+- **WHEN** the event holds the same value as the text the issue already had
+- **THEN** nothing is withdrawn and nothing is posted
+
+#### Scenario: Something other than the text changes
+- **WHEN** labels, assignees, milestone or comments change
+- **THEN** the approval stays
+
+#### Scenario: An issue that is not approved or is already claimed
+- **WHEN** the edited issue is `building` or later, has no lifecycle label, or is `needs-spec`
+- **THEN** the workflow does nothing
+
+#### Scenario: The cloud is paused
+- **WHEN** the text of an approved issue is edited while `RELEVO_CLOUD_GO` is `off`
+- **THEN** the approval is still withdrawn
+
+#### Scenario: The workflow fails
+- **WHEN** the job cannot remove the label or post the comment
+- **THEN** its run fails visibly in Actions, and `go` still withdraws the approval at build time
+
+### Requirement: An interactive go offers to approve the text that was edited
+When `/relevo:go <n>` runs interactively on an issue edited after `ready` and the person may approve issues, it SHALL say who approved it and when and what was edited and when, and ask one question before claiming anything: approve the current text and build, or stop. Approving applies `ready` again; any other case withdraws the approval as before.
+
+#### Scenario: The person approves
+- **WHEN** the person answers approve
+- **THEN** `ready` is applied again, the planner runs again and the build goes on if the other gates pass
+
+#### Scenario: The person stops
+- **WHEN** the person answers stop
+- **THEN** the labels leave and the `approval_withdrawn` comment is posted
+
+#### Scenario: Nobody can answer
+- **WHEN** `go` runs in the cloud or a non-interactive session
+- **THEN** the approval is withdrawn as before and nothing is asked
+
+#### Scenario: The person may not approve
+- **WHEN** a person who may not build or approve issues runs `go`
+- **THEN** nothing is asked and nothing is built, as before
+
+#### Scenario: A session on the web
+- **WHEN** the planner can only date the last change of the whole issue
+- **THEN** nothing is asked and the approval is withdrawn as before
+
+### Requirement: The developer sees the time limit of the run
+Every launch of `relevo:dev` by `go` in build, fix, replica or integrate mode, in a build whose limits the budget guard can read, SHALL give the UTC time of the minutes limit and of the hard stop, the same times the time guard enforces. The budget guard (`run-budget.mjs check`) SHALL print both times. The instructions of the developer SHALL say that a cut loses no work, because the checkpoint keeps it and a resume continues from it, that it uses the time it has instead of wrapping up early, that it reads the current time with `date`, and that it uses the times only to decide whether the full test run can still end before the hard stop. The QA lenses and the orchestrator SHALL NOT receive the times. `limits.run_max_minutes` and the time guard hook SHALL NOT change.
+
+#### Scenario: A launch of the developer in a build
+- **WHEN** `go` launches `relevo:dev` in build, fix, replica or integrate mode, in a build whose limits can be read
+- **THEN** the launch gives the UTC time of the minutes limit and of the hard stop, equal to the ones the time guard enforces
+
+#### Scenario: The developer works with time left
+- **WHEN** the developer works with time left
+- **THEN** its instructions say that a cut loses no work and that it uses the time it has instead of wrapping up early
+
+#### Scenario: The full test run cannot end in time
+- **WHEN** the developer judges, from what it knows (for example the seconds the full test run took in the receipt), that the full test run will not end before the hard stop
+- **THEN** it does not start that run and says so in its report, and it still builds its tasks
+
+#### Scenario: The developer needs the current time
+- **WHEN** the developer needs the current time
+- **THEN** it reads it with `date`
+
+#### Scenario: The limits cannot be read
+- **WHEN** the budget guard cannot read the limits (`known: false`)
+- **THEN** the launch gives no times and the developer works as before
+
+#### Scenario: No minutes limit
+- **WHEN** `/relevo:fix` or `/relevo:review` launches the developer
+- **THEN** the launch gives no times
+
+#### Scenario: Antigravity
+- **WHEN** a build runs on Antigravity
+- **THEN** the launch of the developer gives the same two times as on Claude Code
+
+#### Scenario: A resumed run
+- **WHEN** a run is resumed
+- **THEN** the times given are the ones the time guard enforces for that run
+
+#### Scenario: The job timeout is earlier
+- **WHEN** the job timeout of a cloud build puts the hard stop earlier than the limit plus 10 minutes
+- **THEN** the hard stop given is that earlier one
+
+#### Scenario: Only the developer
+- **WHEN** `go` launches a QA lens
+- **THEN** the launch gives no times
+
+#### Scenario: The documentation
+- **WHEN** a person reads the section on limits of `docs/execution.md` or `docs/execution.es.md`
+- **THEN** it says that the developer receives the time of the minutes limit and of the hard stop, and that a cut loses no work
+
+### Requirement: A limit of none passes no flag
+A cloud or local run SHALL be started without `--max-turns` when `limits.run_max_turns` is `none` and without `--max-budget-usd` when `limits.run_max_cost` is `none`, and no turn or cost limit SHALL stop it; the time limit still applies.
+
+#### Scenario: Both limits off
+- **WHEN** `relevo.yml` sets `limits.run_max_turns: none` and `limits.run_max_cost: none`, and a cloud or local build runs
+- **THEN** the run is started without `--max-turns` and `--max-budget-usd`, and no turn or cost limit stops it
+
+#### Scenario: Only one limit off
+- **WHEN** only `limits.run_max_cost` is `none`
+- **THEN** the run keeps `--max-turns` with its number and has no `--max-budget-usd`
+
+### Requirement: The budget guard of the subagents honours none
+When `limits.run_max_turns` is `none`, the budget guard SHALL NOT stop the launch of the next agent for the turns of the subagents, in a cloud, local or interactive run, and SHALL still stop it when the time limit is reached.
+
+#### Scenario: Many turns with no limit
+- **WHEN** `limits.run_max_turns` is `none` and the subagents of a run have used more than 100 turns
+- **THEN** the next agent is launched, unless the time limit was reached

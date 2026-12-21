@@ -84,3 +84,35 @@ test('resume-progress: a run that was not resumed, or has no state folder, or ca
   assert.deepEqual(noConfig, { stalled: false }, 'a limit that cannot be read is not taken for a stall');
   assert.equal(cli({ RELEVO_PROGRESS_DIR: progress }, 'nope').status, 2);
 });
+
+test('Scenario: A limit turned off - a recorded limit that is now none counts as raised', () => {
+  const recorded = { turns: 100, minutes: 50, cost: 5 };
+  assert.equal(stallBlock(recorded, { run_max_turns: 100, run_max_minutes: 50, run_max_cost: null }), null);
+  assert.equal(stallBlock(recorded, { run_max_turns: null, run_max_minutes: 50, run_max_cost: 5 }), null);
+  assert.notEqual(stallBlock(recorded, { run_max_turns: 100, run_max_minutes: 50, run_max_cost: 5 }), null);
+});
+
+test('Scenario: Stopped by time with turns and cost off - a limit that is none is never asked to be raised', () => {
+  const recorded = { turns: 'none', minutes: 50, cost: 'none' };
+  const block = stallBlock(recorded, { run_max_turns: null, run_max_minutes: 50, run_max_cost: null });
+  assert.deepEqual(block, { raise: ['run_max_minutes'] });
+  assert.equal(stallBlock(recorded, { run_max_turns: null, run_max_minutes: 60, run_max_cost: null }), null);
+  assert.notEqual(stallBlock(recorded, { run_max_turns: 100, run_max_minutes: 50, run_max_cost: null }), null, 'a number now, none before: not higher');
+});
+
+test('the marker keeps none for the turns and the cost, and never for the minutes', () => {
+  const marker = stalledMarker({ turns: 'none', minutes: 50, cost: 'none' });
+  assert.equal(marker, '<!-- relevo:stalled {"turns":"none","minutes":50,"cost":"none"} -->');
+  assert.throws(() => stalledMarker({ turns: 100, minutes: 'none', cost: 5 }));
+  assert.deepEqual(latestStalled([bot(failure(marker))]), { turns: 'none', minutes: 50, cost: 'none' });
+});
+
+test('resume-progress: with turns and cost off the stall is recorded with the word none', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relevo-progress-'));
+  const file = join(mkdtempSync(join(tmpdir(), 'relevo-cfg-')), 'relevo.yml');
+  writeFileSync(file, 'limits:\n  run_max_cost: none\n  run_max_turns: none\n  run_max_minutes: 50\n');
+  const env = { RELEVO_PROGRESS_DIR: dir };
+  cli(env, 'start', '--done', '2');
+  const answer = JSON.parse(cli(env, 'check', '--reason', 'run limit reached', '--done', '2', '--config', file).stdout);
+  assert.deepEqual(answer, { stalled: true, limit_turns: 'none', limit_minutes: 50, limit_cost: 'none' });
+});

@@ -889,9 +889,13 @@ function executionChecks(f) {
   const used = activeCredentialLine(text);
 
   if (mode === 'both') r.push(warn('execution.credential', `both ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN exist${used ? `; the workflow uses the ${used === 'api_key' ? 'API key' : 'subscription token'}` : ''}`, 'keep only the secret the workflow uses, so that it is clear which account pays'));
+  else if (mode === 'api_key' && f.config?.limits?.run_max_cost === null) r.push(warn('execution.credential', 'the cloud builds with an API key and limits.run_max_cost is none: a run has no ceiling on spending', 'set limits.run_max_cost to the most a run may cost in US dollars, or keep none on purpose: only limits.run_max_minutes stops the spending of a run'));
   else if (mode === 'api_key') r.push(pass('execution.credential', 'the cloud builds with an API key: run_max_cost is a real ceiling on spending'));
   else if (mode === 'subscription') r.push(note('execution.credential', 'the cloud builds with a subscription token: run_max_cost is only a notional ceiling, and the quota is shared with the use of the account that owns the token'));
   else r.push(pass('execution.credential', installed ? 'no model credential: the cloud cannot build (see the warning about the secret)' : 'no model credential and no go workflow: go builds on machines only'));
+
+  // Both secrets exist and the workflow uses the API key: the same ceiling that is missing.
+  if (mode === 'both' && used === 'api_key' && f.config?.limits?.run_max_cost === null) r.push(warn('execution.cost-limit', 'the workflow builds with an API key and limits.run_max_cost is none: a run has no ceiling on spending', 'set limits.run_max_cost to the most a run may cost in US dollars, or keep none on purpose'));
 
   const mismatch = credentialMismatch(f);
   if (mismatch) {
@@ -1246,6 +1250,8 @@ export function runChecks(f) {
     groups.set(key, g);
   };
   Object.entries(f.workflows).forEach(([file, w]) => {
+    // Without digest.issue the digest has nowhere to post and is not wanted: its absence is not reported.
+    if (file === 'relevo-digest.yml' && !w.present && !f.config?.digest?.issue) return;
     const level = REQUIRED_WORKFLOWS.has(file) ? 'fail' : 'warn';
     if (!w.present && w.local && w.remote === false) put('local-only', level, file, 'only in your working copy, not on the default branch, and a workflow only runs from there', 'commit it and push it to the default branch (through a pull request if the branch is protected)');
     else if (!w.present) put('missing', level, file, 'not installed', 'run /relevo:init to copy it into .github/workflows/');

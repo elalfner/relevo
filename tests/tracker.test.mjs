@@ -34,6 +34,16 @@ test('the body of an issue travels on stdin, never as an argument', () => {
   assert.deepEqual(calls.slice(1).map((c) => c.input), ['hello', 'new']);
 });
 
+test('issueEdit changes the title and the body in one gh call, the title as an argument and the body on stdin', () => {
+  const { gh, calls } = recorder();
+  const t = createTracker({}, { gh, repo: 'o/r' });
+  t.issueEdit(9, { title: 'New --title', body: 'new text' });
+  t.issueEdit(9, { title: 'Only title' });
+  assert.deepEqual(calls[0].args, ['issue', 'edit', '9', '--title', 'New --title', '--body-file', '-', '--repo', 'o/r']);
+  assert.equal(calls[0].input, 'new text');
+  assert.deepEqual(calls[1].args, ['issue', 'edit', '9', '--title', 'Only title', '--repo', 'o/r']);
+});
+
 test('stateSet swaps labels in one call and does nothing when there is nothing to change', () => {
   const { gh, calls } = recorder();
   const t = createTracker({}, { gh });

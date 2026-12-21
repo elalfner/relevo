@@ -818,6 +818,23 @@ test('Scenario: Subscription with several agents - doctor warns that the quota i
   assert.equal(byId(runChecks(healthy({ secrets: ['CLAUDE_CODE_OAUTH_TOKEN'], config: one })), 'execution.concurrency'), undefined);
 });
 
+test('Scenario: None with an API key - doctor warns that a run has no ceiling on spending', () => {
+  const off = { ...config, limits: { ...config.limits, run_max_cost: null } };
+  const results = runChecks(healthy({ secrets: ['ANTHROPIC_API_KEY'], config: off }));
+  const r = byId(results, 'execution.credential');
+  assert.equal(r.status, 'warn');
+  assert.match(r.message, /limits\.run_max_cost is none: a run has no ceiling on spending/);
+  const turnsOnly = { ...config, limits: { ...config.limits, run_max_turns: null } };
+  assert.equal(byId(runChecks(healthy({ secrets: ['ANTHROPIC_API_KEY'], config: turnsOnly })), 'execution.credential').status, 'pass');
+});
+
+test('Scenario: None with a subscription token - doctor does not warn about spending', () => {
+  const off = { ...config, limits: { ...config.limits, run_max_cost: null, concurrent_agents: 1 } };
+  const results = runChecks(healthy({ secrets: ['CLAUDE_CODE_OAUTH_TOKEN'], config: off }));
+  assert.notEqual(byId(results, 'execution.credential').status, 'warn');
+  assert.doesNotMatch(JSON.stringify(results), /no ceiling on spending/);
+});
+
 test('API key - run_max_cost is a real ceiling, and neither the policy reminder nor the quota warning appears', () => {
   const results = runChecks(healthy({ secrets: ['ANTHROPIC_API_KEY'] }));
   assert.match(byId(results, 'execution.credential').message, /API key: run_max_cost is a real ceiling/);
@@ -1747,7 +1764,7 @@ test('two different runners are two causes, one result each', () => {
 
 test('Scenario: Workflows that are not installed - two optional files are one warning that names both, with one fix', () => {
   const wf = { ...healthy().workflows, 'relevo-sla.yml': { present: false }, 'relevo-digest.yml': { present: false } };
-  const res = runChecks(healthy({ workflows: wf })).filter((r) => r.id.startsWith('automation.workflow.'));
+  const res = runChecks(healthy({ workflows: wf, config: { ...config, digest: { issue: 7 } } })).filter((r) => r.id.startsWith('automation.workflow.'));
   const missing = res.filter((r) => r.status === 'warn');
   assert.equal(missing.length, 1);
   assert.equal(missing[0].message, 'relevo-sla.yml, relevo-digest.yml are not installed');
@@ -3393,4 +3410,20 @@ test('Scenario: A stale block - init regenerates it without the exempted names',
   assert.doesNotMatch(fresh, /google-services\.json/);
   assert.match(fresh, /GoogleService-Info\.plist/);
   assert.equal(restrictedBlockState(fresh, restrictedList(loadConfig(ALLOW_TEXT).config)), 'current');
+});
+
+test('Scenario: Missing digest with digest.issue - doctor warns, with the fix', () => {
+  const wf = { ...healthy().workflows, 'relevo-digest.yml': { present: false } };
+  const res = runChecks(healthy({ workflows: wf, config: { ...config, digest: { issue: 7 } } })).filter((r) => r.id === 'automation.workflow.relevo-digest.yml');
+  assert.equal(res.length, 1);
+  assert.equal(res[0].status, 'warn');
+  assert.equal(res[0].message, 'relevo-digest.yml is not installed');
+  assert.equal(res[0].fix, 'run /relevo:init to copy it into .github/workflows/');
+});
+
+test('Scenario: Missing digest without digest.issue - doctor reports nothing about it', () => {
+  const wf = { ...healthy().workflows, 'relevo-digest.yml': { present: false } };
+  const res = runChecks(healthy({ workflows: wf, config: { ...config, digest: { issue: null } } }));
+  assert.deepEqual(res.filter((r) => r.id.startsWith('automation.workflow.') && /relevo-digest/.test(r.message)), []);
+  assert.ok(!res.some((r) => /relevo-digest/.test(r.message) && r.status !== 'pass'));
 });

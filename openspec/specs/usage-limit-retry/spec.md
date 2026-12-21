@@ -6,7 +6,7 @@ What happens to an issue whose cloud run stopped because the account reached its
 ## Requirements
 
 ### Requirement: A run stopped by a usage limit returns to the queue with a retry time
-When a cloud run ends because the usage limit, the quota, capacity, or the credit of the model account was reached — including Claude rate-limit/quota errors and Antigravity/Gemini errors (`exhausted your quota`, `MODEL_CAPACITY_EXHAUSTED`, `prepaid balance is insufficient`) in a failed result or guard summary — the final step SHALL return the issue to `queued` (not `build-failed`) and post one comment that says when it will retry. The comment SHALL carry a hidden marker with the retry time and the attempt number, and SHALL mention the assignee.
+When a cloud run ends because the usage limit, the quota, capacity, or the credit of the model account was reached — including Claude rate-limit/quota errors and Antigravity/Gemini errors (`exhausted your quota`, `MODEL_CAPACITY_EXHAUSTED`, `prepaid balance is insufficient`) in a failed result or guard summary — the final step SHALL return the issue to `queued` (not `build-failed`) and post one comment that says when it will retry. The comment SHALL carry a hidden marker with the retry time and the attempt number, and SHALL mention the assignee. The retry time is a minimum wait: the queue looks every 2 hours and after every build, so the retry starts at the first look after that time.
 
 #### Scenario: The log names the reset
 - **WHEN** a run ends at a usage limit and the rate-limit event of its log gives a reset time in the future
@@ -22,7 +22,11 @@ When a cloud run ends because the usage limit, the quota, capacity, or the credi
 
 #### Scenario: The back-off grows
 - **WHEN** the reset time is unknown on the first, second and third retry
-- **THEN** the waits are 30 minutes, 2 hours and 5 hours
+- **THEN** the waits are 30 minutes, 2 hours and 5 hours, as minimum waits
+
+#### Scenario: The retry starts at the next look
+- **WHEN** the retry time passes between two looks of the queue
+- **THEN** the retry starts at the first look after the time, up to about 2 hours later
 
 ### Requirement: A queued issue waits for its retry time
 The planner SHALL NOT start a `queued` issue whose retry marker is in the future, and SHALL NOT take a free agent slot for it or post a comment about it. The queue and the decision of the `go` workflow SHALL both apply this. A marker counts only when it is in a comment of a bot.

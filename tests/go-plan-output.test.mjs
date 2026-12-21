@@ -148,7 +148,7 @@ test('Scenario: No credential - a start becomes local: nothing claimed, the issu
 function retryPlan(over, retryBy = 'persona-a') {
   const input = join(dir, `retry-${Math.random().toString(36).slice(2)}.json`);
   writeFileSync(input, JSON.stringify({ ...state({ labels: ['relevo:build-failed'], ready_at: null, ready_by: null, ...over }), retry_by: retryBy }));
-  return spawnSync('node', [`${root}scripts/go-plan.mjs`, '--input', input, '--config', config, '--only', '7', '--retry'], { encoding: 'utf8' });
+  return spawnSync('node', [`${root}scripts/go-plan.mjs`, '--input', input, '--config', config, '--only', '7', '--retry'], { encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_REMOTE: '' } });
 }
 
 test('Scenario: Retry of a build-failed issue - go-plan --retry starts it without ready', () => {
@@ -257,4 +257,41 @@ test('--resume needs --only, and cannot be given with --retry', () => {
   const both = spawnSync('node', [`${root}scripts/go-plan.mjs`, '--input', join(dir, 'state-all.json'), '--config', config, '--only', '7', '--resume', '--retry'], { encoding: 'utf8' });
   assert.equal(both.status, 2);
   assert.match(both.stderr, /cannot be given together/);
+});
+
+test('Scenario: Retry in a web session - refused, and the message says to apply ready again and run go without --retry', () => {
+  const r = spawnSync('node', [`${root}scripts/go-plan.mjs`, '--repo', 'o/r', '--config', config, '--only', '7', '--retry'], { encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_REMOTE: 'true' } });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--retry is not available in a session on the web/);
+  assert.match(r.stderr, /apply ready again on #7.*without --retry/);
+});
+
+test('go-plan --can-ask: a local run offers to approve an edited text, and without the flag the approval is withdrawn', () => {
+  const run = (...flags) => {
+    const input = join(dir, `ask-${Math.random().toString(36).slice(2)}.json`);
+    writeFileSync(input, JSON.stringify({ ...state({ labels: ['relevo:ready'], go_by: null }), person: 'persona-a', last_edited: { 7: { ok: true, at: '2026-10-16T10:00:00Z' } } }));
+    return JSON.parse(execFileSync('node', [`${root}scripts/go-plan.mjs`, '--input', input, '--config', config, '--only', '7', '--place', 'local', ...flags], { encoding: 'utf8' })).decisions[0];
+  };
+  const asked = run('--can-ask');
+  assert.equal(asked.report, 'approve_edited');
+  assert.equal(asked.approval.approver, 'persona-a');
+  assert.deepEqual(asked.labels, { add: [], remove: [] });
+  const withdrawn = run();
+  assert.equal(withdrawn.action, 'unapproved');
+  assert.equal(withdrawn.comment.kind, 'approval_withdrawn');
+});
+
+test('Scenario: The workflow reads the limits from relevo.yml - the output carries the turn and cost limits, empty for none', () => {
+  const o = parse(plan().out);
+  assert.equal(o.max_turns, '100');
+  assert.equal(o.max_cost, '5');
+  writeFileSync(config, 'limits:\n  run_max_turns: none\n  run_max_cost: none\nteam:\n  spec_writer: persona-a\n  members: [persona-a, persona-b]\n');
+  try {
+    const off = parse(plan().out);
+    assert.equal(off.action, 'start');
+    assert.equal(off.max_turns, '');
+    assert.equal(off.max_cost, '');
+  } finally {
+    writeFileSync(config, 'limits:\n  run_max_cost: 5\nteam:\n  spec_writer: persona-a\n  members: [persona-a, persona-b]\n');
+  }
 });

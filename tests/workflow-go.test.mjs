@@ -25,9 +25,12 @@ test('Scenario: Duplicate trigger - one run per issue, never cancelled midway', 
   assert.match(workflow, /cancel-in-progress: false/);
 });
 
-test('Scenario: Run exceeds its budget - the workflow caps turns and cost like the template config', () => {
-  assert.ok(workflow.includes(`--max-turns ${config.limits.run_max_turns}`));
-  assert.ok(workflow.includes(`--max-budget-usd ${config.limits.run_max_cost}`));
+test('Scenario: Run exceeds its budget - the workflow takes the turn and cost limits from relevo.yml through the decision', () => {
+  assert.match(workflow, /max_turns: \$\{\{ steps\.plan\.outputs\.max_turns \}\}/);
+  assert.match(workflow, /max_cost: \$\{\{ steps\.plan\.outputs\.max_cost \}\}/);
+  assert.ok(workflow.includes("format('--max-turns {0}', needs.decide.outputs.max_turns)"));
+  assert.ok(workflow.includes("format('--max-budget-usd {0}', needs.decide.outputs.max_cost)"));
+  assert.doesNotMatch(workflow, /--max-turns \d|--max-budget-usd \d/, 'no number is written in the workflow');
   assert.match(workflow, /timeout-minutes: \d+/);
 });
 
@@ -224,7 +227,7 @@ test('Scenario: Private linked repository - the gate step of go and the queue st
 test('Scenario: Paused - RELEVO_CLOUD_GO=off is read by the gate of go and by the queue, and the missing credential is passed on', () => {
   const queue = readFileSync(`${root}templates/workflows/relevo-queue.yml`, 'utf8');
   assert.match(jobText('decide'), /if: vars\.RELEVO_CLOUD_GO != 'off'/);
-  assert.match(queue, /requeue:\n[^\n]*\n\s+if: vars\.RELEVO_CLOUD_GO != 'off'/);
+  assert.match(queue, /requeue:\n[^\n]*\n\s+if: >-\n\s+github\.event\.action != 'edited' && vars\.RELEVO_CLOUD_GO != 'off'/);
   const credential = /HAS_CREDENTIAL: \$\{\{ secrets\.ANTHROPIC_API_KEY != '' \|\| secrets\.CLAUDE_CODE_OAUTH_TOKEN != '' \}\}/;
   assert.match(jobText('decide'), credential);
   assert.match(queue, credential);
@@ -298,14 +301,14 @@ test('Scenario: No marketplace in the workflow - the Claude step loads the unpac
   const active = step.replace(/^\s*#.*$/gm, '');
   assert.doesNotMatch(active, /plugin_marketplaces|^\s+plugins:/m);
   assert.doesNotMatch(workflow, /RELEVO_PLUGIN_TOKEN/, 'nothing is cloned from the plugin repository, so no token is needed');
-  assert.match(active, /claude_args: >-\n(?:\s+--[^\n]*\n)*\s+--plugin-dir \$\{\{ runner\.temp \}\}\/relevo\n/);
+  assert.match(active, /claude_args: >-\n(?:\s+(?:--|\$\{\{)[^\n]*\n)*\s+--plugin-dir \$\{\{ runner\.temp \}\}\/relevo\n/);
   // The folder is the one the toolchain step unpacks the pinned package into.
   assert.match(workflow, /tar -xzf "\$RUNNER_TEMP"\/elalfner-relevo-\*\.tgz --strip-components=1 -C "\$RUNNER_TEMP\/relevo"/);
 });
 
 test('Scenario: The limits stay - adding the plugin directory changes none of the turn, cost or tool limits', () => {
-  const args = /claude_args: >-\n((?:\s+--[^\n]*\n)+)/.exec(workflow)[1].split('\n').map((l) => l.trim()).filter(Boolean);
-  assert.deepEqual(args, ['--max-turns 100', '--max-budget-usd 5', '--plugin-dir ${{ runner.temp }}/relevo', '--allowedTools "Bash,Read,Write,Edit,Glob,Grep,Task"', '--disallowedTools "WebFetch,WebSearch,Bash(curl:*),Bash(wget:*)"']);
+  const args = /claude_args: >-\n((?:\s+(?:--|\$\{\{)[^\n]*\n)+)/.exec(workflow)[1].split('\n').map((l) => l.trim()).filter(Boolean);
+  assert.deepEqual(args, ["${{ needs.decide.outputs.max_turns && format('--max-turns {0}', needs.decide.outputs.max_turns) || '' }}", "${{ needs.decide.outputs.max_cost && format('--max-budget-usd {0}', needs.decide.outputs.max_cost) || '' }}", '--plugin-dir ${{ runner.temp }}/relevo', '--allowedTools "Bash,Read,Write,Edit,Glob,Grep,Task"', '--disallowedTools "WebFetch,WebSearch,Bash(curl:*),Bash(wget:*)"']);
 });
 
 test('Scenario: The package has no manifest - the run stops before the agent and names the missing path', () => {

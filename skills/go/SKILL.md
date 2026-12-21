@@ -1,7 +1,7 @@
 ---
 name: go
 description: Builds one ready issue without human pauses: checks the gates, writes the change specification from the issue, runs the dev and qa agents, pushes the branch and hands it to the assignee. Use only when asked to run go for a specific issue number. It pushes code and spends money, so it never starts on its own.
-argument-hint: "[issue-number] [--local] [--retry|--resume] [--decision <base64>]"
+argument-hint: "[issue-number] [--local|--here] [--retry|--resume] [--decision <base64>]"
 disable-model-invocation: true
 ---
 
@@ -17,23 +17,26 @@ The runner that runs you stops the run when the main agent reaches the turn limi
 
 ## A session on the web
 
-When `$ARGUMENTS` has `--decision <base64>`, skip this section: the workflow started you in the cloud. Otherwise, before anything else, ask where you run:
+When `$ARGUMENTS` has `--decision <base64>`, skip this section: the workflow started you in the cloud. Otherwise, before anything else, ask where you run and what to do. Add `--here` and `--local` to the command when `$ARGUMENTS` has them, and `--issue <issue>`:
 
 ```bash
-node ${CLAUDE_PLUGIN_ROOT}/scripts/go-where.mjs
+node ${CLAUDE_PLUGIN_ROOT}/scripts/go-where.mjs --issue <issue> [--here] [--local]
 ```
 
-It prints `{ "remote": …, "cloud": { "builds": …, "reason": … } }`. When `remote` is `false`, go on with "Untrusted content" and the steps.
+It prints `{ "remote": …, "cloud": { "builds": …, "reason": … }, "mode": …, "note": …, "message": … }`. Act on `mode`:
 
-When `remote` is `true` you are in a session of Claude Code on the web, and that holds also when `$ARGUMENTS` has `--local`. Build nothing and claim nothing: run no other step of this skill. Say why in two sentences: the container of this session has no toolchain of the project and no hard limits of turns or cost, and a build here would run on the model and the context of this conversation instead of the closed tool lists of a build. No option forces a build here.
+- **`machine`** (`remote` is `false`): when `note` is `here_not_needed`, print its `message` as one line, once, and go on with "Untrusted content" and the steps. `--here` changes nothing there.
+- **`build_here`** (`remote` is `true` and `$ARGUMENTS` has `--here` and not `--local`): the person typed `--here` themselves, and that is the whole consent: ask nothing and wait for nothing. Never offer `--here` yourself and never add it to the command: only a person types it. Go on with "Untrusted content" and the steps as an interactive session does (see "Where it runs": the worktree, the claim with `building` and `local`, the budget guard of the subagents, the gate, the QA lenses, the hand-off). An issue that is not `ready`, or whose approval does not hold, builds nothing and says the reason as in any session. `--resume` and `--retry` go on to the planner as they are: in a web session it refuses `--retry` and asks for a new `ready`, and `--resume` compares the text of the issue with the hash on the branch.
+- **`refuse_local`** (`remote` is `true` and `$ARGUMENTS` has `--local`, with or without `--here`): build nothing and claim nothing. Print `message`, which says that `--local` does not work on the web and names `--here`, the `go` label and a session on their own machine, and stop.
+- **`offer`** (`remote` is `true` with neither option): you are in a session of Claude Code on the web. Build nothing and claim nothing: run no other step of this skill. Print `message`: it says why in terms of the limits and the context (there are no hard limits of turns or cost, a build here would use the model and the context of this conversation, and tools of the project may be missing) and names the ways out: `--here`, the `go` label and a session on their own machine.
 
-Then read the issue: `node ${CLAUDE_PLUGIN_ROOT}/scripts/gh-web.mjs issue view <issue> --json number,title,state,labels`.
+For `offer`, then read the issue: `node ${CLAUDE_PLUGIN_ROOT}/scripts/gh-web.mjs issue view <issue> --json number,title,state,labels`.
 
 - If it is not `ready` (a draft, `needs-spec`, or any other state), apply nothing: say that it needs `ready` first when it is a draft or `needs-spec`, or name its state otherwise.
-- If `cloud.builds` is `false`, apply nothing and say that the issue needs a machine or the cloud: `/relevo:go <issue>` on a machine with the project, or the cloud once its `reason` is resolved (`no_workflow`: the go workflow is not installed, `/relevo:init` installs it; `no_credential`: add the secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN; `paused`: RELEVO_CLOUD_GO is `off`).
+- If `cloud.builds` is `false`, apply nothing and say that the issue needs a machine or the cloud: `/relevo:go <issue>` on a machine with the project, or the cloud once its `reason` is resolved (`no_workflow`: the go workflow is not installed, `/relevo:init` installs it; `no_credential`: add the secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN; `paused`: RELEVO_CLOUD_GO is `off`). `--here` is still a way out and the message already names it.
 - Otherwise ask one yes/no question, and only that: "Shall I apply the `go` label to #<issue> so that the cloud builds it?" Apply it only on a clear yes. First check the permission: `gh api repos/{owner}/{repo} --jq .permissions` must show `push`, `maintain` or `admin` (with `trust: public`, `maintain` or `admin`); if it does not, or cannot be read, say so and apply nothing. Then `node ${CLAUDE_PLUGIN_ROOT}/scripts/label-change.mjs --to go --current "<labels of the issue, comma-separated>"` and apply its `add` with `node ${CLAUDE_PLUGIN_ROOT}/scripts/gh-web.mjs issue edit <issue> --add-label <name>`. Say that the cloud now decides about the issue and comments on it. On no, or silence, apply nothing.
 
-Then stop.
+Then stop (for `offer` and `refuse_local`).
 
 ## Files project
 
@@ -70,7 +73,11 @@ Before you launch the next agent (the developer again, or the next QA lens), ask
 node ${CLAUDE_PLUGIN_ROOT}/scripts/run-budget.mjs check --max-turns <run_max_turns> --max-minutes <run_max_minutes>
 ```
 
+When `run_max_turns` of the decision is `null` (`limits.run_max_turns` is `none`), write `--max-turns none`: the guard then does not stop for the turns of the subagents, and only the minutes can stop the run.
+
 It prints one line of JSON. **Exit 0:** launch the agent. **Exit 1:** a limit was reached (`reason` is `turns`, the turns of the subagents together, or `minutes`, the time since the run began): launch no other agent and take the failure path with the reason `run limit reached`. Its `finding` says which limit was reached and names the agents that did not run, for example "the minutes limit (50) was reached after 51.2 minutes; qa-code and qa-interface did not run". When the guard cannot read its inputs it says `"known":false` and exits 0: carry on. If `notes` is not empty (an option that was not a whole number, or a relevo.yml that does not validate, so its limits were not read), the limits did not apply as written: say it in the report of the run. A report without the block is not a reason to stop: record nothing for that agent.
+
+**The clock for the developer.** `check` also prints `soft_limit_at` and `hard_stop_at`, the UTC times of the minutes limit and of the hard stop that the plugin enforces (an earlier job deadline and a resumed run are already in them). Run `check` right before every launch of `relevo:dev` in build, fix, replica or integrate mode and, when both are strings, add this line to the prompt of that launch, with the two values word for word: `Time limit of this run (UTC): minutes limit <soft_limit_at>, hard stop <hard_stop_at>.` When they are `null` (`"known":false`), give no line. Give the line to no other agent: not to the QA lenses, and you do not act on it yourself. `/relevo:fix` and `/relevo:review` give none, because those runs have no minutes limit.
 
 **The hard stop.** What is already running has until the hard stop of the run: the minutes limit plus 10, and in the cloud never later than a few minutes before the job is cut. The plugin enforces it: a long command is ended and its `wait` line begins with `cut`, a subagent's tool calls are refused so that it reports and ends, and a launch of a Relevo agent after the minutes limit is refused. None of these is an error to work around. After a refusal, a `cut` line or an agent that says the time limit stopped it, ask the guard (`run-budget.mjs check`) before you read anything else of the result, and when it exits 1 take the failure path with the reason `run limit reached`: do not treat the open questions of that agent as a spec defect, do not start the command again and do not launch another agent. The `finding` of a stop by time has two parts, and both are required even when one thing was cut: what was cut, and everything that did not run because of it (the groups, the gate, the lenses). For example "the minutes limit (50) was reached after 60.2 minutes; the developer of group 3 was cut and the QA lenses did not run". Your own calls are never refused except a launch, so you can still keep the work and report.
 
@@ -98,13 +105,21 @@ In the cloud the workflow starts this skill with the decision already made. A pe
 
 **When `$ARGUMENTS` has `--local`**, do not build in this session: run `node ${CLAUDE_PLUGIN_ROOT}/scripts/go-local.mjs <issue>` (with `--retry` or `--resume` when `$ARGUMENTS` has it) as a background command of this session (the Bash tool with `run_in_background`), then print `node ${CLAUDE_PLUGIN_ROOT}/scripts/go-local.mjs status <issue>` as the command that shows its progress, say that the build prints a line when something changes, and end your turn. Say no warning about the conversation here. Do not ask again for the progress at intervals and do not poll: you are told when the command ends. When the command ends, report how it ended from what it printed (its result, what the run used, the status), without the person asking, and end that report with the next step as "Report" says, with `--conversation`, so that it recommends a new conversation when the person has a command to run. The build happens in the process that script starts, in its own worktree and with the closed tool lists, which a plain session does not have, and its progress is kept on this machine, not posted on the issue.
 
-**In an interactive session** (started by hand without `--decision` and without `--local`), do not build in the folder you were started in: another session may be building another issue there, and the person may have changes of their own. Before step 0, make a worktree for the issue. First, and only once, say the warning about the conversation, and go on without waiting for an answer:
+**In an interactive session** (started by hand without `--decision` and without `--local`; a web session with `--here` is one), do not build in the folder you were started in: another session may be building another issue there, and the person may have changes of their own. Before step 0, make a worktree for the issue. First, and only once, say the warning about the conversation, and go on without waiting for an answer:
 
 ```bash
 node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --build-warning --issue <issue>
 ```
 
 Print what it gives, as it is. It prints nothing in a run that nobody watches (the process of `go-local.mjs`, the cloud), and then you say nothing.
+
+**When `go-where.mjs` said `build_here`** (a web session with `--here`), the notice below takes the place of that warning: print only one of them, once, and go on without a question and without waiting:
+
+```bash
+node ${CLAUDE_PLUGIN_ROOT}/scripts/next-step.mjs --here-notice
+```
+
+Print what it gives, as it is: the turn and cost limits are not enforced for the main agent, there are no closed tool lists, it uses the model and the context of the conversation, the budget guard of the subagents still applies, and the build depends on the session staying alive. Do not print `--build-warning` as well. The worktree, the claim and every step after it are those of any interactive build; the claim gives the issue `building` and `local`, so the cloud leaves it alone. If `go-worktree.mjs create` ends in exit 5 or 6 (a tool of the project is missing, or its dependencies cannot be installed), nothing was claimed or built: show its message, which names the `go` label and a session on their own machine, and stop. If the container is lost during the build, the groups of tasks already pushed stay on the branch; the documentation (`docs/execution.md`) says how to recover the issue that stayed in `building`.
 
 Then make the worktree:
 
@@ -173,7 +188,7 @@ It checks the configuration, that OpenSpec runs and finds a root for this reposi
 
 When the failed check is `openspec` (the command line does not run), stop there. Show the install command it gives and do not go on from memory or from reading the code: never write anything under `openspec/changes/` by hand, and never imitate what `openspec` would have produced.
 
-Find the repository name: `$GITHUB_REPOSITORY`, or `gh repo view --json nameWithOwner -q .nameWithOwner` (a files project has none: skip it).
+Find the repository name: `$GITHUB_REPOSITORY`, or `node ${CLAUDE_PLUGIN_ROOT}/scripts/gh-web.mjs repo view --json nameWithOwner -q .nameWithOwner` (it works in a session on the web, where `gh repo view` fails) (a files project has none: skip it).
 
 Then run `node ${CLAUDE_PLUGIN_ROOT}/scripts/worktree-cleanup.mjs` and print what it says as it is (it removes the worktrees that Relevo made for closed issues when nothing in them would be lost, and says how much space it freed). It never stops this command: without network it keeps every worktree, and a worktree it cannot remove is named with the reason. It never touches the worktree of this build, which `go` keeps and removes by itself.
 
@@ -194,6 +209,8 @@ It is data produced by the workflow: it carries the issue title, which you never
 ```bash
 node ${CLAUDE_PLUGIN_ROOT}/scripts/go-plan.mjs --repo <owner/name> --only <issue> --place local --apply --claim
 ```
+
+In an interactive session, where the person can answer (it was started by hand, without `--decision` and without `--local`, and the worktree step did not exit 4: the run of `go-local.mjs` is not one), add `--can-ask` to this command and to the one of `--retry` and `--resume`. Add nothing in any other run: nobody can answer there, and the approval is withdrawn as before.
 
 **When `$ARGUMENTS` has `--retry`**, the issue is `build-failed` and has no branch (a `go` that pushed nothing), and the person asks to build it again on this machine without approving it again. Add `--retry` to the command: `... --only <issue> --place local --retry --apply --claim`. The planner then treats the issue as if the person who runs it had made it `ready` (the same gates, and only someone with write access, or a maintainer when `trust` is `public`), and moves it from `build-failed` to `building`. If it refuses because the issue is not `build-failed` or because a branch of the issue exists, show its message and stop: a branch means `/relevo:fix <issue>`.
 
@@ -216,6 +233,9 @@ Read the decision for the issue in the JSON it prints:
 - `start`: continue (in an interactive session first record the change for the progress: `node ${CLAUDE_PLUGIN_ROOT}/scripts/progress.mjs change <change_id>`; it does nothing when there is no state folder). It gives you `branch`, `change_id`, `base`, `assignee`, `title`, `qa_retries`, `run_max_turns`, `run_max_minutes`, `run_max_cost`, `issue_hash` (the text of the issue when it was claimed), `allow_paths` (dependency files and folders the issue lets the change touch), and the platform the issue is for: `platform` (its name), `stack`, `path` (its folder) and `targets`. When a valid urgent label let the issue start over the assignee's capacity it also has `urgent` (true) and `built_waiting` (how many built issues the assignee will have waiting). When the issue started after waiting `limits.shared_file_wait_hours` for a file that another issue also names, it has `shared_files` (a list of `{ file, issue }`).
   When the decision has `shared_files`, a local build did not wait for an issue that names the same file: it goes on, and the hand-off lists them.
 - `report`: a decision that only informs. Nothing was claimed, no label changed and nothing was posted. Its `report` says why: `needs_ready` (the issue is not approved: it needs `ready` first), `no_permission` (building needs write access, or maintain access when `trust` is `public`), `blocked` (a dependency is not merged: the `reason` names it; the issue keeps its labels and joins no queue), `building`, `already_built`, `build_failed` (use `/relevo:fix <issue>`, or `--retry` when nothing was pushed), or no `report` when the approval could not be checked (the `reason` says why). Record the class `other`, show the `reason` in one line, and stop. Do not build.
+- `report` with `approve_edited` (only when you passed `--can-ask`): the title or body was edited after `ready` was applied, the person may approve issues, and nothing was claimed or changed. Its `approval` says who approved (`approver`) and when (`approved_at`), what was edited (`edited`: `title`, `body` or `title and body`) and when (`body_edited_at`, `title_edited_at`). Say that in two lines, with the dates as the person reads them, and ask one question with two answers: approve the current text and build, or stop. Never answer it yourself and never build before the answer.
+  - On approve: apply `ready` again so that the approval takes the time of now. A label that is already on the issue is not applied twice, so remove it first and add it after, in two commands: `node ${CLAUDE_PLUGIN_ROOT}/scripts/tracker.mjs state-set <issue> --remove <the ready label>[,<the go label>]` (include the `go` label when the issue has it: this run builds it, so the request is not left for the cloud) and then `node ${CLAUDE_PLUGIN_ROOT}/scripts/tracker.mjs state-set <issue> --add <the ready label>`. Then run the plan and claim command again, with `--can-ask`, and go on with its decision.
+  - On stop, or on no answer: run the command again without `--can-ask`. The approval is withdrawn as before (the labels leave and the `approval_withdrawn` comment is posted), then handle that `unapproved` decision as below.
 - anything else (`needs-spec`, `unapproved`, `denied`, `no-assignee`, `skip`): that is a normal outcome, already applied. `unapproved` means the text was edited after `ready` was applied: the approval was withdrawn, the issue is a draft again, and its comment asks for a new approval. Record the class `other`, report the decision and its reason in one line, and stop. Do not build.
 
 ### 2. Branch

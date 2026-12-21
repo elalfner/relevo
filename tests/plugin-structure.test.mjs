@@ -124,6 +124,7 @@ test('every stack profile parses and has the header keys the scripts read', asyn
     const { profile, errors } = parseProfile(read(`stacks/${f}`));
     assert.deepEqual(errors, [], f);
     assert.equal(profile.stack, f.replace(/\.md$/, ''), `${f} names a different stack`);
-    ['analyze', 'test'].forEach((c) => assert.ok(profile.commands[c], `${f} has no "${c}" command`));
+    // `node` has no linter in the plugin's own repository: it needs only a test command.
+    (profile.stack === 'node' ? ['test'] : ['analyze', 'test']).forEach((c) => assert.ok(profile.commands[c], `${f} has no "${c}" command`));
   });
 });

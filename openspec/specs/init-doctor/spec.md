@@ -45,7 +45,7 @@ Running `init` again SHALL not duplicate or overwrite existing correct configura
 - **THEN** it reports "nothing to do" for what is already correct
 
 ### Requirement: Init sets up the repository
-`init` SHALL: detect the repository, provider and stack; ask for the platforms (name, stack, path and, where the stack has them, targets), team members, spec writer, review mode and language; write `relevo.yml` with `platforms`; create the lifecycle labels, including the `ship` label; create the base branch if missing; configure branch protection and secret scanning; add the workflows (`go`, queue, daily digest, ship); add the evidence directory to the ignore file; offer a commented `.relevo/stacks/<stack>.md`, which it creates but does not commit and leaves for the person to commit with the other new files; and run `doctor`.
+`init` SHALL: detect the repository, provider and stack; ask for the platforms (name, stack, path and, where the stack has them, targets), team members, spec writer, review mode and language; write `relevo.yml` with `platforms`; create the lifecycle labels, including the `ship` label; create the base branch if missing; configure branch protection and secret scanning; add the workflows (`go`, queue, ship, and the daily digest only when `digest.issue` is set); add the evidence directory to the ignore file; offer a commented `.relevo/stacks/<stack>.md`, which it creates but does not commit and leaves for the person to commit with the other new files; and run `doctor`.
 
 #### Scenario: Fresh repository
 - **WHEN** `init` runs on a repository with none of the above
@@ -66,6 +66,26 @@ Running `init` again SHALL not duplicate or overwrite existing correct configura
 #### Scenario: Local-only setup keeps the ship workflow
 - **WHEN** the person chooses that `go` runs only on each person's machine
 - **THEN** the ship workflow is still added, because it needs no model credential
+
+#### Scenario: Digest added when digest.issue is set
+- **WHEN** `init` runs, `digest.issue` is set and the repository has no `relevo-digest.yml`
+- **THEN** `init` lists the task to add the digest workflow
+
+#### Scenario: Digest not added without digest.issue
+- **WHEN** `init` runs, `digest.issue` is not set and the repository has no `relevo-digest.yml`
+- **THEN** `init` lists no task for the digest workflow and does not add it
+
+#### Scenario: Existing digest without digest.issue
+- **WHEN** `init` runs, `digest.issue` is not set and the repository has `relevo-digest.yml`
+- **THEN** `init` lists a manual task saying the digest workflow is not needed without `digest.issue`, that the person can delete the file or set `digest.issue` to keep it, and deletes nothing
+
+#### Scenario: Existing digest with digest.issue
+- **WHEN** `init` runs, `digest.issue` is set and the repository has `relevo-digest.yml`
+- **THEN** `init` checks and updates the file as for any workflow, keeping the changes of the person
+
+#### Scenario: New relevo.yml
+- **WHEN** `init` writes a new `relevo.yml` with no `digest.issue`
+- **THEN** the digest workflow is not added, whether builds run in the cloud or on machines
 
 ### Requirement: Init describes several platforms as built per issue
 When `init` asks for the platforms, it SHALL tell the person that several platforms in one repository are supported and that `go` builds the platform each issue names with its `Platform:` line. It SHALL NOT say that `go` builds only a repository with one platform.
@@ -1644,3 +1664,74 @@ When a state label, an exit label or `needs-reviewer` exists under its effective
 #### Scenario: Supported
 - **WHEN** doctor runs with OpenSpec 1.13.2 or newer
 - **THEN** `tools.openspec` passes
+
+### Requirement: Init writes the effective label names into the queue condition
+`init` SHALL write into the condition of the `requeue` job of `relevo-queue.yml` the effective names of the `building`, `built` and `urgent` labels, resolved from `labels` in `relevo.yml`, so renamed labels still run the job. When `labels` changes after the file was written, `init` SHALL report `relevo-queue.yml` as not up to date and offer the update with the new names. It SHALL keep a schedule the person edited by hand. `doctor` SHALL NOT add a check for this condition.
+
+#### Scenario: Renamed labels
+- **WHEN** `init` writes `relevo-queue.yml` and `labels` renames `building`, `built` or `urgent`
+- **THEN** the condition of the `requeue` job names the renamed labels
+
+#### Scenario: Labels change later
+- **WHEN** `labels` in `relevo.yml` changes after `relevo-queue.yml` was written
+- **THEN** `init` reports the file as not up to date and offers the update with the new names
+
+#### Scenario: A hand-edited schedule
+- **WHEN** a person edited the schedule of their `relevo-queue.yml` and `init` updates the file
+- **THEN** their schedule is kept
+
+### Requirement: Doctor warns about a missing digest only with digest.issue
+`doctor` SHALL warn that `relevo-digest.yml` is missing, with the fix next to it, only when `digest.issue` is set.
+
+#### Scenario: Missing digest with digest.issue
+- **WHEN** `doctor` runs, `digest.issue` is set and the repository has no `relevo-digest.yml`
+- **THEN** `doctor` warns that the digest workflow is missing, with the fix
+
+#### Scenario: Missing digest without digest.issue
+- **WHEN** `doctor` runs, `digest.issue` is not set and the repository has no `relevo-digest.yml`
+- **THEN** `doctor` reports nothing about the missing digest workflow
+
+### Requirement: Init asks whether runs have limits
+`/relevo:init` SHALL ask one question, with limits or without limit, that decides `limits.run_max_turns` and, with `claude`, `limits.run_max_cost` together, and SHALL say that without limit only the time limit and the quota of the account stop a run. "With limits" keeps the turn limit at 100 and asks for the cost limit as before; "without limit" writes `none` in those settings and the file validates.
+
+#### Scenario: Question and wording
+- **WHEN** `/relevo:init` creates `relevo.yml`
+- **THEN** it asks one question, with limits or without limit, and says that without limit only the time limit and the quota of the account stop a run
+
+#### Scenario: With limits
+- **WHEN** the person answers "with limits" with `claude`
+- **THEN** it asks for the cost limit as it does today, and the turn limit is 100
+
+#### Scenario: Without limit
+- **WHEN** the person answers "without limit"
+- **THEN** the new `relevo.yml` has `none` in `limits.run_max_turns` and, with `claude`, in `limits.run_max_cost`, and it validates
+
+### Requirement: Init suggests the answer by credential and leaves an existing file alone
+`/relevo:init` SHALL suggest "without limit" when the credential is a subscription token, and "with limits" when it is an API key or when it cannot know the credential (for example `--local`); the person confirms or changes it. When `relevo.yml` already exists, it SHALL NOT change its limits.
+
+#### Scenario: Subscription token
+- **WHEN** the question is asked and the credential is a subscription token
+- **THEN** it suggests "without limit" and the person confirms or changes it
+
+#### Scenario: API key
+- **WHEN** the question is asked and the credential is an API key
+- **THEN** it suggests "with limits"
+
+#### Scenario: Credential unknown
+- **WHEN** `/relevo:init` cannot know the credential, for example with `--local`
+- **THEN** it suggests "with limits"
+
+#### Scenario: Existing relevo.yml
+- **WHEN** `/relevo:init` runs again on a project that has `relevo.yml`
+- **THEN** the limits in that file are not changed
+
+### Requirement: Doctor warns about a cost limit of none with an API key
+`/relevo:doctor` SHALL warn that a run has no ceiling on spending when `limits.run_max_cost` is `none` and the cloud builds with an API key.
+
+#### Scenario: None with an API key
+- **WHEN** `limits.run_max_cost` is `none` and the cloud builds with an API key
+- **THEN** `/relevo:doctor` warns that a run has no ceiling on spending
+
+#### Scenario: None with a subscription token
+- **WHEN** `limits.run_max_cost` is `none` and the cloud builds with a subscription token
+- **THEN** `/relevo:doctor` does not warn about spending

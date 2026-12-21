@@ -131,6 +131,42 @@ The rejections were not classified as faults of the agent or of the case: both m
 - The costs are the notional figures of a subscription run, not an invoice. The estimate printed before the run was 7.18 USD, and the three sides added up to 41.68 USD.
 - The run stopped at usage limits and was resumed with the same `--out` folder; finished calls were reused.
 
+## The same comparison with the inputs of a build, 2026-12-15
+
+A person ran the single-agent mode again on 2026-12-14 and 2026-12-15, with `--single-model sonnet`, after #283: the `security` and `code` lenses and the single agent received their stack profile sections, the preamble of the single agent carried the priority rule for a finding that fits two categories, and there were 19 cases, two more of `code`. The decision rule did not change. No saved call of the first run could be reused, so everything ran again. Only `sonnet` ran, because `opus` had missed the cost condition.
+
+| Side | Defects found | Wrong category | Good variants flagged | Cut calls | Cost (USD) | Cost vs the lenses |
+| --- | --- | --- | --- | --- | --- | --- |
+| The five lenses | 19/19 | 0 | 5 | 0 | 21.01 | n/a |
+| Single agent, `sonnet` (`high`) | 18/19 | 1 | 4 | 0 | 6.78 | -67.7 % |
+
+**`sonnet` does not pass, so the five lenses stay.** It meets the cost condition and flags fewer good variants than the lenses, but it finds 18 of 19 defects with the right category, and the rule asks for all of them.
+
+**What changed.** The five `code` cases came out 5/5, the one that failed in the first run included. The miss moved to `bugs/laravel/limit-reset-after-activation`: in the three runs `sonnet` found the defect and tagged it `security` instead of `bugs`. The priority rule that serves the `code` cases moved this one too, because the finding fits two categories. In a build, a finding tagged `security` blocks and one tagged `bugs` is advisory by default, so this error blocks more and does not let a defect through as a note.
+
+### The good variants
+
+The lenses rejected 5 of the 19 good variants, with 8 rejections by single lenses; `sonnet` rejected 4.
+
+| Good variant | Lenses that rejected it | `sonnet` |
+| --- | --- | --- |
+| `bugs/supabase/sensitive-action-without-audit` | `security`, `code`, `bugs` | yes |
+| `code/flutter/state-update-after-await` | `interface` | yes |
+| `security/supabase/table-without-policy` | `code` | yes |
+| `security/vue/hard-coded-secret` | `code`, `bugs` | yes |
+| `spec/vue/task-without-implementation` | `interface` | no |
+
+Good variants flagged by the category of the case: `bugs` 1 and 1, `code` 1 and 1, `interface` 0 and 0, `security` 2 and 2, `spec` 1 and 0 (the lenses and `sonnet`). The rejections were not classified as faults of the agent or of the case: `sonnet` fails the detection condition, which the classification cannot change.
+
+### Limits of this run
+
+- The changes of #283 were chosen after one failure, and the run found another. One more adjustment would tune the cases and not the agent. A later comparison needs a decision rule written before it runs.
+- Each case ran once, with repeats only for unexpected results, and only one model ran: it is a signal, not a proof.
+- The report names the tag of the missed defect as "no category", while the three reports say `Lens: security`; the count of the figures is the same.
+- No time figure is given: the run was interrupted once and the computer is not known to have stayed awake.
+- The costs are the notional figures of a subscription run, not an invoice. The estimate printed before the run was 7.97 USD, and the two sides added up to 27.78 USD.
+- The run stopped at a usage limit after 127 calls and was resumed with the same `--out` folder; finished calls were reused.
+
 ## What this does not show
 
 - It is a small sample of 11 cases; each case was run once in each run, so little is known about how much a lens varies between runs.
@@ -150,7 +186,7 @@ Every finished call is kept in `calls.jsonl` in the report folder, which the run
 
 Since #283 a reviewer receives what a build gives it of the stack profile: the `security` and `code` lenses get the output of `scripts/stack-profile.mjs --lens <lens>` for the stack of the case, in both modes, and the other lenses none. A profile that does not resolve stops the run before any call is paid. The run of 2026-12-13 gave none of this.
 
-`--single-agent` adds to this evaluation the comparison of the lenses with the single QA agent that preceded them, without changing how `go`, `fix` or `review` run QA. The mode itself gives no verdict: a person runs it, reads the report and decides. The result of the run of 2026-12-13 and the decision taken from it are in [One QA agent against the five lenses](#one-qa-agent-against-the-five-lenses-2026-12-13).
+`--single-agent` adds to this evaluation the comparison of the lenses with the single QA agent that preceded them, without changing how `go`, `fix` or `review` run QA. The mode itself gives no verdict: a person runs it, reads the report and decides. The results of the runs of 2026-12-13 and 2026-12-15 and the decision taken from them are in [One QA agent against the five lenses](#one-qa-agent-against-the-five-lenses-2026-12-13) and [The same comparison with the inputs of a build](#the-same-comparison-with-the-inputs-of-a-build-2026-12-15).
 
 `node scripts/eval-lenses.mjs --single-agent --dry-run` runs the mode with the stub and spends nothing. Without `--dry-run` it prints an estimate that counts the runs of both sides, says that repeated cases may add runs, and asks before it spends.
 

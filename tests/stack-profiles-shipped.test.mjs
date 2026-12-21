@@ -263,3 +263,57 @@ test('Scenario: A plugin stack that installs dependencies - the profiles of Vue,
   assert.deepEqual(profile('flutter').installed, ['.dart_tool/package_config.json']);
   assert.deepEqual(profile('supabase').installed, []);
 });
+
+test('Scenario: Node profile - test is npm test, nothing writes, the body has the sections of the Vue profile, no interface', () => {
+  const p = profile('node');
+  assert.equal(p.commands.test, 'npm test');
+  assert.equal(p.commands.analyze, undefined);
+  assert.doesNotMatch(p.commands.test, WRITES);
+  assert.equal(p.interface, 'none');
+  assert.deepEqual(p.tools, ['node', 'npm']);
+  assert.deepEqual(p.requires_skills, []);
+  ['## Verification', '## Hygiene for the developer', '## What the auditor looks for in the diff'].forEach((h) => assert.ok(p.body.includes(h), h));
+});
+
+test('Scenario: Astro profile - astro check and the build, interface web, a Verification section and no hygiene notes', () => {
+  const p = profile('astro');
+  assert.equal(p.commands.analyze, 'npx --no-install astro check');
+  assert.equal(p.commands.test, 'npm run build');
+  ['analyze', 'test'].forEach((name) => assert.doesNotMatch(p.commands[name], WRITES, name));
+  assert.equal(p.interface, 'web');
+  assert.deepEqual(p.installed, ['node_modules']);
+  assert.ok(p.body.includes('## Verification'));
+  assert.doesNotMatch(p.body, /## Hygiene for the developer|## What the auditor looks for/);
+  assert.ok(Buffer.byteLength(p.body) < 2 * 1024, 'the profile stays minimal');
+});
+
+test('Scenario: Node and Astro carry nothing from a private origin and require no skill', () => {
+  ['node', 'astro'].forEach((stack) => {
+    assert.doesNotMatch(readFileSync(`${ROOT}/stacks/${stack}.md`, 'utf8'), /jira|atlassian|urban|funcionario/i, stack);
+    assert.deepEqual(profile(stack).requires_skills, [], stack);
+  });
+});
+
+test('Scenario: relevo.yml of this repository - two platforms by path, both rules files, valid, and website/CLAUDE.md exists', () => {
+  const lookups = profileLookups({ pluginRoot: ROOT, read });
+  const config = loadConfig(readFileSync(`${ROOT}/relevo.yml`, 'utf8'), lookups);
+  assert.equal(config.ok, true, JSON.stringify(config.errors));
+  const platforms = config.config.platforms;
+  assert.deepEqual(Object.keys(platforms).sort(), ['relevo', 'website']);
+  assert.deepEqual([platforms.relevo.stack, platforms.relevo.path], ['node', '.']);
+  assert.deepEqual([platforms.website.stack, platforms.website.path], ['astro', 'website']);
+  assert.equal(config.config.branches.base, 'dev');
+  const rules = [].concat(config.config.qa.rules_from);
+  assert.deepEqual(rules, ['CLAUDE.md', 'website/CLAUDE.md']);
+  rules.forEach((f) => assert.ok(existsSync(`${ROOT}/${f}`), f));
+  assert.doesNotMatch(readFileSync(`${ROOT}/relevo.yml`, 'utf8'), /(token|secret)\s*:\s*\S/i);
+});
+
+test('Scenario: the profiles accept a check of their own and refuse one they do not name', () => {
+  const lookups = profileLookups({ pluginRoot: ROOT, read });
+  const base = 'limits:\n  run_max_cost: 5\nplatforms:\n  site:\n    stack: astro\n    path: website\n';
+  assert.equal(loadConfig(`${base}    checks:\n      analyze: npx astro check\n`, lookups).ok, true);
+  assert.equal(loadConfig(`${base}    checks:\n      lint: npm run lint\n`, lookups).ok, false);
+  assert.equal(loadConfig('limits:\n  run_max_cost: 5\nplatforms:\n  tools:\n    stack: node\n    checks:\n      test: node --test tests/\n', lookups).ok, true);
+  assert.equal(loadConfig('limits:\n  run_max_cost: 5\nplatforms:\n  tools:\n    stack: node\n    checks:\n      lint: npx eslint .\n', lookups).ok, false);
+});
