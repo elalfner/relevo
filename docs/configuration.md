@@ -55,7 +55,7 @@ The shipped template, with a comment on every line, is [templates/relevo.yml](..
 | `qa.bugs` | whether the `bugs` reviewer, which looks for correctness defects, can block: `advisory` (its findings are notes and never block), `blocking` (a finding it labels `CONFIRMED` blocks, a `PLAUSIBLE` one is a note) or `off` (it does not run) | `advisory` |
 | `qa.rules_from` | project rules QA reads at every run: one file or a list | `CLAUDE.md` |
 | `evidence.policy` | `attach_to_pr`, or `local_only` for sensitive data | `attach_to_pr` |
-| `digest.issue` | number of the issue where the daily digest is posted as a comment | none |
+| `digest.issue` | number of the issue where the daily digest is posted as a comment; `/relevo:init` adds the digest workflow only when it is set | none |
 | `language` | language of every comment the bot posts (`en`, `es`): hand-offs, queue, usage, and the comments about a run that failed or was cut | `en` |
 | `design.images` | `true` downloads a picture pasted into an issue and shows it to the model (a screenshot can show customer data); files already in the repository do not depend on it | `false` |
 | `design.system.tokens` | Files or folders inside the repository that hold the colours, spacing and type styles (a theme file, a CSS file of variables). The interface step of `think` reads only these paths, or the ones you confirm. Each must exist and be neither restricted nor protected | `[]` |

@@ -24,6 +24,8 @@ const bare = (over = {}) => ({
 const empty = () => ({ workflows: Object.fromEntries(WORKFLOW_FILES.map((f) => [f, null])), gitignore: null, keepFiles: { 'openspec/specs/.gitkeep': true, 'openspec/changes/archive/.gitkeep': true } });
 const plan = (facts, current = empty(), admin = true) => planInit({ facts, answers: ANSWERS, templates, current, admin });
 const get = (items, id) => items.find((i) => i.id === id);
+// bare() has no relevo.yml, so no digest.issue: the digest workflow is not planned
+const NO_DIGEST = WORKFLOW_FILES.filter((f) => f !== 'relevo-digest.yml');
 
 test('renderConfig fills the template from the answers and the result validates', () => {
   const text = renderConfig(template, ANSWERS);
@@ -58,7 +60,8 @@ test('Scenario: Fresh repository - everything is planned and the API key is a ma
   assert.ok(get(items, 'labels').labels.some((l) => l.name === 'relevo:urgent'), 'the urgent label is created');
   assert.equal(get(items, 'branch.base').status, 'todo');
   assert.equal(get(items, 'protection').status, 'todo');
-  WORKFLOW_FILES.forEach((f) => assert.equal(get(items, `workflow.${f}`).status, 'todo'));
+  NO_DIGEST.forEach((f) => assert.equal(get(items, `workflow.${f}`).status, 'todo'));
+  assert.equal(get(items, 'workflow.relevo-digest.yml'), undefined, 'no digest.issue, no digest workflow');
   assert.equal(get(items, 'gitignore').status, 'todo');
   assert.equal(get(items, 'manual.api-key').status, 'manual');
   assert.match(get(items, 'manual.api-key').description, /never reads or writes it/);
@@ -159,7 +162,8 @@ test('applying carries out labels, branch, ruleset, workflow permissions, files 
   assert.ok(calls.some((c) => c.args.includes(`repos/o/r/rulesets`) && JSON.parse(c.input).name === 'relevo-protected-branches'));
   assert.ok(calls.some((c) => c.args.includes('repos/o/r/actions/permissions/workflow') && c.args.includes('can_approve_pull_request_reviews=false')));
   assert.ok(written['relevo.yml'].includes('persona-a'));
-  WORKFLOW_FILES.forEach((f) => assert.equal(written[`.github/workflows/${f}`], workflows[f]));
+  NO_DIGEST.forEach((f) => assert.equal(written[`.github/workflows/${f}`], workflows[f]));
+  assert.equal(written['.github/workflows/relevo-digest.yml'], undefined);
   assert.deepEqual(appended, [['.gitignore', 'evidence/']]);
 });
 
@@ -646,7 +650,7 @@ test('Scenario: Existing configuration with the autopilot off - a manual step, a
 
 test('Scenario: Default - without a runner the workflows run on ubuntu-latest and relevo.yml has no runner key', () => {
   const items = plan(bare());
-  WORKFLOW_FILES.forEach((f) => assert.equal(get(items, `workflow.${f}`).content, workflows[f]));
+  NO_DIGEST.forEach((f) => assert.equal(get(items, `workflow.${f}`).content, workflows[f]));
   assert.ok(!/^runner:/m.test(get(items, 'config').content));
   assert.ok(!/^\s*labels:/m.test(get(items, 'config').content), 'the example stays commented out');
 });
@@ -656,7 +660,7 @@ test('Scenario: Self-hosted - the labels go into relevo.yml and into every runs-
   const config = loadConfig(get(items, 'config').content);
   assert.ok(config.ok);
   assert.deepEqual(config.config.runner.labels, ['self-hosted', 'linux-build']);
-  WORKFLOW_FILES.forEach((f) => {
+  NO_DIGEST.forEach((f) => {
     const text = get(items, `workflow.${f}`).content;
     assert.ok(/runs-on: \[self-hosted, linux-build\]/.test(text), f);
     assert.ok(!/runs-on: ubuntu-latest/.test(text), f);
@@ -712,7 +716,7 @@ test('Scenario: Builds with their own runner - the build job gets the build labe
   assert.equal(go.build, '[self-hosted, relevo-build]');
   assert.equal(go.decide, '[self-hosted, linux]');
   assert.equal(go.requeue, '[self-hosted, linux]');
-  WORKFLOW_FILES.filter((f) => f !== 'relevo-go.yml').forEach((f) => {
+  NO_DIGEST.filter((f) => f !== 'relevo-go.yml').forEach((f) => {
     const text = get(items, `workflow.${f}`).content;
     assert.ok(!/relevo-build/.test(text), `${f} has no build runner`);
     assert.ok(/runs-on: \[self-hosted, linux\]/.test(text), f);
@@ -1481,4 +1485,47 @@ test('Scenario: renamed labels - the condition of the requeue job names the effe
   assert.match(text, /github\.event\.label\.name == 'asap'/);
   assert.doesNotMatch(text, /relevo:(building|built|urgent)'\)/);
   assert.equal(queueLabels(workflows['relevo-queue.yml'], {}), workflows['relevo-queue.yml']);
+});
+
+// ---------- the digest needs digest.issue
+
+const withDigest = (issue) => {
+  const text = renderConfig(template, ANSWERS);
+  const config = loadConfig(text).config;
+  return bare({ configText: text, config: { ...config, digest: { issue } } });
+};
+const DIGEST = 'workflow.relevo-digest.yml';
+
+test('Scenario: Digest added when digest.issue is set - the task to add it is listed', () => {
+  const item = get(plan(withDigest(7)), DIGEST);
+  assert.equal(item.status, 'todo');
+  assert.equal(item.path, '.github/workflows/relevo-digest.yml');
+});
+
+test('Scenario: Digest not added without digest.issue - no task is listed', () => {
+  assert.equal(get(plan(withDigest(null)), DIGEST), undefined);
+  assert.equal(get(plan(bare()), DIGEST), undefined, 'a new relevo.yml has no digest.issue');
+});
+
+test('Scenario: Digest not added without digest.issue - the same when builds run on machines', () => {
+  const items = planInit({ facts: withDigest(null), answers: { ...ANSWERS, runs: 'local' }, templates, current: empty(), admin: true });
+  assert.equal(get(items, DIGEST), undefined);
+  assert.equal(get(planInit({ facts: withDigest(7), answers: { ...ANSWERS, runs: 'local' }, templates, current: empty(), admin: true }), DIGEST).status, 'todo');
+});
+
+test('Scenario: Existing digest without digest.issue - a manual task that deletes nothing', () => {
+  const current = { ...empty(), workflows: { ...empty().workflows, 'relevo-digest.yml': workflows['relevo-digest.yml'] } };
+  const item = get(plan(withDigest(null), current), DIGEST);
+  assert.equal(item.status, 'manual');
+  assert.match(item.description, /not needed without digest\.issue/);
+  assert.match(item.description, /delete the file, or set digest\.issue/);
+  assert.equal(item.content, undefined);
+  assert.equal(item.path, undefined);
+});
+
+test('Scenario: Existing digest with digest.issue - it is checked and updated as any workflow', () => {
+  const same = { ...empty(), workflows: { ...empty().workflows, 'relevo-digest.yml': workflows['relevo-digest.yml'] } };
+  assert.equal(get(plan(withDigest(7), same), DIGEST).status, 'ok');
+  const edited = { ...empty(), workflows: { ...empty().workflows, 'relevo-digest.yml': `${workflows['relevo-digest.yml']}# mine\n` } };
+  assert.equal(get(plan(withDigest(7), edited, true), DIGEST).status, 'differs');
 });

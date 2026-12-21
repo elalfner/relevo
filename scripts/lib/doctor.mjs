@@ -1246,6 +1246,8 @@ export function runChecks(f) {
     groups.set(key, g);
   };
   Object.entries(f.workflows).forEach(([file, w]) => {
+    // Without digest.issue the digest has nowhere to post and is not wanted: its absence is not reported.
+    if (file === 'relevo-digest.yml' && !w.present && !f.config?.digest?.issue) return;
     const level = REQUIRED_WORKFLOWS.has(file) ? 'fail' : 'warn';
     if (!w.present && w.local && w.remote === false) put('local-only', level, file, 'only in your working copy, not on the default branch, and a workflow only runs from there', 'commit it and push it to the default branch (through a pull request if the branch is protected)');
     else if (!w.present) put('missing', level, file, 'not installed', 'run /relevo:init to copy it into .github/workflows/');

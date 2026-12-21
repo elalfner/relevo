@@ -571,6 +571,12 @@ export function planInit({ facts, answers, templates, current, admin, upgrades =
   const cloudFiles = ['relevo-go.yml', 'relevo-queue.yml'];
   WORKFLOW_FILES.forEach((file) => {
     if (runs === 'local' && cloudFiles.includes(file)) return;
+    // The digest has nowhere to post without digest.issue and then fails on every working day that something is waiting:
+    // it is added only with the key, and one that exists without it is reported, never deleted.
+    if (file === 'relevo-digest.yml' && !facts.config?.digest?.issue) {
+      if (current.workflows[file] != null) items.push(item(`workflow.${file}`, 'manual', `.github/workflows/${file} is not needed without digest.issue in relevo.yml, so init does not update it and deletes nothing: delete the file, or set digest.issue to the issue where the digest is posted to keep it`));
+      return;
+    }
     const shared = file === 'relevo-go.yml' ? credentialLine(templates.workflows[file], credential) : templates.workflows[file];
     const rendered = runnerLine(withRestricted(agentWorkflow(shared, build, templates.agentBlocks), restrictedList(facts.config)), runnerLabels, runnerBuildLabels);
     const wanted = file === 'relevo-queue.yml' ? queueLabels(rendered, facts.config?.labels) : rendered;
