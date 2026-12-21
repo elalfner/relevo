@@ -60,7 +60,9 @@ const CLI = new URL('../scripts/resume-progress.mjs', import.meta.url).pathname;
 const progress = mkdtempSync(join(tmpdir(), 'relevo-progress-'));
 const config = join(mkdtempSync(join(tmpdir(), 'relevo-cfg-')), 'relevo.yml');
 writeFileSync(config, 'limits:\n  run_max_cost: 5\n  run_max_turns: 100\n  run_max_minutes: 50\nteam:\n  spec_writer: persona-a\n  members: [persona-a]\n');
-const cli = (env, ...args) => spawnSync('node', [CLI, ...args], { encoding: 'utf8', env: { ...process.env, ...env } });
+// An empty working folder: without `RELEVO_PROGRESS_DIR` the script would otherwise find the state folder of the worktree the tests run in.
+const outside = mkdtempSync(join(tmpdir(), 'relevo-cwd-'));
+const cli = (env, ...args) => spawnSync('node', [CLI, ...args], { cwd: outside, encoding: 'utf8', env: { ...process.env, ...env } });
 
 test('resume-progress: a resumed run that stops at a limit with the same tasks done is stalled, and the limits come from relevo.yml', () => {
   const env = { RELEVO_PROGRESS_DIR: progress };

@@ -125,7 +125,8 @@ test('Scenario: Log without usage - no marker, and run-usage.mjs prints nothing'
 });
 
 test('run-usage.mjs prints the sentence, a blank line and the marker, with notional true under a subscription', () => {
-  const run = (...flags) => spawnSync('node', [CLI('run-usage.mjs'), '--file', write('b.json', ARRAY), ...flags], { encoding: 'utf8' });
+  // Run from the temporary folder: the script reads the gate receipt of its working folder, and the tests may run where there is one.
+  const run = (...flags) => spawnSync('node', [CLI('run-usage.mjs'), '--file', write('b.json', ARRAY), ...flags], { cwd: dir, encoding: 'utf8' });
   const [sentence, blank, marker, ...rest] = run().stdout.split('\n');
   assert.match(sentence, /^This run used 37 turns/);
   assert.equal(blank, '');
