@@ -28,7 +28,6 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 ### Known limits
 
 - The `node` and `astro` profiles have a review adapter entry only so every shipped stack has one; `astro` has no hygiene notes yet and `node` has no `analyze` command.
-- A `CLAUDE.md` in a subfolder is protected from unattended runs only when `qa.rules_from` lists it.
 
 ## [0.24.0] - 2026-12-14
 
