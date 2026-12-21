@@ -56,3 +56,13 @@ test('node_modules and hidden folders are not searched', () => {
   const r = detectStack(project({ 'node_modules/x/package.json': '{}', '.git/pubspec.yaml': 'flutter:' }));
   assert.equal(r.shipped, false);
 });
+
+test('A Laravel project with a package.json (Vite) is one platform, not also a node one', () => {
+  const r = detectStack(project({ 'composer.json': '{}', artisan: '', 'package.json': '{"devDependencies":{"vite":"5"}}' }));
+  assert.deepEqual(Object.values(r.platforms).map((p) => p.stack), ['laravel']);
+});
+
+test('Folders of support code with a package.json (docs, scripts, tests) are not platforms', () => {
+  const r = detectStack(project({ 'pubspec.yaml': 'flutter:\n', 'docs/package.json': '{}', 'scripts/package.json': '{}', 'tests/package.json': '{}' }));
+  assert.deepEqual(Object.values(r.platforms).map((p) => p.stack), ['flutter']);
+});

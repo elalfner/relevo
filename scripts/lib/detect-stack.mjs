@@ -5,7 +5,8 @@
 //   others     [{ stack, path, marker }] for the stacks it does not ship (python, go, rust, ruby, java)
 // It looks in the root and in each folder directly under it (`app/`, `backend/`) and under `apps/` and `packages/`.
 
-const SKIP = new Set(['node_modules', 'vendor', 'build', 'dist', 'target', 'venv', '.venv']);
+// Folders that are never a platform: dependencies, build output, and the folders of support code that often have a package.json of their own.
+const SKIP = new Set(['node_modules', 'vendor', 'build', 'dist', 'target', 'venv', '.venv', 'docs', 'doc', 'scripts', 'script', 'test', 'tests', 'e2e', 'tools', 'tooling', 'website', 'examples', 'example', 'fixtures', 'coverage', 'public']);
 const OTHER = [
   ['pyproject.toml', 'python'], ['go.mod', 'go'], ['Cargo.toml', 'rust'], ['Gemfile', 'ruby'], ['pom.xml', 'java'],
 ];
@@ -29,7 +30,7 @@ export function stacksOf(dir, fs) {
     const deps = { ...pkg.dependencies, ...pkg.devDependencies };
     if (deps.astro) out.push({ stack: 'astro' });
     else if (deps.vue || deps.nuxt) out.push({ stack: 'vue' });
-    else out.push({ stack: 'node' });
+    else if (out.length === 0) out.push({ stack: 'node' }); // the fallback of a plain package.json: a folder of another stack (Laravel with Vite) is not also a node platform
   }
   return out;
 }
@@ -55,7 +56,6 @@ export function detectStack(fs) {
       platforms[nameFor(dir, stack)] = { stack, path: dir, ...(targets?.length ? { targets } : {}) };
     });
   });
-  // a plain package.json folder inside a folder that is already a platform (the web client of a Laravel app) is not a platform of its own
   const others = [];
   if (Object.keys(platforms).length === 0) {
     dirs.forEach((dir) => OTHER.forEach(([marker, stack]) => {
