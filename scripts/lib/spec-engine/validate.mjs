@@ -64,7 +64,7 @@ function planErrors(plan) {
 }
 
 /** The errors in the deltas of a change. */
-export function deltaErrors(folder, changeDir, skipSpecs) {
+export function deltaErrors(folder, changeDir, skipSpecs, unreadable) {
   const specsDir = join(changeDir, 'specs');
   const rootSpec = fileAt(join(specsDir, 'spec.md'));
   const errors = rootSpec ? ['specs/spec.md: a delta specification must be inside a capability folder'] : [];
@@ -76,9 +76,11 @@ export function deltaErrors(folder, changeDir, skipSpecs) {
   }
   const unread = findUnreadDeltaFiles(folder, specsDir);
   errors.push(...unread.map((path) => `specs/${path}: delta sections outside a capability's spec.md are never archived`));
-  if (skipSpecs.unhonorable) errors.push('.openspec.yaml sets skip_specs but is not metadata that can be honored');
+  if (skipSpecs.unhonorable) errors.push(`.openspec.yaml sets skip_specs but it cannot be honored: ${skipSpecs.reason}`);
   if (skipSpecs.declared && hasAnyFileUnder(folder, specsDir)) errors.push('skip_specs is set but there are files under specs/');
-  if (total === 0 && !rootSpec && unread.length === 0 && !skipSpecs.declared) errors.push('the change has no deltas');
+  if (total === 0 && !rootSpec && unread.length === 0 && !skipSpecs.declared) {
+    errors.push(unreadable && !skipSpecs.unhonorable ? `the change has no deltas, and ${unreadable}` : 'the change has no deltas');
+  }
   return errors;
 }
 

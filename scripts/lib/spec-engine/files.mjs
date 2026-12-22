@@ -2,13 +2,21 @@
 // nothing outside openspec/ is ever touched, and a restricted file is never opened.
 
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { assertNotRestricted } from '../restricted-paths.mjs';
 
 export class Refusal extends Error {
   constructor(message) {
     super(message);
     this.name = 'Refusal';
+  }
+}
+
+/** A failure that left openspec/ changed: its message says what is left to do. */
+export class Incomplete extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'Incomplete';
   }
 }
 
@@ -50,16 +58,25 @@ export function openFolder(root, list) {
     return resolved;
   };
 
-  const read = (path) => {
-    const target = real(path);
-    assertNotRestricted(join('openspec', relative(base, resolve(path))), list);
-    assertNotRestricted(join('openspec', relative(base, target)), list);
-    return readFileSync(target, 'utf8');
+  const project = realpathSync(resolve(root));
+  /** The names of a real path for the list of restricted files: under openspec/ and from the project root. */
+  const namesOf = (path) => {
+    const fromRoot = relative(project, path);
+    return [join('openspec', relative(base, path)), fromRoot.startsWith('..') || isAbsolute(fromRoot) ? path : fromRoot];
   };
+
+  /** Refuses a restricted file by every name it goes by, before it is touched; returns where it resolves. */
+  const guard = (path, ...names) => {
+    const target = real(path);
+    for (const name of [...names, ...namesOf(resolve(path)), ...namesOf(target)]) assertNotRestricted(name, list);
+    return target;
+  };
+
+  const read = (path) => readFileSync(guard(path), 'utf8');
 
   /** The text of a file, or undefined when there is none. */
   const readIfAny = (path) => {
-    real(path);
+    guard(path);
     return statOrNull(statSync, path) ? read(path) : undefined;
   };
 
@@ -73,5 +90,5 @@ export function openFolder(root, list) {
     }
   };
 
-  return { base, real, read, readIfAny, entries };
+  return { base, real, guard, namesOf, read, readIfAny, entries };
 }

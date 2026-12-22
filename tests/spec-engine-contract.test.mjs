@@ -99,7 +99,48 @@ const OWN_SCHEMA = {
   'openspec/schemas/mine/templates/notes.md': 'notes\n'
 };
 
+const marked = (...lines) => `schema: spec-driven\ncreated: 2026-01-01\n${lines.join('\n')}\n`;
+const skipped = (...lines) => ({ [METADATA]: marked(...lines, 'skip_specs: true'), [PROPOSAL]: 'x' });
+const retired = (...lines) => ({ [SPEC]: main(requirement('A')), [DELTA]: removed('A'), [METADATA]: marked(...lines, 'retire_capabilities: true') });
+
+const ownSchema = (files) => ({ ...OWN_SCHEMA, ...files, [METADATA]: files[METADATA].replace('schema: spec-driven', 'schema: mine') });
+const PROJECT_COPY = Object.fromEntries(Object.entries(OWN_SCHEMA).filter(([path]) => path !== CONFIG)
+  .map(([path, text]) => [path.replace('schemas/mine', 'schemas/spec-driven'), text.replace('name: mine', 'name: spec-driven')]));
+const broken = (files) => ({ ...files, 'openspec/schemas/mine/schema.yaml': 'name: mine\nversion: 0\nartifacts: []\n' });
+// Layouts of a list that formatters and people write.
+const LAYOUTS = {
+  'a list closed in the column of its key': ['affected_areas: [', '  api,', '  web', ']'],
+  'comments inside a list': ['affected_areas: [', '  api, # the api', '  web', '  ]'],
+  'a blank line with a tab inside a list': ['affected_areas: [', '  api,', '\t', '  web ]'],
+  'quotes inside plain items': ["affected_areas: [the user's settings, say \"hi\"]"],
+  'a tab after a colon and keys of any letter': ['x-a:\tb', 'área: x', '.a: 1', '$b: 2', 'x-b: [a: b]'],
+  'anchors, aliases and tags': ['x-a: &name b', 'x-b: *name', 'x-c: !!str 12'],
+  'a final document marker': ['x-a: b', '...'],
+  'a tab inside a block of text': ['goal: |', '  one', '  \ttwo']
+};
+
 const ARCHIVED = {
+  ...Object.fromEntries(Object.entries(LAYOUTS).flatMap(([label, lines]) => [
+    [`skip_specs next to ${label}`, { [METADATA]: marked('skip_specs: true', ...lines), [PROPOSAL]: 'x' }],
+    [`a retirement next to ${label}`, { [SPEC]: main(requirement('A')), [DELTA]: removed('A'), [METADATA]: marked('retire_capabilities: true', ...lines) }]
+  ])),
+  'skip_specs with the own schema of the project': ownSchema(skipped()),
+  'a retirement with the own schema of the project': ownSchema(retired()),
+  'a retirement with a project copy of the built-in schema': { ...PROJECT_COPY, ...retired() },
+  'an empty list of presets': { [CONFIG]: 'schema: spec-driven\npresets: []\n', [DELTA]: added(requirement('A')) },
+  'presets with no value': { [CONFIG]: 'schema: spec-driven\npresets:\n', [DELTA]: added(requirement('A')) },
+  'skip_specs next to an unquoted goal': skipped('goal: Users can pay, safely'),
+  'skip_specs next to a goal with punctuation and other letters': skipped("goal: Don't lose drafts (Añadir pagos), ever!"),
+  'a retirement next to an unquoted goal': retired("goal: Don't lose drafts, ever (really)"),
+  'skip_specs next to a goal of two lines': skipped('goal: |-', '  First: the plan.', '  Then, the rest.'),
+  'a retirement next to a folded goal': retired('goal: >-', '  A long goal that', '  goes on: and on.'),
+  'a retirement next to a plain goal that goes on': retired('goal: A long goal that is written', '  on two lines, as a library folds it'),
+  'skip_specs next to a quoted goal that goes on': skipped('goal: "First line,', "  it's the \\\"second\\\" one,", '  end"'),
+  'a comment that names a marker': { [METADATA]: marked('goal: Users can pay, safely', '# skip_specs is not needed here'), [PROPOSAL]: 'x' },
+  'a nested extension key': skipped('x-tracker:', '  id: 12', '  links:', '    - name: a', '      url: https://example.com/a?b=1#c'),
+  'an unknown key with a flow value': retired('owner: { team: core, people: [a, b] }'),
+  'flow and unindented lists': skipped('affected_areas: [a, "b, c"]', 'x-a:', '- one two', '- 3'),
+  'an initiative': skipped('initiative:', '  store: my-store', '  id: thing-1'),
   'operations apply in order': { [SPEC]: main(requirement('A'), requirement('B'), requirement('C')), [DELTA]: [added(requirement('N')), modified(requirement('Z', '- **AND** more\n').replace('Z works', 'A works')), removed('B'), renamed('A', 'Z')].join('\n') },
   'a new capability': { [DELTA]: added(requirement('A')) },
   'a new capability with a short purpose': { [DELTA]: `## Purpose\n\nShort purpose.\n\n${added(requirement('A'))}` },
@@ -128,6 +169,17 @@ const ARCHIVED = {
 };
 
 const REFUSED = {
+  'a retirement with an own schema that is not valid': broken(ownSchema(retired())),
+  'skip_specs with a schema the project does not have': { [METADATA]: 'schema: nope\nskip_specs: true\n', [PROPOSAL]: 'x' },
+  'a retirement with a project copy of the built-in schema that is not valid': { 'openspec/schemas/spec-driven/schema.yaml': 'name: x\n', ...retired() },
+  'a retirement next to an empty list of areas': retired('affected_areas:'),
+  'a retirement next to an area that is not a text': retired('affected_areas:', '  - true'),
+  'a retirement next to a null area': retired('affected_areas:', '  - a', '  - ~'),
+  'a retirement next to an empty goal': retired('goal: ""'),
+  'skip_specs that is not a boolean': { [METADATA]: marked('skip_specs: yes'), [PROPOSAL]: 'x' },
+  'a retirement next to an initiative OpenSpec rejects': retired('initiative:', '  store: My Store', '  id: x'),
+  'a retirement next to a goal that is not YAML': retired('goal: a: b'),
+  'a retirement next to a key written twice': retired('goal: a', 'goal: b'),
   'a modification of a requirement that is not there': { [SPEC]: main(requirement('A')), [DELTA]: modified(requirement('Nope')) },
   'an addition of a requirement that exists': { [SPEC]: main(requirement('A')), [DELTA]: added(requirement('A', '- **AND** other\n')) },
   'a modification in a new capability': { [DELTA]: modified(requirement('A')) },

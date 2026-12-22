@@ -9,9 +9,6 @@ const SCENARIO_BODY_END = /^#{1,4}\s/;
 export function hasScenarioBody(body) {
     return body.trim().length > 0;
 }
-export function containsShallOrMust(text) {
-    return /\b(SHALL|MUST)\b/.test(text);
-}
 export function extractRequirementBody(bodyLines) {
     const mask = buildCodeFenceMask(bodyLines);
     const captured = [];
