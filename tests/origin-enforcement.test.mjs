@@ -35,6 +35,7 @@ const ALLOWED = {
   'scripts/resume-check.mjs': 2,
   'scripts/role-skills.mjs': 1,
   'scripts/shared-code.mjs': 1, // tries origin/<base> and then <base>
+  'scripts/start-branch.mjs': 1, // the fetch of the branch, skipped in a files project
   // GitHub-only features: a files project never runs them.
   'scripts/gate-selftest.mjs': 1,
   'scripts/lib/gate-selftest.mjs': 2,

@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { localRefs } from './base-ref.mjs';
+import { baseRef, localRefs } from './base-ref.mjs';
 import { loadConfig } from './config.mjs';
 import { readFileSync } from './guarded-fs.mjs';
 import { platformFolders } from './protected-paths.mjs';
@@ -24,11 +24,13 @@ function rulesOf(configPath) {
     restricted: restrictedListFromText(text),
     rulesFile: loaded.ok ? loaded.config.qa.rules_from : null,
     platformPaths: loaded.ok ? platformFolders(loaded.config.platforms) : [],
+    base: loaded.ok ? baseRef(loaded.config, loaded.config.branches.base) : null,
   };
 }
 
 /**
- * The kept worktree of the issue when it holds uncommitted work: { worktree, root }, or null (no worktree, or a clean one).
+ * The kept worktree of the issue when it holds uncommitted work: { worktree, root, draft }, or null (no worktree, or a clean one).
+ * `draft`: only an uncommitted specification, not work to resume.
  * A worktree whose state cannot be read counts as found, so the assessment refuses it with the reason instead of hiding it.
  */
 export function findStranded({ issue, cwd = process.cwd(), configPath = 'relevo.yml', exists = existsSync }) {
@@ -43,8 +45,11 @@ export function findStranded({ issue, cwd = process.cwd(), configPath = 'relevo.
   if (!worktree) return null;
   try {
     const git = real(worktree);
-    const paths = changedSince(changedPaths(git(['status', '--porcelain=v1', '-z', '--untracked-files=all'])), baselineOf(root, issue), git, rulesOf(configPath).restricted);
-    return paths.length > 0 ? { worktree, root } : null;
+    const { restricted, base } = rulesOf(configPath);
+    const paths = changedSince(changedPaths(git(['status', '--porcelain=v1', '-z', '--untracked-files=all'])), baselineOf(root, issue), git, restricted);
+    if (paths.length === 0) return null;
+    const draft = paths.every((p) => p.startsWith(`openspec/changes/${issue}-`)) && git(['rev-list', '--count', `${base}..HEAD`]).trim() === '0';
+    return { worktree, root, draft };
   } catch {
     return { worktree, root };
   }

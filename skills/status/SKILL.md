@@ -27,7 +27,7 @@ When `tracker` in `relevo.yml` is `files`, there is one person, no GitHub and no
 3. Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/status.mjs --repo <owner/name>`. It identifies the person from their GitHub login.
 4. Show the output as it is. If the person asks for more detail, run it again with `--json` and answer from that.
 
-For a `build-failed` issue the report already shows the command or the line of its recovery. When the person asks how one continues, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/recovery.mjs --issue <issue> --repo <owner/name>` (`--language <language of relevo.yml>`; no `--repo` in a files project) and show its `line`: never word a recovery of your own.
+For a `build-failed` issue the report already shows the command or the line of its recovery. When the person asks how one continues, run `node ${CLAUDE_PLUGIN_ROOT}/scripts/recovery.mjs --issue <issue> --repo <owner/name>` (`--language <language of relevo.yml>`; no `--repo` in a files project) and show its `line`, never one of your own.
 
 ## Report
 

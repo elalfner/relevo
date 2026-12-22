@@ -16,8 +16,7 @@ import { contradiction } from './retry-branch.mjs';
 /**
  * @param {{ config: object, tracker: object, only?: number|null, retry?: boolean, resume?: boolean, canAsk?: boolean, hasBranch?: (n: number) => boolean, resumeCheck?: (n: number) => ({ state: string, reason: string|null }|null), stalled?: (n: number) => ({ turns: number, minutes: number, cost: number }|null), recovery?: { issue: number, kind: string, command: string|null, line: string|null }|null }} input
  *   `tracker` is the files backend; `hasBranch` says whether a build already left a branch for the issue (for `--retry` and `--resume`).
- *   `recovery` is the answer of recovery.mjs for `only`: with no flag it chooses between resuming and building again, and otherwise its line is
- *   said. A retry of an issue with a branch is planned like any other: `go-plan.mjs` asks before the branch is deleted.
+ *   `recovery` (recovery.mjs, for `only`) chooses with no flag; otherwise its line is said.
  *   `--resume` continues a failed build from its branch when `resumeCheck` (the answer of resume-check.mjs) says `resume`, unless the last resume finished
  *   no task and no limit of the configuration is higher than the one `stalled` recorded.
  * @returns {{ decisions: object[], summary: Record<string, number> }}
@@ -39,8 +38,9 @@ export function planFiles({ config, tracker, only = null, retry = false, resume 
     if (has(issue, 'building')) { out(issue, 'skip', 'it is already being built (go_building)'); continue; }
 
     const failed = has(issue, 'build-failed');
+    if (retry && !failed) { out(issue, 'skip', 'only an open issue labelled build-failed can be retried'); continue; }
     const found = recovery && recovery.issue === issue.number && recovery.kind !== 'none' ? recovery : null;
-    // A command in the wrong case changes nothing and says once what the recovery gives.
+    // The wrong command changes nothing and says the recovery once.
     const wrongCase = found && !retry && (resume ? found.kind !== 'resume' : !['resume', 'rebuild'].includes(found.kind));
     if (wrongCase && (failed || has(issue, 'changes-requested'))) { out(issue, 'skip', found.line, { recovery: found.kind, command: found.command }); continue; }
     if (['built', 'in-review'].some((k) => has(issue, k))) { out(issue, 'skip', 'it was already built: use /relevo:fix to correct it (go_already_built)'); continue; }
@@ -55,15 +55,14 @@ export function planFiles({ config, tracker, only = null, retry = false, resume 
       const block = stallBlock(stalled(issue.number), config.limits);
       if (block) { out(issue, 'skip', `the last resume finished no task: raise one of ${block.raise.map((k) => `limits.${k}`).join(', ')} in relevo.yml, or split the issue`); continue; }
     } else if (failed && !retry && chosen !== 'rebuild' && !has(issue, 'ready')) {
-      // (A failed build that was approved again has no recovery: it is built as any approved issue.)
-      // With no --only the recovery was not read, so nothing failed to be read: `go` on the issue reads it and chooses.
+      // (One approved again has no recovery: it is built as any approved issue.)
+      // With no --only no recovery was read: `go` on the issue reads it and chooses.
       out(issue, 'skip', only === null ? `the last build failed: /relevo:go ${issue.number} chooses what follows` : 'the last build failed, and what follows it could not be read');
       continue;
     }
     if (!failed && !has(issue, 'ready') && !has(issue, 'queued')) { out(issue, 'skip', 'the issue is not approved: apply ready first (go_needs_ready)'); continue; }
 
-    // Only the text that was approved is built. On a failed build (a retry, a rebuild or a resume) the person approves the text first,
-    // or nothing changes; one with no stored hash has no approval to show, so it is asked about too.
+    // A failed build takes only approved text (also with no stored hash), else nothing changes.
     const approval = tracker.approvalCheck(issue.number);
     if (!approval.ok) {
       if (!failed) { out(issue, 'skip', 'issue changed after ready: approve it again before it is built'); continue; }

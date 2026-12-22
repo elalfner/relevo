@@ -52,7 +52,7 @@ export function statusFiles({ config, issues, branches = [], recoveries = {} }) 
   const items = [...issues].sort((a, b) => a.number - b.number).map((i) => {
     const state = ['building', 'in-review', 'built', 'build-failed', 'needs-spec', 'ready', 'queued'].find((k) => has(i, k)) ?? 'draft';
     const normal = (state === 'ready' || state === 'queued') && i.approvalChanged === true ? 'edited' : state === 'queued' ? 'ready' : state;
-    // A failed build continues as the recovery says (lib/recovery.mjs): its command, or its line when there is none to run.
+    // A failed build continues as lib/recovery.mjs says.
     const found = normal === 'build-failed' ? recoveries[i.number] : null;
     return { issue: i.number, title: i.title, state: normal, branch: branchOf(i.number), ...(found?.line ? { next: found.command ?? found.line } : {}) };
   });

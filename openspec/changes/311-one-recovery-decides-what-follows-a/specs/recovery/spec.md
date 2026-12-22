@@ -28,6 +28,22 @@ One script SHALL decide the recovery of a failed build from the labels, the bran
 - **THEN** it names `/relevo:go <n>`, which chooses, and does not send the person to the failure comment for what to do
 
 
+#### Scenario: A specification that was never committed
+- **WHEN** the only uncommitted work of the kept worktree is under the change folder of the issue, its specification was never committed and the branch holds no code
+- **THEN** the recovery does not say to resume: it says that the specification was not finished, names the kept worktree and names no command, and nothing is removed
+
+#### Scenario: A stalled resume that left work
+- **WHEN** a resume finished no task and left uncommitted work
+- **THEN** every command and message says to raise a limit, and none resumes until one is higher
+
+#### Scenario: An abandoned local build with only an unfinished specification
+- **WHEN** a local build was abandoned while `building` and its kept worktree holds only a specification that was never committed
+- **THEN** `go-local`, with any flag or none, says what the recovery says and does not tell the person to run a command that is then refused
+
+#### Scenario: The message after a local rescue
+- **WHEN** a local run is cut and its work is saved
+- **THEN** the message names the command of the recovery for what the branch then holds, or none when the recovery names none
+
 ### Requirement: go with no flag chooses
 `/relevo:go <n>` with no flag on a `build-failed` issue SHALL resume when the branch holds work that QA did not judge, and SHALL build from the beginning when there is no branch. The flags only force.
 
@@ -112,8 +128,29 @@ A command run in the wrong case SHALL change nothing and SHALL say once which ca
 
 
 #### Scenario: Text from a branch in a posted line
-- **WHEN** a commit subject or a branch name that the recovery shows holds a mention, markup or a backtick
-- **THEN** the line carries it with those characters removed
+- **WHEN** a commit subject or a branch name that the recovery shows holds a mention, markup, a link, an image, a web address or a backtick
+- **THEN** the line carries it with what would make any of them work in a posted comment removed or broken
+
+#### Scenario: A branch name that Relevo never gives
+- **WHEN** `--retry` meets a branch of the issue whose name holds a character other than letters, digits, `.`, `_` and `-` after `feature/`
+- **THEN** nothing is asked and nothing is deleted, the message says that it is not a branch Relevo made, and the name is never part of a command to run
+
+#### Scenario: A session on the web gets one answer
+- **WHEN** a `build-failed` issue is asked about in a session on the web, where a build from the beginning needs `ready` applied again
+- **THEN** `recovery`, `go`, `fix`, `review`, `status` and the failure comment give the same kind, command and line, and the issue is read over the interface that the session allows
+
+#### Scenario: A stalled resume on a person's machine
+- **WHEN** a resume run by a person on their machine, in a project with a remote, finishes no task and stops at a limit
+- **THEN** its comment says that resuming again will not help and records the limits, and every command answers to raise a limit until one is higher
+- **THEN** a record is read from a comment of a bot or of a person with a role in the repository, and one written by anyone else changes nothing
+
+#### Scenario: The comment being posted counts
+- **WHEN** a failure comment is written for a run that made progress and an older comment of the issue records a resume that finished no task
+- **THEN** its line is the one the recovery gives once that comment is posted
+
+#### Scenario: Retry of an issue that has not failed
+- **WHEN** the person runs `--retry` on an issue that is not labelled `build-failed` and has a branch
+- **THEN** it is refused, no question is asked and nothing is deleted
 
 ### Requirement: The recovery says when it cannot decide
 When the branch has commits that are not Relevo's, or a fact cannot be read, the recovery SHALL say once that it cannot decide, SHALL list the facts it saw and ask one question, and SHALL NOT name a command.

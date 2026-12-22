@@ -1,53 +1,49 @@
-// The one decision of how an issue continues after a failed build. Implements "One recovery decides what follows a failed build"
-// of the recovery specification. `go`, `fix`, `review` and `status` show what it says and derive nothing of their own.
-//
-// Pure: facts in, one recovery out. `recovery-facts.mjs` reads the facts; the words come from the next-step table. The failure
-// comment is not a fact: what it says to do is never read, only the limits that a resume which finished no task recorded in it.
+// How a failed build continues. Pure: facts (recovery-facts.mjs) in, one recovery out.
+// Of the failure comment only the recorded stall is a fact.
 
 import { recoveryFact, recoveryStep } from './next-step.mjs';
 import { quote, STALE_TEXT } from './resume-check.mjs';
+import { webRetry } from './retry-branch.mjs';
 import { isOwnCommit, wipSubject } from './wip-commit.mjs';
 
 const literal = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// The commits that only finished work has: the commit of the build, of a fix, and the archive of `ship`.
+// Commits of finished work only: the build, a fix, the archive of `ship`.
 const isFinished = (subject, issue) => new RegExp(`^(?:feat|fix|chore\\(openspec\\)): .*\\(#${issue}\\)$`).test(subject);
-// The base branch merged into the branch of the issue, which `review` does: it is neither work nor a person's commit.
+// `review`'s merge of the base: neither work nor a person's commit.
 const isBaseMerge = (subject, issue, base) => new RegExp(`^Merge (?:remote-tracking branch '[\\w.-]+/|branch ')${literal(base)}' into feature/${issue}-[A-Za-z0-9._-]+$`).test(subject);
 
+/** A kept worktree is not moved for these: `fix` may be working there, unmarked. */
+export const staysPut = (kind) => ['fix', 'raise-limit', 'undecided'].includes(kind);
+
 /**
- * The recovery of an issue: { kind, command, line, facts, branch }. `kind` is `resume`, `rebuild`, `fix`, `retry`, `raise-limit`,
- * `undecided`, or `none` when the issue has no failed build to recover from. `command` is null for `raise-limit`, `undecided` and
- * `none`, and `line` is null for `none`.
- *
- *   issue       the number
- *   state       the lifecycle state of its labels (`build-failed`, `changes-requested`, ...), or null when they cannot be read
- *   base        the base branch
- *   branch      the branch of the issue (local in a files project), or null when there is none
- *   commits     [{ subject }] over the base, newest first; null when they cannot be read
- *   resume      the answer of `resumeState` for that branch, or null
- *   stalled     the answer of `stallBlock` ({ raise }), or null
- *   stranded    whether the kept worktree holds work that no commit has
- *   unreadable  what could not be read: `labels`, `branch`, `commits`
+ * { kind, command, line, facts, branch }. `kind`: `resume`, `rebuild`, `fix`, `retry`, `raise-limit`, `undecided` or `none` (no failed
+ * build). On the web `retry` and `rebuild` are a `retry` with no command.
+ * `unreadable` names `labels`, `branch`, `commits`; `commits` are those over the base, newest first.
  */
-export function decideRecovery({ issue, state = null, base = null, branch = null, commits = null, resume = null, stalled = null, stranded = false, unreadable = [] }, { language = 'en' } = {}) {
+export function decideRecovery({ issue, state = null, base = null, branch = null, commits = null, resume = null, stalled = null, stranded = false, unreadable = [], web = false, repo = null, abandoned = false }, { language = 'en' } = {}) {
   const subjects = Array.isArray(commits) ? commits.map((c) => String(c.subject ?? '').trim()) : null;
   const facts = [];
   const saw = (id, value) => facts.push(recoveryFact(id, value, language));
-  if (state) saw('state', state);
+  // The state of an abandoned build is assumed, not seen.
+  if (state && !abandoned) saw('state', state);
   if (branch) saw('branch', quote(branch, 200));
   else if (state === 'build-failed' && !unreadable.includes('branch')) saw('no-branch');
   if (subjects?.length) saw('tip', quote(subjects[0]));
   else if (branch && subjects) saw('empty');
-  if (stranded) saw('stranded');
+  // A never-committed specification is not work to resume.
+  const draft = Boolean(stranded?.draft) && !subjects?.length;
+  if (draft) saw('draft', quote(stranded.worktree.split('/').slice(-2).join('/'), 200));
+  else if (stranded) saw('stranded');
 
   const answer = (kind) => {
     if (kind === 'none') return { kind, command: null, line: null, facts, branch };
+    if (web && (kind === 'retry' || kind === 'rebuild')) return { kind: 'retry', command: null, line: webRetry({ issue, branch, repo, language }), facts, branch };
     const { command, line } = recoveryStep({ kind, issue, language, limits: stalled?.raise ?? null, facts });
     return { kind, command, line, facts, branch };
   };
 
-  // What a reviewer asked for is corrected, whatever the branch looks like.
+  // What a reviewer asked for is corrected, whatever the branch.
   if (state === 'changes-requested') return answer('fix');
   if (state !== null && state !== 'build-failed') return answer('none');
   const missing = [...unreadable];
@@ -57,7 +53,8 @@ export function decideRecovery({ issue, state = null, base = null, branch = null
     missing.forEach((what) => saw('unreadable', what));
     return answer('undecided');
   }
-  if (!branch) return answer(stranded ? 'resume' : 'rebuild');
+  if (draft) return answer('undecided');
+  if (!branch) return answer(!stranded ? 'rebuild' : stalled ? 'raise-limit' : 'resume');
 
   const rejected = wipSubject(issue);
   const foreign = subjects.find((s) => !(isOwnCommit(s, issue) || s === rejected || isFinished(s, issue) || isBaseMerge(s, issue, base)));
@@ -66,8 +63,8 @@ export function decideRecovery({ issue, state = null, base = null, branch = null
     return answer('undecided');
   }
   if (subjects.some((s) => s === rejected || isFinished(s, issue))) return answer('fix');
-  if (stranded) return answer('resume');
-  // Nothing but the specification (or nothing at all) on the branch: there is nothing to continue.
+  if (stranded) return answer(stalled ? 'raise-limit' : 'resume');
+  // Only the specification, or nothing, on the branch: nothing to continue.
   if (subjects.every((s) => s === `docs: specification for #${issue}`)) return answer('retry');
   if (resume?.state === 'resume') return answer(stalled ? 'raise-limit' : 'resume');
   if (Object.values(STALE_TEXT).includes(resume?.reason)) return answer('retry');

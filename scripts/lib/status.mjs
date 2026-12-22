@@ -78,8 +78,7 @@ export function buildStatus({ config, issues, prs = [], milestones = [], externa
 
   const mine = me ? entries.filter((e) => e.assignee === me) : [];
   const nextCommand = { built: 'review', 'in-review': 'review', 'changes-requested': 'fix' };
-  // A failed build continues as the recovery says (lib/recovery.mjs): its command, or its line when there is none to run. With no
-  // recovery read, `go` with no flag, which chooses by itself.
+  // A failed build continues as the recovery says (lib/recovery.mjs): its command, or its line. With none read, `go` chooses.
   const commandOf = (state, number) => {
     if (state !== 'build-failed') return { command: `/relevo:${nextCommand[state]} ${number}` };
     const found = recoveries[number];

@@ -74,6 +74,14 @@ test('Scenario: The last resume finished no task - raise a limit or split the is
   assert.doesNotMatch(found.line, /\/relevo:/);
 });
 
+test('Scenario: A stalled resume that left work - raise a limit until one is higher, with a branch or without one', () => {
+  for (const over of [{}, { branch: null, commits: null }]) {
+    const found = decideRecovery(failed([LIMIT, SPEC], { ...over, stranded: true, stalled: { raise: ['run_max_minutes'] } }));
+    assert.deepEqual([found.kind, found.command], ['raise-limit', null]);
+    assert.equal(decideRecovery(failed([LIMIT, SPEC], { ...over, stranded: true })).kind, 'resume');
+  }
+});
+
 test('a merge of the base branch is nobody\'s work, and a merge of another branch is a person\'s', () => {
   assert.equal(decideRecovery(failed(["Merge branch 'dev' into feature/7-x", FINISHED])).kind, 'fix');
   assert.equal(decideRecovery(failed(["Merge branch 'other' into feature/7-x", FINISHED])).kind, 'undecided');
@@ -116,7 +124,7 @@ function github({ label = 'relevo:build-failed', commits = null, comments = [], 
     throw new Error(`unexpected call: ${path}`);
   };
 }
-const ask = (options, extra = {}) => recoveryOf({ issue: 7, config, gh: github(options), repo: 'o/r', git: () => assert.fail('a github project reads the remote'), stranded: () => false, ...extra });
+const ask = (options, extra = {}) => recoveryOf({ issue: 7, config, gh: github(options), repo: 'o/r', git: () => assert.fail('a github project reads the remote'), env: {}, stranded: () => false, ...extra });
 const comment = (body) => ({ user: { type: 'Bot' }, body: `#7 "Add the total" stopped ❌\n\n${body}` });
 const hashed = (subject, hash = HASH) => `${subject}\n\nIssue-hash: ${hash}`;
 
@@ -193,4 +201,14 @@ test('the command refuses bad arguments and a folder with no relevo.yml', (t) =>
   const none = run(dirname(dir), '--issue', '7');
   assert.equal(none.status, 2);
   assert.match(none.stderr, /relevo\.yml not found/);
+});
+
+test('Scenario: A session on the web gets one answer - in Spanish, with a branch and without one', () => {
+  const at = (subjects) => decideRecovery(failed(subjects, { web: true, repo: 'o/r' }), { language: 'es' });
+  const branch = at([SPEC]);
+  assert.deepEqual([branch.kind, branch.command], ['retry', null]);
+  assert.equal(branch.line, '#7: una sesión en la web no puede borrar la rama feature/7-x, así que bórrala en https://github.com/o/r/branches, luego pon ready otra vez en #7 (quítala primero si está puesta) y ejecuta /relevo:go 7 sin --retry');
+  const none = at(null);
+  assert.deepEqual([none.kind, none.command], ['retry', null]);
+  assert.equal(none.line, '#7: una sesión en la web no puede construirlo de nuevo con la aprobación anterior, así que pon ready otra vez en #7 (quítala primero si está puesta) y ejecuta /relevo:go 7 sin --retry');
 });

@@ -720,12 +720,19 @@ const FAILED = { add: [NAMES['build-failed']], remove: [NAMES.building, NAMES.lo
 test('Scenario: the runner ends with an error and the worktree has work - it is kept and the issue moves to build-failed with no comment', async () => {
   const tracker = labelTracker();
   const rescue = recorder({ state: 'kept', commit: 'abc', detail: 'committed 3 file(s) as abc' });
-  const r = await run(fakeRunner({ streamStatus: 1 }), { rescue, stateTracker: tracker });
+  const r = await run(fakeRunner({ streamStatus: 1 }), { rescue, stateTracker: tracker, recovery: () => ({ line: 'Do this: /relevo:fix 42.' }) });
   assert.equal(rescue.seen.length, 1);
   assert.equal(rescue.seen[0].worktree, '/home/me/code/.relevo-worktrees/shop-42');
   assert.deepEqual(tracker.calls, [{ n: '42', ...FAILED }]);
   assert.equal(r.removed, false, 'the worktree stays for inspection');
-  assert.match(r.messages.join('\n'), /build-failed; continue it with \/relevo:go 42 --local\./);
+  assert.match(r.messages.join('\n'), /The issue is build-failed\.\nDo this: \/relevo:fix 42\./);
+  assert.doesNotMatch(r.messages.join('\n'), /relevo:go/);
+});
+
+test('Scenario: The message after a local rescue - with no recovery to read it names no command', async () => {
+  const r = await run(fakeRunner({ streamStatus: 1 }), { rescue: () => ({ state: 'nothing', detail: '' }), stateTracker: labelTracker(), recovery: () => { throw new Error('gh failed'); } });
+  assert.match(r.messages.join('\n'), /The issue is build-failed\./);
+  assert.doesNotMatch(r.messages.join('\n'), /relevo:/);
 });
 
 test('Scenario: the runner ends with an error and the worktree is clean - nothing is committed and the issue still moves to build-failed', async () => {
@@ -761,30 +768,6 @@ test('a files project: a commit made here with no remote is saved', async () => 
   const tracker = labelTracker();
   await runLocal({ issue: '42', config: filesConfig, runner: fakeRunner({ streamStatus: 1 }), rescue: () => ({ state: 'not_pushed', commit: 'abc', detail: 'no remote' }), stateTracker: tracker });
   assert.deepEqual(tracker.calls, [{ n: '42', ...FAILED }]);
-});
-
-const removedYet = (runner) => () => !runner.calls.some((c) => c.cmd === 'git' && c.args[0] === 'worktree' && c.args[1] === 'remove');
-
-test('Scenario: --resume saves the work of an old worktree, removes it and continues', async () => {
-  const runner = fakeRunner({ porcelain: ' M src/a.js\n' });
-  const order = [];
-  const rescue = (a) => { order.push('rescue'); return { state: 'kept', commit: 'abc', detail: `committed 1 file(s) as abc in ${a.worktree}` }; };
-  const r = await run(runner, { resume: true, rescue, stateTracker: labelTracker([NAMES['build-failed']]), exists: removedYet(runner) });
-  const git = runner.calls.filter((c) => c.cmd === 'git').map((c) => c.args.join(' '));
-  const remove = git.indexOf('worktree remove --force /home/me/code/.relevo-worktrees/shop-42');
-  assert.deepEqual(order, ['rescue']);
-  assert.ok(remove >= 0 && remove < git.indexOf('worktree add --detach /home/me/code/.relevo-worktrees/shop-42 origin/dev'), 'removed before the new one is made');
-  assert.equal(runner.calls.find((c) => c.kind === 'stream').args[1], '/relevo:go 42 --resume');
-  assert.equal(r.status, 0);
-});
-
-test('Scenario: --resume with an old worktree that has no uncommitted changes removes it without a rescue', async () => {
-  const runner = fakeRunner();
-  const rescue = recorder({ state: 'kept' });
-  const r = await run(runner, { resume: true, rescue, stateTracker: labelTracker([NAMES['build-failed']]), exists: removedYet(runner) });
-  assert.equal(rescue.seen.length, 0);
-  assert.ok(runner.calls.some((c) => c.cmd === 'git' && c.args[0] === 'worktree' && c.args[1] === 'remove'), 'the old worktree is removed');
-  assert.equal(r.status, 0);
 });
 
 test('--resume touches no worktree when the labels cannot be read or the issue is neither build-failed nor a local build', async () => {

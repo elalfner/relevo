@@ -15,10 +15,11 @@ test('the marker is built from the three numbers and nothing else', () => {
   assert.throws(() => stalledMarker({ turns: 100, minutes: 50 }));
 });
 
-test('it is read from the last failure comment of a bot only', () => {
+test('it is read from the last failure comment of a bot or of a person with a role only', () => {
   const marker = stalledMarker(LIMITS);
   assert.deepEqual(latestStalled([bot(failure(marker))]), LIMITS);
-  assert.equal(latestStalled([person(failure(marker))]), null, 'a person who types a marker changes nothing');
+  assert.equal(latestStalled([person(failure(marker))]), null, 'a person with no role who types a marker changes nothing');
+  assert.deepEqual(latestStalled([{ ...person(failure(marker)), author_association: 'COLLABORATOR' }]), LIMITS);
   assert.equal(latestStalled([bot('a comment that is not a failure\n' + marker)]), null);
   assert.equal(latestStalled([bot(failure(`${marker}\n${marker}`))]), null, 'exactly one marker counts');
   assert.equal(latestStalled([bot(failure('<!-- relevo:stalled {"turns":"a","minutes":50,"cost":5} -->'))]), null, 'a marker with a bad field counts for nothing');
@@ -52,7 +53,7 @@ test('a resumed run made no progress when it stopped at a limit with the same ta
 
 // The script that `go` calls: it records the tasks done when a resumed run starts and says, at the failure path, whether that run stalled.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -62,6 +63,7 @@ const config = join(mkdtempSync(join(tmpdir(), 'relevo-cfg-')), 'relevo.yml');
 writeFileSync(config, 'limits:\n  run_max_cost: 5\n  run_max_turns: 100\n  run_max_minutes: 50\nteam:\n  spec_writer: persona-a\n  members: [persona-a]\n');
 // The script falls back to the state folder of the worktree it runs in, so it runs from a folder of its own: a resumed build of this repository changes nothing here.
 const cwd = mkdtempSync(join(tmpdir(), 'relevo-cwd-'));
+test.after(() => rmSync(cwd, { recursive: true, force: true }));
 const cli = (env, ...args) => spawnSync('node', [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...env } });
 
 test('resume-progress: a resumed run that stops at a limit with the same tasks done is stalled, and the limits come from relevo.yml', () => {

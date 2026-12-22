@@ -924,7 +924,8 @@ test('Scenario: A run stopped at a limit - the next step is --resume with the ta
 test('Scenario: QA rejected the work - the next step is fix, as before', () => {
   assert.match(renderMessage('build_failed', { ...LIMIT_STOP, reason: 'QA rejected after the retries' }, 'en'), /Your next step: \/relevo:fix 97/);
   assert.match(renderMessage('build_failed', { ...LIMIT_STOP, reason: 'QA rejected after the retries' }, 'es'), /Tu siguiente paso: \/relevo:fix 97/);
-  assert.match(renderMessage('build_failed', { ...LIMIT_STOP, reason: 'tasks left unfinished' }, 'en'), /Your next step: \/relevo:fix 97/);
+  // Tasks left unfinished were never judged, so that stop is continued.
+  assert.match(renderMessage('build_failed', { ...LIMIT_STOP, reason: 'tasks left unfinished' }, 'en'), /Your next step: \/relevo:go 97/);
 });
 
 test('a limit stop whose tasks are not known names the next step without a figure', () => {

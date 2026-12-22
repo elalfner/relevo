@@ -1,11 +1,11 @@
 // Run `go` on a person's machine. Implements "A local run uses the same limits and tools as the cloud" and
 // "A local run has its own working tree" of the execution-modes specification.
 //
-// Every process goes through an injected runner so the logic is tested without `claude`, `gh` or a network:
+// Processes go through an injected runner, so tests need no `claude`, `gh` or network:
 //   capture(cmd, args, { cwd }) -> stdout (throws when the command fails)
 //   run(cmd, args, { cwd, env }) -> Promise<{ status, stdout }> without blocking (the progress is printed while it runs);
 //     rejects with code ENOENT when the command is missing
-// The files of the state folder, the clock and the printing are injected as well (`state`, `now`, `sleep`, `print`).
+// `state`, `now`, `sleep` and `print` are injected too.
 
 import { baseRef, localRefs } from './base-ref.mjs';
 import { tmpdir } from 'node:os';
@@ -22,21 +22,25 @@ import { WORKTREES_FOLDER, stateDir, worktreePath } from './worktree-path.mjs';
 import { abandonedBuild } from './build-state.mjs';
 import { resolveLabelNames } from './labels.mjs';
 import { isSaved } from './local-rescue.mjs';
+import { staysPut } from './recovery.mjs';
+import { goBack, leftAsItIs, prepared, startOver, takeable, toBase } from './go-worktree.mjs';
+import { foreignBranch, isRelevoBranch, retryableBranches, unwatchedRetry } from './retry-branch.mjs';
+import { clearMarker } from './worktree-marker.mjs';
 
 export { WORKTREES_FOLDER };
-// The guard is part of the plugin, not of the project that is built, so it is found next to this file.
+// The guard is part of the plugin, not of the built project: found next to this file.
 const GUARD = fileURLToPath(new URL('../agent-guard.mjs', import.meta.url));
 const TRACKER = fileURLToPath(new URL('../tracker.mjs', import.meta.url));
-// The same time limit as the cloud step of the Antigravity agent.
+// The time limit of the cloud step of Antigravity.
 export const GUARD_TIMEOUT_MINUTES = 50;
-// How often a line is printed when something changed.
+// How often a change is printed.
 export const PRINT_INTERVAL_MS = 15 * 1000;
 
 const noop = () => {};
-/** What a run does to its state folder when nothing real is injected: nothing, and the folder is "made". */
-export const NO_STATE = { prepare: () => true, snapshot: () => null, start: noop, end: noop, totals: noop, save: noop, read: () => null };
+/** The state folder when none is injected: nothing happens, and it is "made". */
+export const NO_STATE = { reopen: noop, live: () => null, claim: () => false, prepare: () => true, snapshot: () => null, start: noop, end: noop, totals: noop, save: noop, read: () => null };
 
-/** The part of a snapshot that decides whether a new line is printed: the phase, the group, the tasks and the newest lens or agent record. */
+/** What of a snapshot, when it changes, prints a new line. */
 export function snapshotKey(s) {
   const last = (list) => (list.length ? list[list.length - 1] : null);
   return JSON.stringify([s.phase, s.group, s.tasks, s.lenses.length, last(s.lenses), s.agents.length, last(s.agents)]);
@@ -108,8 +112,7 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
   const resolved = resolveLocalAgent({ agent, config, env });
   const activeAgent = resolved.ok ? resolved.agent : (config.agent?.build ?? 'claude');
   const isAntigravity = activeAgent === 'antigravity';
-  // A retry builds a `build-failed` issue again: `go` plans it with the planner's --retry and the issue never becomes `ready`.
-  // A resume continues a `build-failed` issue from its branch: the same stand-in for `ready`, and the issue is claimed the same way.
+  // A retry builds a `build-failed` issue again and a resume continues it from its branch: neither makes it `ready`.
   const prompt = `/relevo:go ${issue}${retry ? ' --retry' : ''}${resume ? ' --resume' : ''}`;
   const settings = isAntigravity ? join(tmpdir(), `relevo-agy-settings-${basename(repoRoot)}-${issue}.json`) : null;
   const main = isAntigravity ? (agentsFor(config, 'antigravity').main ?? { model: 'gemini-4-neon', effort: 'high' }) : null;
@@ -146,30 +149,28 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
     settings,
     summary: isAntigravity ? command[1][command[1].indexOf('--summary') + 1] : null,
     claude: command,
-    // Without this Claude may start a subagent in the background and end the run before it finishes; for Antigravity
-    // RELEVO_AGENT tells nested scripts (such as model-plan.mjs) to use agents.antigravity even on a claude repository.
-    // RELEVO_UNATTENDED says that nobody watches this process, so it prints nothing meant for a conversation.
+    // Else Claude may end the run before a background subagent finishes. RELEVO_AGENT: nested scripts use
+    // agents.antigravity even on a claude repository. RELEVO_UNATTENDED: print nothing meant for a conversation.
     env: { RELEVO_UNATTENDED: '1', ...(isAntigravity ? { RELEVO_AGENT: 'antigravity' } : { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }) },
   };
 }
 
 /**
- * Run it. Resolves { status, worktree, removed, messages } and never rejects for an expected problem; `messages` is
- * what was printed (`print` prints each as it comes). While the agent runs, a line is printed when the phase, the group, the
- * tasks or the newest lens or agent record changes, from the state folder and not from the agent. `dryRun` returns the plan.
- * `dependencies({ issue, worktree }) -> { status: 'none' | 'installed' | 'stop', messages }` installs the dependencies of the platform of the issue
+ * Run it. Resolves { status, worktree, removed, messages }, never rejecting for an expected problem; `messages` is
+ * what `print` printed: a line when the phase, group, tasks or newest lens or agent record changes. `dryRun` returns the plan.
+ * `dependencies({ issue, worktree }) -> { status: 'none' | 'installed' | 'stop', messages }` installs what the platform of the issue needs
  * (install-deps.mjs) once the worktree exists; on `stop` no agent starts, the worktree is removed and nothing was spent.
  * `setup({ worktree, mainPath }) -> { status: 'none' | 'ok' | 'stop', messages }` runs the setup command of the project (worktree-setup.mjs) after the install; on `stop` the worktree is removed.
- * `baseline({ worktree, dir })` records the files that the install left changed (tree-baseline.mjs) once the state folder exists, so the preflight and the
- * rescue do not take them for work; a failure of it never stops the build.
+ * `baseline({ worktree, dir })` records what the preparation left changed (tree-baseline.mjs), so the preflight and the
+ * rescue do not take it for work; its failure never stops the build.
  * `rescue({ issue, worktree }) -> { state, commit, detail }` keeps the uncommitted work of a worktree (rescue-local.mjs); `stateTracker` moves the labels of the
- * issue. With a rescue, a run that ends with an error keeps its work and the issue becomes `build-failed`, and `--resume` saves the work of an old worktree
- * and takes a `building` and `local` issue that was abandoned.
+ * issue. With a rescue, a failed run keeps its work, leaves the issue `build-failed` and says the line of `recovery({ abandoned }) -> { kind, line }`, which also rules a kept worktree; `--resume` saves
+ * a kept worktree's work and takes an abandoned `building` and `local` issue.
  */
 export async function runLocal({
-  issue, config, runner, dryRun = false, retry = false, resume = false, agent = null, env: runtimeEnv = {}, exists = () => false, reuse = () => false,
+  issue, config, runner, dryRun = false, retry = false, resume = false, agent = null, env: runtimeEnv = {}, exists = () => false, reuse = () => false, stranded = null,
   prepareSettings = null, removeSettings = null, rescue = null, stateTracker = null, setup = () => ({ status: 'none', messages: [] }),
-  dependencies = () => ({ status: 'none', messages: [] }), baseline = null, tracker = null,
+  dependencies = () => ({ status: 'none', messages: [] }), baseline = null, tracker = null, recovery = () => null,
   state = NO_STATE, now = Date.now, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), intervalMs = PRINT_INTERVAL_MS, print = noop,
 }) {
   const messages = [];
@@ -227,16 +228,15 @@ export async function runLocal({
     }
   };
 
-  // `--resume` of an issue that is still `building` and `local`: a build that ended, or has been quiet for more than 15 minutes, is abandoned
-  // and is resumed as a `build-failed` one; one that seems to be running is refused and nothing changes. There is no way to force it.
+  // `building` and `local`, ended or quiet for over 15 minutes: abandoned, with the recovery of `build-failed`.
   let abandoned = false;
-  // Nothing of an old worktree is touched before the issue is known to be resumable: an issue whose labels cannot be read, or that is
-  // neither `build-failed` nor a `building` and `local` build, is left alone (the planner would refuse it after the work was moved).
-  const labels = resume && stateTracker ? labelsOf() : null;
+  // `--resume` needs labels that say `build-failed`, or `building` and `local`: else the planner refuses after the
+  // work was moved.
+  const labels = stateTracker && (resume || exists(plan.worktree)) ? labelsOf() : null;
   if (resume && stateTracker && (!labels || !(labels.includes(names['build-failed']) || isLocalBuilding(labels)))) {
     return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_unknown', { issue }, language)] };
   }
-  if (resume && stateTracker && isLocalBuilding(labels)) {
+  if (stateTracker && isLocalBuilding(labels)) {
     let snapshot = null;
     try {
       snapshot = state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: null, now: now() });
@@ -244,32 +244,43 @@ export async function runLocal({
       snapshot = null;
     }
     const verdict = abandonedBuild({ ended: snapshot?.ended ?? null, lastChange: snapshot?.lastChange ?? null, now: now() });
-    if (!verdict.known) return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_no_state', { issue }, language)] };
-    if (!verdict.abandoned) return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_running', { issue, minutes: verdict.minutes }, language)] };
-    abandoned = true;
+    if (resume && !verdict.known) return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_no_state', { issue }, language)] };
+    if (resume && !verdict.abandoned) return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_running', { issue, minutes: verdict.minutes }, language)] };
+    abandoned = Boolean(verdict.abandoned);
   }
+  // So that the next command can take its worktree.
+  const over = () => { if (abandoned) state.end(plan.state, { status: 1, now: now() }); };
 
-  // `--resume` saves the work of an old worktree before it continues: committed as `wip: stopped by limit`, pushed without force, and only then
-  // is the worktree removed. A clean one is removed without a rescue. When the work cannot be saved nothing is deleted and the run stops.
-  let replaced = false;
-  if (resume && rescue && exists(plan.worktree)) {
+  const refuse = (message) => ({ status: 2, worktree: plan.worktree, removed: false, messages: [...messages, message] });
+  // A kept worktree is saved, moved or built in only if the recovery says so.
+  const next = exists(plan.worktree) ? recovery({ abandoned }) : null;
+  const kind = next?.kind;
+  // Nobody can confirm here: with a branch, `--retry` moves nothing.
+  let branch;
+  if (retry && next && kind !== 'none' && !(stranded ?? dirty)({ worktree: plan.worktree })) {
+    try {
+      [branch] = retryableBranches({ issue, local: filesProject, git: (args) => runner.capture('git', args, { cwd: repoRoot }) });
+    } catch {
+      return refuse('could not look for the branch of the issue: check the connection and run it again');
+    }
+  }
+  const barred = kind && (resume ? !['resume', 'none'].includes(kind) : staysPut(kind) || (!retry && kind === 'retry'));
+  let line = barred ? `${next.line}${retry ? startOver(plan.worktree) : ''}` : null;
+  if (branch) line = (isRelevoBranch(issue, branch) ? unwatchedRetry : foreignBranch)({ issue, branch });
+  // An abandoned build is still marked failed when what is said needs it: a command, or `--retry`.
+  if (line && !(abandoned && (branch || retry || next.command))) return refuse(line);
+  // `--resume` saves uncommitted work, then enters the kept worktree.
+  if (!line && resume && rescue && exists(plan.worktree)) {
+    const minutes = state.live?.(plan.state, now()) ?? null;
+    if (minutes !== null) return refuse(renderMessage('local_resume_running', { issue, minutes }, language));
+    if (!takeable({ repoRoot, issue, config })) return refuse(`${plan.worktree} was left as it is: review or fix made it`);
     if (dirty()) {
       const saved = rescueOf();
-      if (!isSaved(saved, { files: filesProject })) {
-        say(renderMessage('local_rescue_failed', { issue, detail: saved?.detail || saved?.state || 'unknown' }, language));
-        return { status: 2, worktree: plan.worktree, removed: false, messages };
-      }
+      if (!isSaved(saved, { files: filesProject })) return refuse(renderMessage('local_rescue_failed', { issue, detail: saved?.detail || saved?.state || 'unknown' }, language));
       if (saved.detail) say(saved.detail);
     }
-    try {
-      runner.capture('git', ['worktree', 'remove', '--force', plan.worktree], { cwd: repoRoot });
-    } catch {
-      say(`could not remove the old worktree: ${plan.worktree}`);
-      return { status: 2, worktree: plan.worktree, removed: false, messages };
-    }
-    replaced = true;
   }
-  if (abandoned) {
+  if (abandoned && (resume || line)) {
     try {
       moveToFailed();
     } catch (err) {
@@ -277,61 +288,93 @@ export async function runLocal({
       return { status: 2, worktree: null, removed: false, messages };
     }
   }
-
-  // Without a rescue, `--resume` enters the kept worktree that holds stranded work instead of making a second one: nothing is made, installed or emptied.
-  const reused = !rescue && resume && exists(plan.worktree) && reuse({ worktree: plan.worktree });
-  if (exists(plan.worktree) && !reused && !replaced) {
-    if (rescue && dirty()) return { status: 2, worktree: plan.worktree, removed: false, messages: [renderMessage('local_worktree_has_work', { worktree: plan.worktree, issue }, language)] };
-    return { status: 2, worktree: plan.worktree, removed: false, messages: [`${plan.worktree} already exists: finish or remove that run first (git worktree remove --force "${plan.worktree}")`] };
+  if (line) {
+    over();
+    return refuse(line);
   }
 
+  // Without a rescue, `--resume` enters the kept worktree with stranded work: nothing is made, installed or emptied.
+  const reused = !rescue && resume && exists(plan.worktree) && reuse({ worktree: plan.worktree });
   // A files project has no GitHub: nothing here needs `gh`.
   if (!localRefs(config)) {
     try {
       runner.capture('gh', ['auth', 'status'], {});
     } catch (err) {
+      over();
       return { status: 2, worktree: null, removed: false, messages: [err.code === 'ENOENT' ? 'the GitHub CLI (gh) is not installed' : 'the GitHub CLI is not signed in: run `gh auth login`'] };
     }
   }
 
-  // Nothing a local build does starts the cloud: it applies no `go` label. So the cloud is not asked about and there is no warning.
+  // An ended run's worktree is entered again; `moved` while unprepared.
+  let entered = reused;
+  let moved = null;
+  const git = (args, cwd) => runner.capture('git', args, { cwd });
+  if (exists(plan.worktree) && !reused) {
+    const saving = resume && Boolean(rescue);
+    if (rescue && !resume && (stranded ?? dirty)({ worktree: plan.worktree })) return refuse(`${renderMessage('local_worktree_has_work', { worktree: plan.worktree, issue }, language)}${retry ? startOver(plan.worktree) : ''}`);
+    // A resume read the labels above.
+    const mine = saving || takeable({ repoRoot, issue, config, labelsOf: stateTracker && (() => stateTracker.issueGet(String(issue), 'labels').labels) });
+    if (!mine || !state.claim?.(plan.state, { issue, quiet: saving, now: now() })) return refuse(`${plan.worktree} already exists: finish or remove that run first (git worktree remove --force "${plan.worktree}")`);
+    try {
+      moved = toBase({ config, git, repoRoot, worktree: plan.worktree });
+    } catch (err) {
+      state.end(plan.state, { status: 2, now: now() });
+      return refuse(leftAsItIs(plan.worktree, err));
+    }
+    entered = true;
+  }
+
+  // A local build applies no `go` label, so it never starts the cloud: no warning.
+
+  // So that an interactive run cannot take this worktree while it is prepared.
+  state.reopen?.(plan.state);
 
   try {
-    if (!reused) plan.git.forEach((args) => runner.capture('git', args, { cwd: repoRoot }));
+    if (!entered) {
+      plan.git.forEach((args) => runner.capture('git', args, { cwd: repoRoot }));
+      clearMarker({ repoRoot, issue });
+    }
   } catch (err) {
     return { status: 1, worktree: null, removed: false, messages: [...messages, `could not prepare the worktree: ${String(err.stderr ?? err.message).trim().split('\n')[0]}`] };
   }
-  say(reused ? `resuming #${issue} in the kept worktree ${plan.worktree}: its stranded work is adopted` : `building #${issue} in ${plan.worktree}`);
+  say(reused ? `resuming #${issue} in the kept worktree ${plan.worktree}: its stranded work is adopted` : entered ? `building #${issue} again in the kept worktree ${plan.worktree}` : `building #${issue} in ${plan.worktree}`);
 
-  // Before the agent: a worktree with no dependencies cannot run the checks, and a build that stops there has already spent the model.
-  const deps = reused ? { status: 'none', messages: [] } : dependencies({ issue: String(issue), worktree: plan.worktree });
+  const keep = () => {
+    try {
+      baseline?.({ worktree: plan.worktree, dir: plan.state });
+    } catch {
+      // best effort
+    }
+  };
+  // A new worktree is removed when it cannot be prepared; an entered one is kept.
+  const stop = () => {
+    if (entered) {
+      keep();
+      say(goBack({ git, worktree: plan.worktree, back: moved.back }));
+      state.end(plan.state, { status: 1, now: now() });
+      return { status: 1, worktree: plan.worktree, removed: false, messages };
+    }
+    let removed = true;
+    try {
+      runner.capture('git', ['worktree', 'remove', '--force', plan.worktree], { cwd: repoRoot });
+    } catch {
+      removed = false;
+      say(`could not remove the worktree: git worktree remove --force "${plan.worktree}"`);
+    }
+    return { status: 1, worktree: plan.worktree, removed, messages };
+  };
+  const prepare = !entered || moved;
+  const none = { status: 'none', messages: [] };
+  // Before the agent: without dependencies the checks cannot run.
+  const deps = prepare ? dependencies({ issue: String(issue), worktree: plan.worktree, since: moved?.since }) : none;
   deps.messages.forEach(say);
-  if (deps.status === 'stop') {
-    let removed = true;
-    try {
-      runner.capture('git', ['worktree', 'remove', '--force', plan.worktree], { cwd: repoRoot });
-    } catch {
-      removed = false;
-      say(`could not remove the worktree: git worktree remove --force "${plan.worktree}"`);
-    }
-    return { status: 1, worktree: plan.worktree, removed, messages };
-  }
+  if (deps.status === 'stop') return stop();
 
-  // The setup command of the project (worktree.setup, read from the base branch) runs before anything else; a failure leaves nothing behind and spends no model.
-  const prepared = reused ? { status: 'none', messages: [] } : setup({ worktree: plan.worktree, mainPath: repoRoot });
-  prepared.messages.forEach(say);
-  if (prepared.status === 'stop') {
-    let removed = true;
-    try {
-      runner.capture('git', ['worktree', 'remove', '--force', plan.worktree], { cwd: repoRoot });
-    } catch {
-      removed = false;
-      say(`could not remove the worktree: git worktree remove --force "${plan.worktree}"`);
-    }
-    return { status: 1, worktree: plan.worktree, removed, messages };
-  }
+  const set = prepare ? setup({ worktree: plan.worktree, mainPath: repoRoot }) : none;
+  set.messages.forEach(say);
+  if (set.status === 'stop') return stop();
 
-  // The id of the change comes from the title of the issue, as the planner derives it, so that the tasks can be counted.
+  // The change id, from the title as the planner derives it, to count the tasks.
   let id = null;
   try {
     id = changeId(Number(issue), (localRefs(config)
@@ -340,10 +383,9 @@ export async function runLocal({
   } catch {
     id = null;
   }
-  // The progress folder of the build: emptied here so that it replaces the last one, outside every working tree, kept when the worktree goes.
-  // A kept worktree keeps its state folder: the baseline of the install, which tells the work from the leftovers, is there.
-  const stateOk = reused && exists(plan.state) ? true : state.prepare(plan.state);
-  // Who runs the build, from the same `gh` sign-in: left out when it cannot be read (a files project has no GitHub).
+  // The progress folder is emptied, but a kept worktree keeps its own: its baseline tells work from leftovers.
+  const stateOk = entered && exists(plan.state) ? true : state.prepare(plan.state);
+  // Who runs the build, from `gh`: left out when unreadable (and in a files project).
   let login = null;
   if (!localRefs(config)) {
     try {
@@ -352,18 +394,13 @@ export async function runLocal({
       login = null;
     }
   }
-  if (stateOk && deps.status === 'installed' && baseline) {
-    try {
-      baseline({ worktree: plan.worktree, dir: plan.state });
-    } catch {
-      // best effort: an empty baseline leaves every change in, as before
-    }
-  }
-  if (stateOk) state.start(plan.state, { issue: Number(issue), changeId: id, login, now: now() });
+  if (stateOk && (moved || deps.status === 'installed')) keep();
+  if (moved) prepared(git, plan.worktree);
+  if (stateOk) state.start(plan.state, { issue: Number(issue), changeId: id, login, process: true, now: now() });
   else say(renderMessage('local_progress_off', {}, language));
   const env = stateOk ? { ...plan.env, RELEVO_PROGRESS_DIR: plan.state } : plan.env;
 
-  // The Build report on the issue: only with a github tracker (a files project has nobody else to tell). Reporting never stops the build.
+  // The Build report, only with a github tracker. Reporting never stops the build.
   const reporter = tracker && !localRefs(config)
     ? createReporter({ tracker, issue: Number(issue), login, language, now, say, resumed: resume || retry })
     : null;
@@ -436,13 +473,13 @@ export async function runLocal({
   }
   tick();
 
-  // What the agent answered, and what the run used: printed and kept in the state; the Build report below is the only thing posted.
+  // The answer and the usage are printed and kept in the state; only the Build report is posted.
   if (answer.text) say(answer.text);
   if (answer.usage) {
     const totals = { turns: answer.usage.turns, cost: answer.usage.cost, tokens: answer.usage.tokens };
     const sentence = usageLine({ ...totals, cached: answer.usage.cached ?? null }, { language });
     if (sentence) say(sentence);
-    // The state keeps everything the runner reported (agents, models, replicas, quota), not only the totals.
+    // The state keeps all that the runner reported, not only the totals.
     if (stateOk) {
       try {
         state.totals(plan.state, { ...answer.usage });
@@ -451,15 +488,6 @@ export async function runLocal({
       }
     }
   }
-  if (stateOk) {
-    try {
-      state.end(plan.state, { status, now: now() });
-      state.save(plan.state, state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: id, now: now() }));
-    } catch {
-      // the state is a report: failing to write it never fails the build
-    }
-  }
-
   // The closing edit of the Build report: whatever the outcome, and without waiting for the minute.
   if (reporter) {
     try {
@@ -469,15 +497,17 @@ export async function runLocal({
     }
   }
 
-  // A run that ended with an error keeps its work: committed as `wip: stopped by limit` and pushed without force, and a `building` and `local`
-  // issue becomes `build-failed` with no comment. When the work cannot be saved nothing changes: the worktree and the labels stay.
+  // A failed run keeps its work (`wip: stopped by limit`, pushed without force), and a `building` and `local` issue becomes
+  // `build-failed` with no comment. Work that cannot be saved changes nothing.
   if (status !== 0 && rescue) {
     const saved = rescueOf();
     if (isSaved(saved, { files: filesProject })) {
       if (stateTracker && isLocalBuilding(labelsOf())) {
         try {
           moveToFailed();
-          say(renderMessage('local_rescued', { issue, detail: saved.detail || 'nothing was left to save' }, language));
+          let next = '';
+          try { next = recovery({})?.line ?? ''; } catch { /* the message then names no command */ }
+          say(renderMessage('local_rescued', { issue, detail: saved.detail || 'nothing was left to save', next_line: next }, language));
         } catch (err) {
           say(`the work was saved but #${issue} could not be moved to build-failed: ${String(err?.message ?? err).split('\n')[0].slice(0, 160)}`);
         }
@@ -487,24 +517,44 @@ export async function runLocal({
     }
   }
 
-  if (status === 0) {
-    // A build that stopped can leave the developer's work uncommitted in the worktree; removing it would lose that work.
-    let unsaved = false;
-    try { unsaved = String(runner.capture('git', ['status', '--porcelain'], { cwd: plan.worktree })).trim() !== ''; } catch { unsaved = true; }
-    if (unsaved) {
-      say(`done, but the worktree is kept because it has changes that are not committed: ${plan.worktree}`);
-      return { status: 0, worktree: plan.worktree, removed: false, messages };
+  // Read while the worktree is there; written with the end, when a run may enter.
+  let lastSnapshot = null;
+  try {
+    if (stateOk) lastSnapshot = state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: id, now: now() });
+  } catch {
+    // the state is a report: failing to read it never fails the build
+  }
+  try {
+    if (status === 0) {
+      // A stopped build can leave uncommitted work that removing the worktree would lose.
+      let unsaved = false;
+      try { unsaved = String(runner.capture('git', ['status', '--porcelain'], { cwd: plan.worktree })).trim() !== ''; } catch { unsaved = true; }
+      // An entered worktree stays: git does not show the ignored files that it may hold.
+      if (unsaved || entered) {
+        say(`done, but the worktree is kept because ${unsaved ? 'it has changes that are not committed' : 'this run entered it again'}: ${plan.worktree}`);
+        return { status: 0, worktree: plan.worktree, removed: false, messages };
+      }
+      try {
+        runner.capture('git', ['worktree', 'remove', '--force', plan.worktree], { cwd: repoRoot });
+        say('done; the worktree was removed. Look at the issue for the result.');
+        return { status: 0, worktree: plan.worktree, removed: true, messages };
+      } catch {
+        say(`done, but the worktree could not be removed: git worktree remove --force "${plan.worktree}"`);
+        return { status: 0, worktree: plan.worktree, removed: false, messages };
+      }
     }
-    try {
-      runner.capture('git', ['worktree', 'remove', '--force', plan.worktree], { cwd: repoRoot });
-      say('done; the worktree was removed. Look at the issue for the result.');
-      return { status: 0, worktree: plan.worktree, removed: true, messages };
-    } catch {
-      say(`done, but the worktree could not be removed: git worktree remove --force "${plan.worktree}"`);
-      return { status: 0, worktree: plan.worktree, removed: false, messages };
+    if (isAntigravity && status === 2) say('the run guard refused to start (usage error): see its message above');
+    say(`the run ended with status ${status}; the worktree is kept for inspection: ${plan.worktree}`);
+    return { status, worktree: plan.worktree, removed: false, messages };
+  } finally {
+    if (stateOk) {
+      try {
+        const at = now();
+        state.end(plan.state, { status, now: at });
+        state.save(plan.state, lastSnapshot && { ...lastSnapshot, ended: { status, at } });
+      } catch {
+        // nor does failing to write it
+      }
     }
   }
-  if (isAntigravity && status === 2) say('the run guard refused to start (usage error): see its message above');
-  say(`the run ended with status ${status}; the worktree is kept for inspection: ${plan.worktree}`);
-  return { status, worktree: plan.worktree, removed: false, messages };
 }

@@ -93,7 +93,7 @@ export function filesBackend({ repoRoot = process.cwd(), labels = {}, now = () =
       remove.forEach((l) => next.delete(l));
       add.forEach((l) => next.add(l));
       const approving = add.includes(names.ready);
-      // The hash stays while there is a build to compare with it: a claim takes `ready` off, and so does a person who declines
+      // The hash stays while a build can be compared with it: a claim takes `ready` off, as does declining
       // on a failed build.
       const withdrawn = remove.includes(names.ready) && !next.has(names.ready) && !next.has(names.building) && !next.has(names['build-failed']);
       save(n, { ...r, labels: [...next], hash: approving ? issueHash(current) : (withdrawn ? null : r.hash) });

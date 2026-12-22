@@ -99,3 +99,31 @@ The one command that says how an issue continues after a failed build, decided f
 _Avoid_: workaround, guessed next step
 
 
+
+## Corrections of the review (iteration 3)
+
+- A finished worktree is re-entered, never removed or made again. Removing it would have needed every check of "nothing would be lost" and would still have refused a worktree with commits that are not pushed, so the command the recovery gave would not have been accepted (C2).
+- A run has ended when it recorded its class or its end; those marks are cleared before the worktree is handed to the next run, so two runs never share it.
+- A local branch that stands in the way of a build from the beginning is renamed under `relevo-backup/`, outside `feature/<n>-*`, so no lookup of the issue's branch finds it.
+- The web case is a fact of the recovery, not a rewrite by the planner.
+- A re-entered worktree with no uncommitted work starts from the base, so that the run reads the current configuration and issue, and a confirmed retry leaves no commit without a branch.
+
+## Corrections of the review (iteration 4)
+
+- The record of a resume that finished no task is trusted from a bot or from a person with a role, the same rule as the record of QA, so that it works on a person's machine.
+- A worktree that moves to a newer base is prepared again; a failure removes nothing, unlike a worktree that was just created.
+
+## Corrections of the review (iteration 5)
+
+- A run never removes a worktree it entered again, even when it ends well: the files git ignores are not seen by `git status`, and one that `go` made stays until the person removes it (C2).
+- That a moved worktree still has to be prepared is kept with the worktree, not in the process that moved it.
+- The requirement about the message for an existing worktree is modified, because a clean worktree of an ended run is now entered.
+- A resume no longer removes the kept worktree: it enters it, because removing it lost the files git ignores (C2).
+- A kept worktree is taken over only for an issue that a build can start or continue on, and never one that `review` or `fix` made.
+- A specification that was never committed is not work to resume; the recovery names no command rather than removing it.
+
+## Corrections of the review (iteration 6)
+
+- `go-local` run by a person reads the recovery before it touches a kept worktree, like the skill does.
+- A kept worktree is moved only when the recovery is to build in it: `fix` works in the worktree that `go` made, where no marker tells it apart.
+- `--retry` forces (D4): a kept worktree does not block its question, whatever the recovery is; nothing moves before the yes (D8, C2).

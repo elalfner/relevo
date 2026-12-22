@@ -13,9 +13,10 @@ import { renderMessage } from '../scripts/lib/messages.mjs';
 import { planGo } from '../scripts/lib/plan.mjs';
 import { planFiles } from '../scripts/lib/plan-files.mjs';
 import { decideRecovery } from '../scripts/lib/recovery.mjs';
+import { gatherFacts } from '../scripts/lib/recovery-facts.mjs';
 import { resumeState } from '../scripts/lib/resume-check.mjs';
 import { deleteBranch, retryableBranches, webRetry } from '../scripts/lib/retry-branch.mjs';
-import { worktreePath } from '../scripts/lib/worktree-path.mjs';
+import { stateDir, worktreePath } from '../scripts/lib/worktree-path.mjs';
 
 const BODY = '## Summary\n\nA counter.\n\n## Scenarios\n\n- **WHEN** the user taps\n- **THEN** the counter goes up\n\n## Edge cases\n\n- at 99: shows 100\n\n## Out of scope\n\n- saving it\n';
 const { config } = loadConfig('limits:\n  run_max_cost: 5\nteam:\n  spec_writer: persona-a\n  members: [persona-a]\n');
@@ -57,6 +58,7 @@ test('Scenario: The cloud comment of a go label shows the recovery', () => {
 // --- a files project: no remote, no gh, a real git ---
 const S = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url));
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'relevo-recovery-fix-')));
+test.after(() => rmSync(scratch, { recursive: true, force: true }));
 const bin = join(scratch, 'bin');
 mkdirSync(bin);
 symlinkSync(process.execPath, join(bin, 'node'));
@@ -386,6 +388,7 @@ else if (path.endsWith('/permission')) out({ permission: 'write' });
 else if (path.includes('/timeline')) out([[{ event: 'labeled', label: { name: 'relevo:ready' }, actor: { login: 'ana' }, created_at: process.env.READY_AT ?? '2026-10-15T10:00:00Z' }]]);
 else if (path === 'repos/o/r/issues/7') out(issue);
 else if (path.includes('matching-refs')) out([]);
+else if (a.includes('--slurp') && process.env.STALL) out([[{ user: { type: 'Bot' }, body: process.env.STALL }]]);
 else if (a.includes('--slurp')) out([[]]);
 else out([]);
 `);
@@ -419,6 +422,15 @@ else out([]);
     const approved = decide(resumeAfterApproval(), { LABEL: 'relevo:build-failed,relevo:ready', READY_AT: '2026-10-17T10:00:00Z' });
     assert.equal(approved.action, 'start', approved.reason);
     assert.deepEqual(approved.stranded, { worktree: kept, files: 1 });
+
+    // A resume that finished no task stops the kept work too, approved again or not.
+    const STALL = renderMessage('build_failed', { assignee: 'ana', issue: 7, title: 'Counter', finding: 'f', branch: 'feature/7-counter', reason: 'run limit reached', branch_state: 'kept', stalled: true, limit_turns: 100, limit_minutes: 50, limit_cost: 5 });
+    for (const [labels, READY_AT] of [['relevo:build-failed', '2026-10-17T10:00:00Z'], ['relevo:build-failed,relevo:ready', '2026-10-17T10:00:00Z']]) {
+      const stalled = spawnSync('node', [S('go-plan.mjs'), '--repo', 'o/r', '--place', 'local', '--only', '7', ...resumeAfterApproval()], { cwd: root, encoding: 'utf8', env: { ...env, PATH: `${stubs}:/usr/bin:/bin`, LABEL: labels, READY_AT, STALL } });
+      const said = stalled.status === 0 ? JSON.parse(stalled.stdout).decisions[0] : { action: 'refused', reason: stalled.stderr };
+      assert.notEqual(said.action, 'start', labels);
+      assert.match(said.reason, /limits\.run_max_/, labels);
+    }
   } finally {
     rmSync(kept, { recursive: true, force: true });
   }
@@ -450,4 +462,311 @@ test('Scenario: No page or script sends the person to delete a branch by hand', 
   assert.match(skill, /On a `build-failed` issue \(`--retry`, or no flag when the recovery resumes or rebuilds\)/);
   assert.match(skill, /`--can-ask` alone for a rebuild, which gets neither `--resume` nor `--retry`/);
   assert.match(skill, /With `--local` and no `--retry`, check it here first/);
+});
+
+// A github project on a session on the web: `gh issue view` is refused there, and only `gh api` answers. `TIP` is the subject of the only
+// commit of the branch of the issue on the remote; without it there is no branch.
+function webProject(name) {
+  const root = join(scratch, name);
+  const stubs = join(scratch, `${name}-bin`);
+  mkdirSync(root);
+  mkdirSync(stubs);
+  symlinkSync(process.execPath, join(stubs, 'node'));
+  const issue = { number: 7, title: 'Counter', body: BODY, state: 'open', labels: [{ name: 'relevo:build-failed' }], assignees: [{ login: 'ana' }], updated_at: '2026-10-16T10:00:00Z' };
+  writeFileSync(join(stubs, 'gh'), `#!/usr/bin/env node
+const a = process.argv.slice(2);
+const issue = ${JSON.stringify(issue)};
+const tip = process.env.TIP;
+if (process.env.LABEL) issue.labels = process.env.LABEL.split(',').map((name) => ({ name }));
+const path = a.find((x) => x.startsWith('repos/')) ?? '';
+const out = (v) => process.stdout.write(JSON.stringify(v));
+if (a[0] === 'issue' && !process.env.CLAUDE_CODE_REMOTE) out({ ...issue, state: 'OPEN' });
+else if (a[0] !== 'api') { process.stderr.write('GraphQL: refused in this session'); process.exit(1); }
+else if (a[1] === 'user') out({ login: 'ana' });
+else if (a[1] === 'graphql') out({ data: { repository: { issue: { lastEditedAt: null } } } });
+else if (path.endsWith('/permission')) out({ permission: 'write' });
+else if (path.includes('/timeline')) out([[{ event: 'labeled', label: { name: 'relevo:ready' }, actor: { login: 'ana' }, created_at: '2026-10-15T10:00:00Z' }]]);
+else if (path === 'repos/o/r/issues/7') out(issue);
+else if (path.includes('matching-refs')) out(tip ? [{ ref: 'refs/heads/feature/7-counter' }] : []);
+else if (path.includes('/git/ref/')) out({});
+else if (path.includes('/compare/')) out({ total_commits: 1, commits: [{ sha: 'a'.repeat(40), commit: { message: tip } }] });
+else if (path.includes('labels=relevo%3Abuild-failed')) out([[issue]]);
+else if (a.includes('--slurp')) out([[]]);
+else out([]);
+`);
+  chmodSync(join(stubs, 'gh'), 0o755);
+  const at = (...args) => assert.equal(spawnSync('git', args, { cwd: root, env, encoding: 'utf8' }).status, 0, args.join(' '));
+  writeFileSync(join(root, 'relevo.yml'), 'limits:\n  run_max_cost: 5\nteam:\n  spec_writer: ana\n  members: [ana]\n');
+  at('init', '-q', '-b', 'dev');
+  at('add', 'relevo.yml');
+  at('commit', '-q', '-m', 'init');
+  const exec = (script, args, extra = {}) => spawnSync('node', [S(script), ...args], { cwd: root, encoding: 'utf8', env: { ...env, PATH: `${stubs}:/usr/bin:/bin`, ...extra } });
+  return { root, at, exec };
+}
+
+test('Scenario: Every command shows the recovery - go-plan and recovery.mjs agree in a session on the web', () => {
+  const { exec } = webProject('web');
+  for (const [tip, what] of [['', 'no branch'], ['docs: specification for #7', 'only the specification']]) {
+    const web = { CLAUDE_CODE_REMOTE: 'true', TIP: tip };
+    const shown = exec('recovery.mjs', ['--issue', '7', '--repo', 'o/r'], web);
+    assert.equal(shown.status, 0, shown.stderr);
+    const { kind, command, line } = JSON.parse(shown.stdout);
+    assert.deepEqual([kind, command], ['retry', null], what);
+    assert.match(line, /apply ready again on #7/, what);
+    const planned = decisionOf(exec('go-plan.mjs', ['--repo', 'o/r', '--place', 'local', '--only', '7'], web));
+    assert.deepEqual([planned.action, planned.recovery, planned.command, planned.reason], ['report', kind, command, line], what);
+    const forced = exec('go-plan.mjs', ['--repo', 'o/r', '--place', 'local', '--only', '7', '--retry'], web);
+    assert.equal(forced.status, 2, what);
+    assert.match(forced.stderr, /--retry is not available in a session on the web/, what);
+  }
+});
+
+test('Scenario: The given command is accepted - in a session on the web the issue is read over REST', () => {
+  const { exec } = webProject('web-resume');
+  const web = { CLAUDE_CODE_REMOTE: 'true', TIP: `wip: stopped by limit (#7)\n\nIssue-hash: ${issueHash({ title: 'Counter', body: BODY })}` };
+  assert.equal(JSON.parse(exec('recovery.mjs', ['--issue', '7', '--repo', 'o/r'], web).stdout).kind, 'resume');
+  for (const flags of [['--resume'], []]) {
+    const d = decisionOf(exec('go-plan.mjs', ['--repo', 'o/r', '--place', 'local', '--only', '7', ...flags], web));
+    assert.equal(d.action, 'start', d.reason);
+  }
+});
+
+const INJECTED = '$(touch${IFS}X)';
+
+test('Scenario: Retry with a branch - a name that Relevo never gives is not handed back, in a files project', () => {
+  project();
+  if (branchList()) git('branch', '-q', '-D', ...branchList().split('\n'));
+  const name = `feature/1-x${INJECTED}`;
+  git('branch', name);
+  try {
+    for (const flags of [['--retry', '--can-ask'], ['--retry', '--can-ask', '--claim', '--confirm-delete', name], ['--retry']]) {
+      const r = plan(flags);
+      assert.equal(r.status, 2, flags.join(' '));
+      assert.match(r.stderr, /is not a branch Relevo made.*nothing was deleted/);
+      assert.equal(r.stdout, '');
+    }
+    assert.equal(branchList(), name);
+    assert.deepEqual(labelsOf(), ['relevo:build-failed']);
+  } finally {
+    git('branch', '-q', '-D', name);
+  }
+});
+
+test('Scenario: Retry with a branch - a name that Relevo never gives is not handed back, from the remote', () => {
+  const { root, at, exec } = webProject('injected');
+  const origin = join(scratch, 'injected.git');
+  at('init', '-q', '--bare', origin);
+  at('remote', 'add', 'origin', origin);
+  const name = `feature/7-x${INJECTED}`;
+  at('push', '-q', 'origin', `dev:refs/heads/${name}`);
+  const r = exec('go-plan.mjs', ['--repo', 'o/r', '--place', 'local', '--only', '7', '--retry', '--can-ask']);
+  assert.equal(r.status, 2, r.stdout);
+  assert.match(r.stderr, /is not a branch Relevo made.*nothing was deleted/);
+  assert.equal(r.stdout, '');
+  const left = spawnSync('git', ['ls-remote', '--heads', 'origin'], { cwd: root, env, encoding: 'utf8' }).stdout;
+  assert.ok(left.includes(name), left);
+});
+
+test('Scenario: Text from a branch in a posted line - no link, image or address survives in a comment', () => {
+  const subject = 'see [a](http://e.vil) ![i](https://e.vil/p.png) www.e.vil (#7) 1/3';
+  const found = decideRecovery(facts([subject, SPEC]));
+  assert.equal(found.kind, 'undecided');
+  const comments = [
+    renderMessage('go_use_fix', { issue: 42, line: found.line }),
+    renderMessage('build_failed', { local: true, issue: 42, title: 'Counter', finding: 'f', branch: 'feature/42-x', decided: found }),
+  ];
+  for (const text of comments) {
+    assert.match(text, /\(#7\) 1\/3/);
+    assert.doesNotMatch(text, /\]\(|!\[|\[a\]|:\/\/|www\./);
+  }
+});
+
+test('Scenario: The last resume finished no task - the comment counts its own stall, not the one of an older comment', () => {
+  project();
+  branchWith(['docs: specification for #1', 'wip: checkpoint 1/3 (#1)']);
+  const { limits } = loadConfig(readFileSync(join(dir, 'relevo.yml'), 'utf8')).config;
+  const stalled = { reason: 'run limit reached', branch_state: 'kept', stalled: true, limit_turns: limits.run_max_turns ?? 'none', limit_minutes: limits.run_max_minutes, limit_cost: limits.run_max_cost ?? 'none' };
+  writeFileSync(join(scratch, 'old.md'), comment(stalled));
+  const comments = join(dir, '.relevo/issues/1.md');
+  const before = readFileSync(comments, 'utf8');
+  tracker('comment-add', '1', '--body-file', join(scratch, 'old.md'));
+  try {
+    assert.equal(JSON.parse(node('recovery.mjs', ['--issue', '1']).stdout).kind, 'raise-limit');
+    const progressed = comment({ reason: 'run limit reached', branch_state: 'kept' });
+    assert.match(progressed, /\/relevo:go 1\b/);
+    assert.doesNotMatch(progressed, /raise/i);
+    assert.match(comment(stalled), /raise /);
+  } finally {
+    writeFileSync(comments, before);
+  }
+});
+
+test("Scenario: A stalled resume on a person's machine - the comment being posted replaces the older record, wherever it is posted from", () => {
+  const marker = '#42 "t" stopped ❌\n<!-- relevo:stalled {"turns":"none","minutes":50,"cost":5} -->';
+  const gh = (args) => {
+    const path = args[1];
+    if (args[0] === 'issue') return JSON.stringify({ number: 42, title: 't', body: 'b', state: 'OPEN', labels: [{ name: 'relevo:build-failed' }] });
+    if (path.includes('matching-refs')) return JSON.stringify([{ ref: 'refs/heads/feature/42-x' }]);
+    if (path.includes('/compare/')) return JSON.stringify({ total_commits: 1, commits: [{ sha: 'a'.repeat(40), commit: { message: 'wip: checkpoint 1/2 (#42)' } }] });
+    if (path.includes('/comments')) return JSON.stringify([[{ user: { type: 'User' }, author_association: 'MEMBER', body: marker }]]);
+    return '{}';
+  };
+  const stalledWith = (env, posting) => gatherFacts({ issue: 42, config, gh, repo: 'o/r', git: () => '', env, posting, stranded: () => false }).stalled;
+  for (const env of [{ GITHUB_ACTIONS: 'true' }, {}]) {
+    assert.notEqual(stalledWith(env, undefined), null);
+    assert.equal(stalledWith(env, null), null);
+  }
+});
+
+test('Scenario: Fix on a resume, or go on a fix - an interactive go stops with the line before it makes a worktree', () => {
+  const rule = read('skills/go/SKILL.md').split('\n').find((l) => l.startsWith('**The recovery of a failed build.**'));
+  assert.match(rule, /kind` is `fix`, `retry`, `raise-limit` or `undecided` and `\$ARGUMENTS` has neither `--retry` nor `--resume`/);
+  assert.match(rule, /show its `line` once and stop, before any worktree is made/);
+});
+
+test('Scenario: Retry from a local build or a worktree of the person - a confirmed retry takes the worktree of an ended run off the branch', () => {
+  project();
+  if (branchList()) git('branch', '-q', '-D', BRANCH);
+  branchWith(['docs: specification for #1']);
+  const kept = worktreePath(dir, 1);
+  git('worktree', 'add', '-q', kept, BRANCH);
+  tracker('state-set', '1', '--add', 'relevo:ready');
+  tracker('state-set', '1', '--remove', 'relevo:ready');
+  const retry = ['--can-ask', '--retry', '--confirm-delete', BRANCH];
+  try {
+    // With no recorded end a run may be at work there.
+    const held = plan(retry);
+    assert.ok(held.status === 2 && held.stderr.includes(kept), held.stderr);
+    assert.equal(branchList(), BRANCH);
+    mkdirSync(stateDir(dir, 1), { recursive: true });
+    writeFileSync(join(stateDir(dir, 1), 'ended.json'), '{"status":1}');
+    assert.equal(decisionOf(plan(['--can-ask', '--retry'])).report, 'confirm_delete');
+    assert.equal(decisionOf(plan(retry)).action, 'start');
+    assert.equal(branchList(), '');
+    const at = (...args) => run('git', args, { cwd: kept }).stdout.trim();
+    assert.equal(at('rev-parse', 'HEAD'), git('rev-parse', 'main'), 'it can be entered again');
+  } finally {
+    git('worktree', 'remove', '--force', kept);
+    rmSync(stateDir(dir, 1), { recursive: true, force: true });
+  }
+});
+
+test("Scenario: A stalled resume on a person's machine - the comment a person posts records it, and the recovery read afterwards agrees", () => {
+  const root = join(scratch, 'person');
+  const stubs = join(scratch, 'person-bin');
+  mkdirSync(root);
+  mkdirSync(stubs);
+  symlinkSync(process.execPath, join(stubs, 'node'));
+  const posted = join(root, 'comments.json');
+  writeFileSync(posted, '[]');
+  writeFileSync(join(stubs, 'gh'), `#!/usr/bin/env node
+const a = process.argv.slice(2);
+const issue = { number: 7, title: 'Counter', body: ${JSON.stringify(BODY)}, state: 'open', labels: [{ name: 'relevo:build-failed' }] };
+const path = a.find((x) => x.startsWith('repos/')) ?? '';
+const out = (v) => process.stdout.write(JSON.stringify(v));
+if (a[0] === 'issue') out({ ...issue, state: 'OPEN' });
+else if (path.includes('matching-refs')) out([{ ref: 'refs/heads/feature/7-x' }]);
+else if (path.includes('/compare/')) out({ total_commits: 1, commits: [{ sha: 'abc1234', commit: { message: 'wip: stopped by limit (#7)\\n\\nIssue-hash: ${issueHash({ title: 'Counter', body: BODY })}' } }] });
+else if (path.includes('/comments')) out([require('fs').readFileSync(${JSON.stringify(posted)}, 'utf8')].map(JSON.parse));
+else out({});
+`);
+  chmodSync(join(stubs, 'gh'), 0o755);
+  writeFileSync(join(root, 'relevo.yml'), 'limits:\n  run_max_cost: 5\n');
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root, env }).status, 0);
+  const options = { cwd: root, env: { ...env, PATH: `${stubs}:/usr/bin:/bin`, GITHUB_REPOSITORY: 'o/r' } };
+  const data = { assignee: 'ana', issue: 7, title: 'Counter', finding: 'f', branch: 'feature/7-x', branch_state: 'kept', reason: 'run limit reached', stalled: true, limit_turns: 100, limit_minutes: 90, limit_cost: 5 };
+  const comment = () => node('render-message.mjs', ['build_failed', '--read-recovery'], { ...options, input: JSON.stringify(data) });
+  const recovery = () => JSON.parse(node('recovery.mjs', ['--issue', '7'], options).stdout);
+  const person = (body, author_association) => ({ user: { type: 'User' }, author_association, body });
+  const post = (...comments) => writeFileSync(posted, JSON.stringify(comments));
+  const first = comment();
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /resuming again will not help/);
+  assert.match(first.stdout, /<!-- relevo:stalled \{"turns":100,"minutes":90,"cost":5\} -->/);
+  for (const role of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+    post(person(first.stdout, role));
+    const now = recovery();
+    assert.equal(now.kind, 'raise-limit', role);
+    assert.ok(first.stdout.includes(now.line.replace(/ \([^()]*\)\.$/, '')), `${now.line}\n${first.stdout}`);
+  }
+  // Anyone else's record changes nothing: it neither blocks nor lifts the block of a trusted one.
+  for (const role of ['CONTRIBUTOR', 'NONE', undefined]) {
+    post(person(first.stdout, role));
+    assert.equal(recovery().kind, 'resume', String(role));
+  }
+  post(person(first.stdout, 'OWNER'), person('#7 "Counter" stopped ❌', 'NONE'));
+  assert.equal(recovery().kind, 'raise-limit');
+});
+
+test('Scenario: Unjudged work is resumed without a flag - a build that left tasks unfinished keeps its work as unjudged', () => {
+  const failure = read('skills/go/SKILL.md').split('## Failure path')[1].split('## Steps')[0];
+  assert.match(failure, /For the reasons `run limit reached` and `tasks left unfinished`[^.]*the message is `wip: stopped by limit \(#<issue>\)`[^.]*`Issue-hash: <issue_hash>`/);
+  for (const [language, unjudged] of [['en', /holds the work done before the stop/], ['es', /tiene el trabajo hecho antes de detenerse/]]) {
+    const text = renderMessage('build_failed', { local: true, issue: 42, title: 't', finding: 'f', branch: 'feature/42-x', branch_state: 'kept', reason: 'tasks left unfinished' }, language);
+    assert.match(text, unjudged);
+    assert.match(text, /(next step|siguiente paso): \/relevo:go 42 /);
+  }
+  const log = `a\x1fwip: stopped by limit (#42)\x1fIssue-hash: ${'b'.repeat(64)}\x1e`;
+  assert.equal(resumeState({ git: (args) => (args[0] === 'log' ? log : ''), base: 'dev', branch: 'feature/42-x', issue: 42, issueHash: 'b'.repeat(64) }).state, 'resume');
+  for (const guide of ['docs/guide.md', 'docs/guide.es.md']) assert.match(read(guide), /`wip: stopped by limit`[^.]*(left tasks unfinished|dejó tareas sin terminar)/, guide);
+});
+
+test('Scenario: Retry with a branch - on GitHub, confirm_delete keeps the branch and the yes removes it from the remote and here', () => {
+  const { at, root, exec } = webProject('retry-github');
+  const origin = join(scratch, 'retry-github.git');
+  at('init', '-q', '--bare', origin);
+  at('remote', 'add', 'origin', origin);
+  at('push', '-q', 'origin', 'dev');
+  const branch = 'feature/7-counter';
+  at('branch', branch);
+  at('push', '-q', 'origin', branch);
+  const branches = () => ['for-each-ref', 'ls-remote'].map((cmd) => spawnSync('git', cmd === 'ls-remote' ? [cmd, '--heads', 'origin', branch] : [cmd, `refs/heads/${branch}`], { cwd: root, env, encoding: 'utf8' }).stdout !== '');
+  const plan = (...flags) => exec('go-plan.mjs', ['--repo', 'o/r', '--place', 'local', '--only', '7', '--can-ask', '--retry', ...flags]);
+
+  const asked = decisionOf(plan());
+  assert.deepEqual([asked.action, asked.report, asked.branch], ['report', 'confirm_delete', branch]);
+  assert.deepEqual(branches(), [true, true]);
+
+  // An issue that did not fail keeps its branch: nothing is asked, with the yes or without anybody to ask.
+  for (const flags of [[], ['--confirm-delete', branch]]) {
+    for (const extra of [['--can-ask'], []]) {
+      const d = decisionOf(exec('go-plan.mjs', ['--repo', 'o/r', '--place', 'local', '--only', '7', '--retry', ...extra, ...flags], { LABEL: 'relevo:ready' }));
+      assert.deepEqual([d.action, d.reason], ['skip', 'only an open issue labelled build-failed can be retried']);
+    }
+  }
+  assert.deepEqual(branches(), [true, true]);
+
+  assert.equal(decisionOf(plan('--confirm-delete', branch)).action, 'start');
+  assert.deepEqual(branches(), [false, false]);
+});
+
+test('Scenario: Retry of an issue that has not failed - a files project asks nothing and deletes nothing', () => {
+  project();
+  if (branchList()) git('branch', '-q', '-D', BRANCH);
+  git('branch', BRANCH);
+  tracker('state-set', '1', '--add', 'relevo:ready', '--remove', 'relevo:build-failed');
+  try {
+    for (const flags of [['--can-ask', '--retry'], ['--retry'], ['--can-ask', '--retry', '--claim', '--confirm-delete', BRANCH]]) {
+      const d = decisionOf(plan(flags));
+      assert.deepEqual([d.action, d.reason], ['skip', 'only an open issue labelled build-failed can be retried'], flags.join(' '));
+    }
+    assert.equal(branchList(), BRANCH);
+    assert.deepEqual(labelsOf(), ['relevo:ready']);
+  } finally {
+    tracker('state-set', '1', '--add', 'relevo:build-failed', '--remove', 'relevo:ready');
+  }
+});
+
+test('Scenario: Every command shows the recovery - status reads it, in a files project and on GitHub', () => {
+  project();
+  branchWith(['wip: rejected by QA (#1)']);
+  const files = node('status.mjs', []);
+  assert.equal(files.status, 0, files.stderr);
+  assert.match(files.stdout, /#1 Counter \[build failed\] -> \/relevo:fix 1$/m);
+
+  const { exec } = webProject('status-github');
+  const github = exec('status.mjs', ['--repo', 'o/r', '--json'], { TIP: 'wip: rejected by QA (#7)' });
+  assert.equal(github.status, 0, github.stderr);
+  assert.match(github.stdout, /\/relevo:fix 7/);
+  assert.doesNotMatch(github.stdout, /\/relevo:go 7/);
 });

@@ -36,3 +36,37 @@
 - [x] 6.1 Test: go past the approval with stranded work: edited text, ready applied again, then the command skills/go documents gives start with stranded (fails today)
 - [x] 6.2 After approving an edited text, the run keeps the recovery chosen before the question (skills/go approve step, planners as needed, Antigravity rendering); fix the assertion that pins the old wording
 - [x] 6.3 The execution-modes delta keeps every scenario of the main requirement; node scripts/delta-check.mjs --change 311-one-recovery-decides-what-follows-a exits 0
+
+## 7. Review corrections [Iteration 3]
+
+- [x] 7.1 Test: regression tests that fail without the fix for each correction below, including go-plan and recovery.mjs agreeing on the web with a gh stub that refuses every non-api call
+- [x] 7.2 Read the recovery in go-plan with the web-aware client and decide the web case inside the recovery, so every command gives the same kind, command and line
+- [x] 7.3 Validate branch names against the pattern of deleteBranch before a retry asks or prints them in a command
+- [x] 7.4 Remove or break links, images, mentions and web addresses in text from a branch that is posted (quote)
+- [x] 7.5 ship names /relevo:go <n> for a build-failed issue; correct skills/ship/SKILL.md, docs/commands.md and docs/commands.es.md
+- [x] 7.6 Re-enter the worktree of a run that has ended instead of exit 3, never removing it; clear its end marks before handing it over; skills/go says the recovery line in a wrong-case run before entering
+- [x] 7.7 skills/go: handle a local branch that already exists when a resume or a rebuild creates it, without discarding commits
+- [x] 7.8 The line of a failure comment reflects the state after that comment, not an older stall marker
+
+## 8. Review corrections [Iteration 4]
+
+- [x] 8.1 Test: regression tests that fail without the fix for the two corrections below, including a GitHub project on a machine whose failure comment is posted by a person and then read back
+- [x] 8.2 Trust the stalled record from a bot or a person with a role, post it from a machine too, and correct skills/go/SKILL.md and docs/execution.md and docs/execution.es.md
+- [x] 8.3 Install dependencies and run worktree.setup again when a re-entered worktree moves to a newer base, removing nothing when either fails
+
+## 9. Review corrections [Iteration 5]
+
+- [x] 9.1 Test: regression tests that fail without the fix for the corrections below: a confirmed retry then the next entry with a changed lock file and a setup command; a run that exits without error in a re-entered worktree keeps it and its ignored files; a setup that writes a file git does not ignore, then succeeds or fails
+- [x] 9.2 Prepare a kept worktree moved by a confirmed retry (dependencies and worktree.setup) on the next entry
+- [x] 9.3 Never remove a worktree that the run entered again, and say where it is
+- [x] 9.4 After the preparation is repeated, do not count what it wrote as uncommitted work, and on failure return the worktree to the branch or commit it was on
+- [x] 9.5 Say in docs/execution.md and docs/execution.es.md when dependencies and setup run again, and that a re-entered worktree is not removed
+- [x] 9.6 In docs/guide.md and docs/guide.es.md, name no command for the case where the recovery cannot decide
+- [x] 9.7 Remove the temporary folders that the new tests create, in tests/recovery-corrections.test.mjs, tests/go-recovery.test.mjs and any other new test that leaves one
+
+## 10. Review corrections [Iteration 6]
+
+- [x] 10.1 Test: regression tests that fail without the fix: go-local on a stalled resume that left work and on a never-committed specification, with and without --resume; go and go-local on a clean kept worktree whose recovery is fix
+- [x] 10.2 go-local reads the recovery before it rescues, claims or starts an agent on a kept worktree, and prints its line when it is not to build
+- [x] 10.3 Do not move a kept worktree whose recovery is to fix, raise a limit or undecided, in go-worktree, go-local and the confirmed retry
+- [x] 10.4 Remove the leftover comment in tests/go-local.test.mjs and make the header of scripts/go-plan.mjs match what --input does on a retry

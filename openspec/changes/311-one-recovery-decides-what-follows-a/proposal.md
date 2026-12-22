@@ -22,6 +22,8 @@ Out of scope: resuming after the issue text changed or on a branch with only the
 ### Modified Capabilities
 - `go`: the refusals of a retry and what a retry does with a branch.
 - `fix`: what `fix` says on an unfinished build.
+- `execution-modes`: what an interactive run does with the worktree and the local branch that a failed build left.
+- `ship`: the command it names for a failed build.
 
 ## Impact
 

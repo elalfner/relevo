@@ -116,7 +116,7 @@ const TABLE = {
     },
   },
   'build-failed': {
-    // The recovery depends on what is on the branch. With nothing read about it, `go` with no flag chooses.
+    // The recovery depends on the branch. With nothing read, `go` chooses.
     choose: {
       command: '/relevo:go {n}',
       who: 'assignee',
@@ -349,7 +349,6 @@ const RECOVERY = {
   },
 };
 
-// What the recovery saw, in words.
 const RECOVERY_FACTS = {
   en: {
     state: (v) => `the issue is ${v}`,
@@ -359,6 +358,7 @@ const RECOVERY_FACTS = {
     empty: () => 'it has no commit over the base',
     foreign: (v) => `it has a commit that is not Relevo's: "${v}"`,
     stranded: () => 'the kept worktree holds work that no commit has',
+    draft: (v) => `the specification was not finished: it is only in the kept worktree ${v}`,
     reason: (v) => v,
     unreadable: (v) => `${({ labels: 'the labels of the issue', branch: 'the branch of the issue', commits: 'the commits of the branch' })[v] ?? v} could not be read`,
   },
@@ -370,18 +370,15 @@ const RECOVERY_FACTS = {
     empty: () => 'no tiene ningún commit sobre la base',
     foreign: (v) => `tiene un commit que no es de Relevo: "${v}"`,
     stranded: () => 'el worktree guardado tiene trabajo que ningún commit recoge',
+    draft: (v) => `la especificación no se terminó: solo está en el worktree guardado ${v}`,
     reason: (v) => v,
     unreadable: (v) => `no se pudo leer ${({ labels: 'las etiquetas del issue', branch: 'la rama del issue', commits: 'los commits de la rama' })[v] ?? v}`,
   },
 };
 
-/** One fact that the recovery saw, in words. */
 export const recoveryFact = (id, value, language = 'en') => RECOVERY_FACTS[pickLanguage(language)][id](value);
 
-/**
- * The next step of a recovery: { command, who, hint, line }. `limits` names the limits to raise (`raise-limit`), and `facts` are the
- * sentences of `recoveryFact` that `undecided` lists.
- */
+/** The next step of a recovery. `limits`: to raise (`raise-limit`); `facts`: `recoveryFact` sentences (`undecided`). */
 export function recoveryStep({ kind, issue, language = 'en', limits = null, facts = [] }) {
   if (kind === 'raise-limit') {
     const { command, who, hint, line } = nextStep({ state: 'build-failed', reason: 'stalled', issue, language, limits });
@@ -391,7 +388,7 @@ export function recoveryStep({ kind, issue, language = 'en', limits = null, fact
   if (!chosen) throw new Error(`unknown recovery "${kind}"`);
   const lang = pickLanguage(language);
   const command = chosen.command === null ? null : fill(chosen.command, issue);
-  // The facts go in last and as they are: they hold text of commits, which is not a template.
+  // The facts go in last, as they are: commit text is not a template.
   const hint = fill(chosen.hint[lang], issue).replace('{facts}', () => facts.join('; '));
   const who = WHO[lang][chosen.who];
   const line = command === null
@@ -450,7 +447,7 @@ const fill = (text, issue) => String(text).replaceAll('{n}', String(issue ?? '')
  * The next step for an issue in `state`.
  * `reason` picks the variant of `building` (`agent` by default, or `lost-runner`), of `in-review` (`continue` by default, or `local`
  * for a files project whose review passed), of `needs-spec` (`missing` by default, `ambiguous`, `inputs`, `policy` or `conflict`) and of `build-failed`
- * (`choose` by default, `fix` for finished work, `kept` when the branch holds the work that QA rejected, `input`, `spec` or `policy` when that work was rejected for a finding that the developer agent cannot correct, `installed` when the dependencies of the platform were never installed, `delete-branch` when the branch holds only the specification and a retry starts over, `protected` when the commit guard refused a protected path, `restricted` when the base branch versions a restricted file, `rebuild` when nothing was pushed, `partial` when a checkpoint was refused after earlier ones were pushed, `stranded`, `stranded-protected` or `stranded-never` when the first checkpoint of a local build was refused and its work is kept in the worktree, or `schema` when the OpenSpec schema of the change is not one Relevo reads).
+ * (`choose` by default; the others are in `NEXT_STEP_REASONS`).
  * Returns { state, reason, command, who, hint, line }; `command` is null when nobody has to act yet.
  */
 export function nextStep({ state, reason = null, issue = null, language = 'en', limits = null } = {}) {

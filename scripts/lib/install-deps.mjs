@@ -32,14 +32,14 @@ export const LOCK_FILES = LOCKS.map((l) => l.file);
 const show = (cmd, args) => [cmd, ...args].join(' ');
 
 /**
- * What a folder of a platform needs. `installed` is the list of the profile (paths relative to the folder).
- * Returns { action: 'none' } when the list is empty or every path is there, { action: 'install', cmd, args, links, missing }
+ * What a folder of a platform needs. `installed` is the list of the profile (paths relative to the folder); `stale` says that the lock file changed.
+ * Returns { action: 'none' } when the list is empty or every path is there and nothing is stale, { action: 'install', cmd, args, links, missing }
  * (`links` are the installed paths that are links and must be removed first), or { action: 'stop', reason }.
  */
-export function planInstall({ installed = [], folder, kind, readFile }) {
+export function planInstall({ installed = [], folder, kind, readFile, stale = false }) {
   const state = installed.map((path) => ({ path, kind: kind(join(folder, path)) }));
   const missing = state.filter((s) => s.kind !== 'present').map((s) => s.path);
-  if (missing.length === 0) return { action: 'none' };
+  if (installed.length === 0 || (missing.length === 0 && !stale)) return { action: 'none' };
   const lock = LOCKS.find((l) => readFile(join(folder, l.file)) !== null);
   if (!lock) {
     return { action: 'stop', reason: `${folder} has no lock file (${LOCK_FILES.join(', ')}), so nothing is installed: dependencies are not installed without pinned versions` };
@@ -78,9 +78,9 @@ export function installDependencies({ plan, folder, capture, unlink }) {
  * The step that both local builds run once the worktree exists and before any agent. Reads the platform of the issue from its
  * text, resolves its profile and installs what is missing. Returns { status: 'none' | 'installed' | 'stop', messages }.
  * An issue whose platform or profile cannot be resolved installs nothing: the planner of `go` refuses it later, with its own message.
- * `issueBody(issue)` -> text, `read(path)` for the profiles.
+ * `issueBody(issue)` -> text, `read(path)` for the profiles; `since`: the commit a moved worktree was at.
  */
-export function prepareDependencies({ issue, worktree, config, pluginRoot, issueBody, read, kind, readFile, capture, unlink, env = process.env }) {
+export function prepareDependencies({ issue, worktree, since = null, config, pluginRoot, issueBody, read, kind, readFile, capture, unlink, env = process.env }) {
   let body;
   try {
     body = issueBody(issue);
@@ -92,7 +92,9 @@ export function prepareDependencies({ issue, worktree, config, pluginRoot, issue
   const resolved = resolveProfile({ platform: platform.entry, pluginRoot, read });
   if (!resolved.ok) return { status: 'none', messages: [] };
   const folder = join(worktree, platform.entry.path ?? '.');
-  const plan = planInstall({ installed: resolved.profile.installed ?? [], folder, kind, readFile });
+  const locks = LOCK_FILES.map((f) => join(platform.entry.path ?? '.', f));
+  const stale = since !== null && String(capture('git', ['diff', '--name-only', since, 'HEAD', '--', ...locks], { cwd: worktree })).trim() !== '';
+  const plan = planInstall({ installed: resolved.profile.installed ?? [], folder, kind, readFile, stale });
   if (plan.action === 'none') return { status: 'none', messages: [] };
   // A session on the web builds only with --here, and this stop is the way out of a build that cannot run there: the cloud or a machine.
   const again = isRemote(env)

@@ -20,9 +20,14 @@ export const STALE_TEXT = {
 
 /**
  * A commit subject or a branch name is text that anyone with a push can write, and it reaches public comments: one line, bounded,
- * with no markup and no mention.
+ * with no markup, link, image or mention, and URLs broken apart.
  */
-export const quote = (text, max = 80) => String(text).replace(/[\u0000-\u001f\u007f`"<>@]+/g, ' ').trim().slice(0, max);
+export const quote = (text, max = 80) => String(text)
+  .replace(/[\u0000-\u001f\u007f`"<>@\[\]!]+/g, ' ')
+  .replace(/:\/\//g, ': //')
+  .replace(/www\./gi, 'www ')
+  .trim()
+  .slice(0, max);
 
 /** The commits of the branch over the base, newest first, as { sha, subject, body }. Throws when git cannot read them. */
 export function branchCommits({ git, base, branch, local = false }) {

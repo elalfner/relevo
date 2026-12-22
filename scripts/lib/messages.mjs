@@ -346,7 +346,7 @@ export const CATALOG = {
     local_status: ['{{line}}', '{{change_line}}', '{{end_line}}', '{{usage_line}}'],
     local_no_build: ['There is no local build of #{{issue}} on this machine.'],
     local_progress_off: ['The progress of this build is not available (its folder could not be made or read); the build runs as usual.'],
-    local_rescued: ['The run of #{{issue}} was cut: {{detail}}. The issue is build-failed; continue it with /relevo:go {{issue}} --local.'],
+    local_rescued: ['The run of #{{issue}} was cut: {{detail}}. The issue is build-failed.', '{{next_line}}'],
     local_rescue_failed: ['The run of #{{issue}} was cut and its work was NOT saved: {{detail}}. Nothing was deleted: the worktree is kept as it is.'],
     local_worktree_has_work: ['{{worktree}} already exists and holds changes that are not committed: run go-local.mjs {{issue}} --resume, which saves that work before it continues.'],
     local_resume_running: ['#{{issue}} cannot be resumed: a build seems to be running (its last change was {{minutes}} min ago). Nothing was changed; try again when it has been quiet for more than 15 minutes or has ended.'],
@@ -626,7 +626,7 @@ export const CATALOG = {
     local_status: ['{{line}}', '{{change_line}}', '{{end_line}}', '{{usage_line}}'],
     local_no_build: ['No hay una construcción local de #{{issue}} en esta máquina.'],
     local_progress_off: ['El progreso de esta construcción no está disponible (no se pudo crear o leer su carpeta); la construcción sigue como siempre.'],
-    local_rescued: ['La ejecución de #{{issue}} se cortó: {{detail}}. El issue queda en build-failed; continúalo con /relevo:go {{issue}} --local.'],
+    local_rescued: ['La ejecución de #{{issue}} se cortó: {{detail}}. El issue queda en build-failed.', '{{next_line}}'],
     local_rescue_failed: ['La ejecución de #{{issue}} se cortó y su trabajo NO se guardó: {{detail}}. No se borró nada: el worktree queda como está.'],
     local_worktree_has_work: ['{{worktree}} ya existe y tiene cambios sin commitear: ejecuta go-local.mjs {{issue}} --resume, que guarda ese trabajo antes de continuar.'],
     local_resume_running: ['#{{issue}} no se puede reanudar: parece que una construcción está en marcha (su último cambio fue hace {{minutes}} min). No se cambió nada; vuelve a intentarlo cuando lleve más de 15 minutos quieta o haya terminado.'],
@@ -793,11 +793,14 @@ function tasksInfo(values, es) {
   return es ? ` (${values.tasks_done} de ${values.tasks_total} tareas hechas)` : ` (${values.tasks_done} of ${values.tasks_total} tasks done)`;
 }
 
+// The stops whose kept work QA never judged.
+const UNJUDGED = new Set(['run limit reached', 'tasks left unfinished']);
+
 // The next step of a build_failed message when no recovery is given: what the branch holds decides it. When nothing was pushed
 // (`unsafe`, `not_pushed` or the older `pushed: false`) there is no branch to fix, so the issue is built again.
 function buildFailedReason(values) {
   // A build that stopped at a limit with its work kept was not rejected by anyone: it is continued. A resume that finished no task is not.
-  if (values.branch_state === 'kept' && values.reason === 'run limit reached') return isTrue(values.stalled) ? 'stalled' : 'resume';
+  if (values.branch_state === 'kept' && UNJUDGED.has(values.reason)) return isTrue(values.stalled) ? 'stalled' : 'resume';
   if (values.branch_state === 'kept') return 'kept';
   // A branch that was there before this run is not this run's to judge: `go` with no flag chooses.
   if (values.branch_state === 'existing') return 'choose';
@@ -805,15 +808,14 @@ function buildFailedReason(values) {
   return state === 'unsafe' || state === 'not_pushed' ? 'rebuild' : 'fix';
 }
 
-// The variants of the table whose command is itself a recovery: another recovery replaces the whole line.
+// Variants whose command is a recovery: another one replaces the line.
 const OWN_COMMAND = new Set(['choose', 'fix', 'kept', 'resume', 'stalled', 'input', 'partial', 'delete-branch', 'stranded']);
 
-// The next step of a build_failed comment with the recovery of the branch as it is (`decided`, read by render-message.mjs): a
-// variant keeps its explanation when it ends with that command, and otherwise the recovery says its own line.
+// With `decided`, a variant keeps its explanation when it ends with that command.
 function decidedLine({ decided, step, line, issue }) {
   if (!decided) return line;
   if (OWN_COMMAND.has(step.reason)) {
-    // The stall that this very comment records is not on the issue yet, so the recovery still reads a resume.
+    // This comment's own stall is not on the issue yet: the recovery reads a resume.
     if (step.reason === 'stalled' && ['resume', 'raise-limit'].includes(decided.kind)) return line;
     return decided.command !== null && decided.command === step.command ? line : decided.line;
   }
@@ -898,13 +900,20 @@ function stalledRaisable(values) {
 }
 
 // A resume that stopped at a limit with no task finished: what to say, and the hidden marker that the planner reads (stalled-marker.mjs).
+/** The stall that a `build_failed` comment records ({ turns, minutes, cost }), or null when it records none. */
+export function recordedStall(values) {
+  if (!isTrue(values.stalled) || values.reason !== 'run limit reached') return null;
+  const asLimit = (v) => (String(v) === 'none' ? 'none' : Number(v));
+  return { turns: asLimit(values.limit_turns), minutes: Number(values.limit_minutes), cost: asLimit(values.limit_cost) };
+}
+
 function stallParts(values, es) {
-  if (!isTrue(values.stalled) || values.reason !== 'run limit reached') return { stall_line: '', stalled_marker: '' };
+  const stall = recordedStall(values);
+  if (!stall) return { stall_line: '', stalled_marker: '' };
   for (const name of ['limit_turns', 'limit_minutes', 'limit_cost']) {
     if (!present(values[name])) throw new Error(`message "build_failed" needs "${name}" when the resume finished no task`);
   }
-  const asLimit = (v) => (String(v) === 'none' ? 'none' : Number(v));
-  const marker = stalledMarker({ turns: asLimit(values.limit_turns), minutes: Number(values.limit_minutes), cost: asLimit(values.limit_cost) });
+  const marker = stalledMarker(stall);
   // A limit that is `none` is not shown as a number and is not asked to be raised.
   const named = [['turns', values.limit_turns], ['minutes', values.limit_minutes], ['cost', values.limit_cost]]
     .filter(([, value]) => String(value) !== 'none')
@@ -1213,7 +1222,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
   // The limits that a refused resume asks to raise: the names in `raise` (comma separated, as the planner gives them), or the three of them.
   if (kind === 'go_resume_stalled') values.limits = joinLimits(present(values.raise) ? String(values.raise).split(',').map((n) => n.trim()).filter(Boolean) : null, language_);
 
-  // A `go` label that a failed build refuses says the line of the recovery, which names no command when there is none to run.
+  // A refused `go` label says the line of the recovery.
   if (kind === 'go_use_fix') values.next_line = present(values.line) ? values.line : es ? `Tu siguiente paso: ejecuta \`/relevo:fix ${values.issue}\`.` : `Your next step: run \`/relevo:fix ${values.issue}\`.`;
   if (kind === 'go_resume_stalled') {
     values.next_line = present(values.line) ? values.line : es ? `Tu siguiente paso: sube ${values.limits} en relevo.yml, o parte el issue, y luego vuelve a poner go.` : `Your next step: raise ${values.limits} in relevo.yml, or split the issue, and then apply go again.`;
@@ -1229,7 +1238,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
     if (kind === 'build_failed') {
       // For kept work the next step says what the command does and the other way forward; the others are the bare command.
       const kept = ['choose', 'kept', 'resume', 'input', 'spec', 'policy', 'protected', 'delete-branch', 'partial', 'stranded', 'stranded-protected', 'stranded-never'].includes(step.reason);
-      // With the recovery of the branch read, the command is its own: what the caller typed does not stand for it.
+      // A read recovery gives the command, not what the caller typed.
       const command = values.decided ? step.command : values.command ?? step.command;
       const own = step.command ? `${nextStepPrefix(language_)}: ${command}${kept ? ` (${step.hint})` : ''}` : `${nextStepPrefix(language_)}: ${step.hint}.`;
       values.next_line = decidedLine({ decided: values.decided, step, line: own, issue: values.issue });
@@ -1270,7 +1279,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
       not_pushed: es
         ? `La rama ${values.branch} no se subió; el estado no avanzó y no se abrió ningún pull request.`
         : `The branch ${values.branch} was not pushed; the state did not advance and no pull request was opened.`,
-      kept: stoppedAtLimit
+      kept: UNJUDGED.has(values.reason)
         ? (es
           ? `La rama ${values.branch} tiene el trabajo hecho antes de detenerse${tasksInfo(values, es)}; se guardó como trabajo en curso para que no se pierda. El estado no avanzó y no se abrió ningún pull request.`
           : `The branch ${values.branch} holds the work done before the stop${tasksInfo(values, es)}; it was kept as work in progress so nothing is lost. The state did not advance and no pull request was opened.`)

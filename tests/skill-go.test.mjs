@@ -904,7 +904,7 @@ test('Scenario: QA passes in go - the last commit that passed QA is recorded for
 });
 
 test('Scenario: --resume adopts stranded work - the skill names the adoption, the refusals and the failure comment values', () => {
-  ['adopt-stranded.mjs', 'Stranded work', '`stranded`', 'add `--resume` to that command', 'reused', '`stranded-protected`', '`stranded-never`', '/relevo:issue <issue>', 'Nothing in the worktree is ever deleted'].forEach((s) => assert.ok(text.includes(s), `the skill must mention ${s}`));
+  ['adopt-stranded.mjs', 'Stranded work', '`stranded`', 'reused', '`stranded-protected`', '`stranded-never`', '/relevo:issue <issue>', 'Nothing in the worktree is ever deleted'].forEach((s) => assert.ok(text.includes(s), `the skill must mention ${s}`));
   assert.match(text, /it never says to build again/);
   assert.match(text, /do not switch to it/);
 });

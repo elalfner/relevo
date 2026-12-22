@@ -8,6 +8,9 @@ const MARKER_RE = /^<!-- relevo:qa-commit (\{.*\}) -->[ \t\r]*$/gm;
 const SHA_RE = /^[0-9a-f]{40}$/;
 const ROLES = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
+/** A record counts from a bot or a person with a role (local builds are posted by people). */
+export const trusted = (comment) => comment?.user?.type === 'Bot' || ROLES.includes(comment?.author_association);
+
 /** The hidden marker for a commit, or '' when the value is not a full commit identifier. */
 export function commitMarker(commit) {
   const sha = String(commit ?? '').trim().toLowerCase();
@@ -16,7 +19,7 @@ export function commitMarker(commit) {
 
 /** The commit of one comment as the REST API gives it, or null. */
 export function parseCommit(comment) {
-  if (comment?.user?.type !== 'Bot' && !ROLES.includes(comment?.author_association)) return null;
+  if (!trusted(comment)) return null;
   const found = [...String(comment.body ?? '').matchAll(MARKER_RE)];
   if (found.length !== 1) return null;
   try {

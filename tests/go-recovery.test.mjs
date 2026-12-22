@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../scripts/lib/config.mjs';
@@ -64,13 +64,15 @@ test('a retry in a session on the web has its own wording: the branches page and
   assert.doesNotMatch(text, /git push|go 42 --retry/);
 });
 
-test('deleteBranch removes only the named branch of that issue on the remote', () => {
+test('deleteBranch removes only the named branch of that issue on the remote', (t) => {
   const origin = mkdtempSync(join(tmpdir(), 'relevo-del-'));
+  t.after(() => rmSync(origin, { recursive: true, force: true }));
   const run = (cwd) => (args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   run(origin)(['init', '-q', '-b', 'dev']);
   run(origin)(['commit', '-q', '--allow-empty', '-m', 'init']);
   for (const b of ['feature/4-a', 'feature/42-b']) run(origin)(['branch', b]);
   const clone = mkdtempSync(join(tmpdir(), 'relevo-del-clone-'));
+  t.after(() => rmSync(clone, { recursive: true, force: true }));
   execFileSync('git', ['clone', '-q', origin, clone]);
   const git = run(clone);
   for (const branch of ['feature/42-b', 'dev', 'feature/4-missing']) assert.throws(() => deleteBranch({ issue: 4, branch, git }), /nothing was deleted/);
@@ -83,6 +85,7 @@ test('deleteBranch removes only the named branch of that issue on the remote', (
 // --- end to end on a files project (no remote, no gh) ---
 const S = (name) => new URL(`../scripts/${name}`, import.meta.url).pathname;
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'relevo-recovery-go-')));
+test.after(() => rmSync(scratch, { recursive: true, force: true }));
 const bin = join(scratch, 'bin');
 mkdirSync(bin);
 symlinkSync(process.execPath, join(bin, 'node'));

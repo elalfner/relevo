@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { changedPaths } from './rescue-work.mjs';
 import { isRestricted, restrictedListFromText } from './restricted-paths.mjs';
 
-const FILE = 'tree-baseline.json';
+export const BASELINE_FILE = 'tree-baseline.json';
 
 /** A fingerprint of the content of a path now, or null when it cannot be told (restricted, unreadable). A deleted file is `gone`. */
 export function fingerprint(git, path, restricted) {
@@ -44,7 +44,7 @@ export function saveBaseline(dir, baseline) {
   if (!dir) return false;
   try {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, FILE), JSON.stringify(baseline));
+    writeFileSync(join(dir, BASELINE_FILE), JSON.stringify(baseline));
     return true;
   } catch {
     return false;
@@ -55,7 +55,7 @@ export function saveBaseline(dir, baseline) {
 export function loadBaseline(dir) {
   if (!dir) return {};
   try {
-    const raw = JSON.parse(readFileSync(join(dir, FILE), 'utf8'));
+    const raw = JSON.parse(readFileSync(join(dir, BASELINE_FILE), 'utf8'));
     return Object.fromEntries(Object.entries(raw).filter(([path, print]) => typeof path === 'string' && typeof print === 'string'));
   } catch {
     return {};

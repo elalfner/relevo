@@ -1,17 +1,15 @@
 #!/usr/bin/env node
-// Builds an issue on this machine, with your own Claude or Antigravity session, as the cloud would. Usage:
+// Builds an issue on this machine, with your Claude or Antigravity session, as the cloud would. Usage:
 //   node scripts/go-local.mjs <issue> [--config relevo.yml] [--agent claude|antigravity] [--dry-run] [--retry|--resume]
 //   node scripts/go-local.mjs status <issue> [--config relevo.yml]
-// --agent overrides agent.build for this local run (auto-detects Antigravity when run from an Antigravity runtime).
-// --retry builds an issue that is `build-failed` and has no branch, without making it `ready` (so the cloud does not start it).
-// --resume first saves the uncommitted work of an old worktree (`wip: stopped by limit`, pushed without force), removes it and takes an abandoned `building` and `local`
-//          issue as a `build-failed` one (see rescue-local.mjs). It continues a `build-failed` issue from its branch (a build that stopped at a limit), building only the pending tasks; the planner
-//          refuses a branch that cannot be continued and says why.
+// --agent overrides agent.build (default inside an Antigravity runtime: antigravity).
+// --retry builds a `build-failed` issue again without `ready` (no cloud). `/relevo:go <n> --retry` confirms any deletion.
+// --resume continues a `build-failed` or abandoned local build from its branch: it saves the uncommitted work of the kept worktree
+//          (rescue-local.mjs), never removes it, and builds the pending tasks.
 // It runs `claude -p "/relevo:go <issue>"` or `agent-guard.mjs run` in a separate git worktree (so your uncommitted changes do not matter),
-// with the turn and cost/token limits of relevo.yml and the closed tool lists of the workflow. The worktree is removed when
-// the run ends cleanly and kept otherwise. While it runs it prints a line when the phase, the group, the tasks or an
-// agent change, and when it ends it says what the run used; its progress is kept beside the worktrees, and `status`
-// prints it from another terminal (it only reads).
+// with the limits of relevo.yml and the closed tool lists of the workflow. A new worktree is removed when
+// the run ends cleanly; otherwise, or when it was entered again, it is kept. While it runs it prints a line when the phase, the group, the tasks or an
+// agent change, and at the end what it used; `status` prints the progress, kept beside the worktrees (read-only).
 //   exit 0: done   exit 2: bad usage or something missing   other: the exit status of the run
 
 import { execFileSync, spawn } from 'node:child_process';
@@ -30,6 +28,8 @@ import { localStatus } from './lib/local-status.mjs';
 import { agyReadDenials, findRestrictedFiles, restrictedList } from './lib/restricted-paths.mjs';
 import { resolveProfile } from './lib/stack-profile.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
+import { findStranded } from './lib/stranded-run.mjs';
+import { keptRecovery } from './lib/recovery-facts.mjs';
 const RESCUE_LOCAL = fileURLToPath(new URL('./rescue-local.mjs', import.meta.url));
 
 const args = process.argv.slice(2);
@@ -77,7 +77,7 @@ const prepareSettings = ({ out, worktree, config, env }) => {
 
 const runner = {
   capture,
-  // Does not block: the progress is printed while the agent works. Its answer is captured, its errors go to the terminal.
+  // Does not block, so progress prints. The answer is captured; errors go to the terminal.
   run: (cmd, cmdArgs, options) => new Promise((done, reject) => {
     const child = spawn(cmd, cmdArgs, { stdio: ['ignore', 'pipe', 'inherit'], cwd: options.cwd, env: { ...process.env, ...options.env } });
     let stdout = '';
@@ -97,8 +97,8 @@ const result = await runLocal({
   agent: opt('agent') ?? null,
   env: process.env,
   prepareSettings,
-  dependencies: ({ issue: n, worktree }) => prepareDependencies({
-    issue: n, worktree, config: loaded.config, pluginRoot,
+  dependencies: ({ issue: n, worktree, since }) => prepareDependencies({
+    issue: n, worktree, since, config: loaded.config, pluginRoot,
     read: (p) => {
       const file = p.startsWith('/') ? p : resolve(dirname(configPath), p);
       return existsSync(file) ? readFileSync(file, 'utf8') : null;
@@ -113,7 +113,9 @@ const result = await runLocal({
   baseline: recordTreeBaseline,
   removeSettings: (p) => rmSync(p, { force: true }),
   exists: existsSync,
-  // Keeps the work of a worktree (rescue-local.mjs runs inside it); the labels of the issue go through the tracker of the project.
+  stranded: () => findStranded({ issue: Number(issue), configPath }),
+  recovery: ({ abandoned }) => keptRecovery({ issue, config: loaded.config, configPath, abandoned }),
+  // Keeps the work of a worktree (rescue-local.mjs runs inside it); labels go through the project's tracker.
   rescue: ({ issue: n, worktree }) => {
     try {
       return JSON.parse(execFileSync('node', [RESCUE_LOCAL, String(n), '--config', configPath], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: worktree, maxBuffer: 64 * 1024 * 1024 }));
@@ -127,6 +129,6 @@ const result = await runLocal({
   state: realState,
   print: (m) => { printed += 1; console.log(m); },
 });
-// Everything was printed as it came, except what a bad start returns without printing.
+// All was printed as it came, except what a bad start returns.
 result.messages.slice(printed).forEach((m) => console.log(m));
 process.exit(result.status);

@@ -1,10 +1,7 @@
 #!/usr/bin/env node
-// How an issue continues after a failed build. `go`, `fix`, `review` and `status` show what this says. Usage:
+// How an issue continues after a failed build (lib/recovery.mjs); read-only. Usage:
 //   node scripts/recovery.mjs --issue 42 [--repo owner/name] [--config relevo.yml] [--language es]
-// Prints JSON { kind, command, line, facts, branch } (see lib/recovery.mjs): the kind is resume, rebuild, fix, retry, raise-limit,
-// undecided or none (no failed build). `command` is null when there is none to run, and `line` is the sentence to show.
-// Read-only: it changes nothing.
-//   exit 0: printed   exit 2: bad arguments, no valid relevo.yml or no repository
+// Prints JSON { kind, command, line, facts, branch }.   exit 0: printed   exit 2: bad usage or setup
 
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

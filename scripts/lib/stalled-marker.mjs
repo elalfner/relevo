@@ -1,12 +1,11 @@
 // The marker of a build that was resumed and stopped again at a limit without finishing a task. Implements "A resume that finishes no
 // task stops the loop" of the go specification.
 //
-// The comment of that stop carries `<!-- relevo:stalled {"turns":..,"minutes":..,"cost":..} -->` with the limits that were in force. The
-// planner reads it from the last failure comment of a bot (a person who types a marker changes nothing) and refuses another resume until
-// a limit of `relevo.yml` is higher (resume-gate.mjs). A newer failure comment has no marker, so a resume that did progress blocks nothing.
-// The marker is built here from checked numbers, never from the text of the data.
+// The comment of that stop carries `<!-- relevo:stalled {"turns":..,"minutes":..,"cost":..} -->`, the limits in force. It is read from the
+// last failure comment of a `trusted` author; another resume is refused until a limit is higher (resume-gate.mjs).
 
 import { HEADING } from './failure-comment.mjs';
+import { trusted } from './qa-commit.mjs';
 
 const MARKER_RE = /<!-- relevo:stalled (\{[^\n]*?\}) -->/g;
 const good = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0;
@@ -19,10 +18,10 @@ export function stalledMarker({ turns, minutes, cost }) {
   return `<!-- relevo:stalled ${JSON.stringify({ turns, minutes, cost })} -->`;
 }
 
-/** The limits recorded by the last failure comment of a bot, or null (no marker, not a bot, not exactly one marker, a bad field). */
+/** The limits recorded by the last failure comment of a `trusted` author, or null (not exactly one marker, or a bad field). */
 export function latestStalled(comments) {
   const list = Array.isArray(comments) ? comments : [];
-  const last = [...list].reverse().find((c) => c?.user?.type === 'Bot' && HEADING.test(String(c.body ?? '').split('\n')[0]));
+  const last = [...list].reverse().find((c) => trusted(c) && HEADING.test(String(c.body ?? '').split('\n')[0]));
   if (!last) return null;
   const found = [...String(last.body ?? '').matchAll(MARKER_RE)];
   if (found.length !== 1) return null;
