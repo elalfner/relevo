@@ -13,6 +13,13 @@ test('NOTICE reproduces the copyright and permission notices of the works Relevo
   assert.match(notice, /skills\/think\/SKILL\.md/);
 });
 
+test('NOTICE reproduces the ISC notice of the yaml library that the spec engine follows', () => {
+  const notice = read('NOTICE');
+  assert.match(notice, /Copyright Eemeli Aro/);
+  assert.match(notice, /Permission to use, copy, modify, and\/or distribute this software/);
+  assert.match(read('scripts/lib/spec-engine/yaml-block.mjs'), /see NOTICE/);
+});
+
 test('the README credits both works and points to NOTICE', () => {
   const readme = read('README.md');
   assert.match(readme, /mattpocock\/skills/);

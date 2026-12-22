@@ -2,6 +2,7 @@
 // of OpenSpec reads it: block and flow collections, plain, quoted and block scalars, comments, tabs as separation,
 // anchors, aliases, tags and document markers. It gives up, saying where and why, on what that parser rejects and on what
 // a person would practically never write (explicit "?" keys, "%" directives, a collection as a key, custom tag handles).
+// The folding of multi-line and block texts follows the yaml library (ISC, Copyright Eemeli Aro); see NOTICE.
 
 class Unreadable extends Error {}
 
