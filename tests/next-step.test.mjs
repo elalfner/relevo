@@ -62,22 +62,22 @@ test('Scenario: Ambiguity - the spec writer decides the open question and /relev
   assert.match(step.hint, /\/relevo:think #7/);
 });
 
-test('build-failed goes to fix, or says to delete the branch when it holds only the specification', () => {
-  assert.equal(nextStep({ state: 'build-failed', issue: 9 }).command, '/relevo:fix 9');
+test('build-failed goes to go, which chooses, and a branch with only the specification to the retry that asks', () => {
+  assert.equal(nextStep({ state: 'build-failed', issue: 9 }).command, '/relevo:go 9');
+  assert.equal(nextStep({ state: 'build-failed', reason: 'fix', issue: 9 }).command, '/relevo:fix 9');
   const spec = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 9 });
-  assert.equal(spec.command, null);
-  assert.match(spec.line, /delete the remote branch/);
-  assert.match(spec.line, /apply relevo:go so that the cloud builds it again, or run \/relevo:go 9 --retry on your machine/);
+  assert.equal(spec.command, '/relevo:go 9 --retry');
+  assert.match(spec.line, /it asks you once, deletes the branch and builds from the beginning/);
 });
 
-test('Scenario: delete-branch names the command that deletes the branch when the branch is known, in both languages', () => {
-  const en = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 9, branch: 'feature/9-summary', env: {} });
-  assert.match(en.hint, /delete the remote branch \(`git push origin --delete feature\/9-summary`\), then apply relevo:go/);
-  const es = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 9, branch: 'feature/9-summary', language: 'es', env: {} });
-  assert.match(es.hint, /borra la rama remota \(`git push origin --delete feature\/9-summary`\), luego ponle relevo:go/);
-  const bare = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 9, env: {} });
-  assert.match(bare.hint, /delete the remote branch, then apply relevo:go/);
-  assert.doesNotMatch(bare.hint, /\{delete\}|git push/);
+test('Scenario: delete-branch never asks the person to delete the branch by hand, in both languages and on the web', () => {
+  for (const env of [{}, { CLAUDE_CODE_REMOTE: 'true' }]) {
+    for (const language of ['en', 'es']) {
+      const step = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 9, language, env });
+      assert.equal(step.command, '/relevo:go 9 --retry');
+      assert.doesNotMatch(step.line, /git push|branches page|página de ramas|\{delete\}/);
+    }
+  }
 });
 
 test('Scenario: Rebuild variant - build-failed with nothing pushed has no command and names the go label and go with no flag', () => {
@@ -218,15 +218,14 @@ test('every text that used to say "apply ready again" names the go label or --re
   });
 });
 
-test('Scenario: Partial variant - a refused checkpoint after pushed ones goes to fix and never to --retry', () => {
+test('Scenario: Partial variant - a refused checkpoint after pushed ones continues with go and never with --retry', () => {
   assert.ok(NEXT_STEP_REASONS['build-failed'].includes('partial'));
-  const step = nextStep({ state: 'build-failed', reason: 'partial', issue: 20 });
-  assert.equal(step.command, '/relevo:fix 20');
-  assert.equal(step.who, 'assignee');
-  assert.doesNotMatch(step.line, /--retry/);
-  const es = nextStep({ state: 'build-failed', reason: 'partial', issue: 20, language: 'es' });
-  assert.equal(es.command, '/relevo:fix 20');
-  assert.doesNotMatch(es.line, /--retry/);
+  for (const language of ['en', 'es']) {
+    const step = nextStep({ state: 'build-failed', reason: 'partial', issue: 20, language });
+    assert.equal(step.command, '/relevo:go 20');
+    assert.equal(step.who, 'assignee');
+    assert.doesNotMatch(step.line, /--retry/);
+  }
 });
 
 test('Scenario: A build that stopped before it finished - build-failed has a variant that continues it, and fix stays for rejected work (resume-a-cut-build)', () => {
@@ -243,7 +242,7 @@ test('Scenario: A build that stopped before it finished - build-failed has a var
   assert.match(es.hint, /relevo:go/);
   // The variant for work that QA rejected keeps fix.
   assert.equal(nextStep({ state: 'build-failed', reason: 'kept', issue: 42 }).command, '/relevo:fix 42');
-  assert.equal(nextStep({ state: 'build-failed', reason: 'partial', issue: 42 }).command, '/relevo:fix 42');
+  assert.equal(nextStep({ state: 'build-failed', reason: 'partial', issue: 42 }).command, '/relevo:go 42');
 });
 
 test('the stalled variant has no command: resuming again would not help, and the hint says what to change', () => {
@@ -310,15 +309,21 @@ test('the labels are read under their configured names', () => {
   assert.match(run('--labels', 'listo', '--issue', '7', '--config', config).stdout, /^State: built\n/);
 });
 
-test('needs-spec and build-failed with no reason point to the last comment, and with a reason give its step', () => {
-  ['needs-spec', 'build-failed'].forEach((state) => {
-    const out = run('--labels', `relevo:${state}`, '--issue', '7').stdout;
-    assert.match(out, /read the last comment of the issue/);
-    assert.doesNotMatch(out, /\/relevo:/);
-    assert.match(run('--labels', `relevo:${state}`, '--issue', '7', '--language', 'es').stdout, /lee el último comentario del issue/);
-  });
+test('needs-spec with no reason points to the last comment, and with a reason a failed build gives its step', () => {
+  const out = run('--labels', 'relevo:needs-spec', '--issue', '7').stdout;
+  assert.match(out, /read the last comment of the issue/);
+  assert.doesNotMatch(out, /\/relevo:/);
+  assert.match(run('--labels', 'relevo:needs-spec', '--issue', '7', '--language', 'es').stdout, /lee el último comentario del issue/);
   assert.match(run('--labels', 'relevo:build-failed', '--reason', 'resume', '--issue', '7').stdout, /Your next step: \/relevo:go 7 \(/);
   assert.equal(run('--labels', 'relevo:built', '--state', 'built', '--issue', '7').status, 2);
+});
+
+test('Scenario: A next step read from the labels alone', () => {
+  for (const language of ['en', 'es']) {
+    const out = run('--labels', 'relevo:build-failed', '--issue', '7', '--language', language).stdout;
+    assert.match(out, /\/relevo:go 7 \(/);
+    assert.doesNotMatch(out, /last comment|último comentario/);
+  }
 });
 
 test('--after init names think and then issue, in both languages', () => {
@@ -329,12 +334,3 @@ test('--after init names think and then issue, in both languages', () => {
 });
 
 
-test('Scenario: the delete-branch step in a web session points to the branches page of GitHub', () => {
-  const web = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 7, branch: 'feature/7-x', env: { CLAUDE_CODE_REMOTE: 'true' } });
-  assert.match(web.hint, /branches page of the repository on GitHub/);
-  assert.doesNotMatch(web.hint, /git push/);
-  const es = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 7, branch: 'feature/7-x', language: 'es', env: { CLAUDE_CODE_REMOTE: 'true' } });
-  assert.match(es.hint, /página de ramas del repositorio en GitHub/);
-  const terminal = nextStep({ state: 'build-failed', reason: 'delete-branch', issue: 7, branch: 'feature/7-x', env: {} });
-  assert.match(terminal.hint, /git push origin --delete feature\/7-x/);
-});

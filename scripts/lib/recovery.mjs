@@ -5,17 +5,15 @@
 // comment is not a fact: what it says to do is never read, only the limits that a resume which finished no task recorded in it.
 
 import { recoveryFact, recoveryStep } from './next-step.mjs';
-import { STALE_TEXT } from './resume-check.mjs';
+import { quote, STALE_TEXT } from './resume-check.mjs';
 import { isOwnCommit, wipSubject } from './wip-commit.mjs';
 
 const literal = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// A commit subject is text that anyone with a push can write: one line, bounded.
-const quote = (text) => String(text).replace(/[\u0000-\u001f\u007f`"]+/g, ' ').trim().slice(0, 80);
 
 // The commits that only finished work has: the commit of the build, of a fix, and the archive of `ship`.
 const isFinished = (subject, issue) => new RegExp(`^(?:feat|fix|chore\\(openspec\\)): .*\\(#${issue}\\)$`).test(subject);
 // The base branch merged into the branch of the issue, which `review` does: it is neither work nor a person's commit.
-const isBaseMerge = (subject, issue, base) => new RegExp(`^Merge (?:remote-tracking branch '[\\w.-]+/|branch ')${literal(base)}' into feature/${issue}-`).test(subject);
+const isBaseMerge = (subject, issue, base) => new RegExp(`^Merge (?:remote-tracking branch '[\\w.-]+/|branch ')${literal(base)}' into feature/${issue}-[A-Za-z0-9._-]+$`).test(subject);
 
 /**
  * The recovery of an issue: { kind, command, line, facts, branch }. `kind` is `resume`, `rebuild`, `fix`, `retry`, `raise-limit`,
@@ -37,7 +35,7 @@ export function decideRecovery({ issue, state = null, base = null, branch = null
   const facts = [];
   const saw = (id, value) => facts.push(recoveryFact(id, value, language));
   if (state) saw('state', state);
-  if (branch) saw('branch', branch);
+  if (branch) saw('branch', quote(branch, 200));
   else if (state === 'build-failed' && !unreadable.includes('branch')) saw('no-branch');
   if (subjects?.length) saw('tip', quote(subjects[0]));
   else if (branch && subjects) saw('empty');
@@ -73,6 +71,6 @@ export function decideRecovery({ issue, state = null, base = null, branch = null
   if (subjects.every((s) => s === `docs: specification for #${issue}`)) return answer('retry');
   if (resume?.state === 'resume') return answer(stalled ? 'raise-limit' : 'resume');
   if (Object.values(STALE_TEXT).includes(resume?.reason)) return answer('retry');
-  if (resume?.reason) saw('reason', resume.reason);
+  if (resume?.reason) saw('reason', quote(resume.reason, 200));
   return answer('undecided');
 }

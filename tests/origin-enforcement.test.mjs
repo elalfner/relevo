@@ -41,7 +41,6 @@ const ALLOWED = {
   'scripts/lib/retry-branch.mjs': 2, // the remote branch of a retry; a files project lists and deletes local ones
   'scripts/lib/doctor.mjs': 1,
   'scripts/lib/gh-web.mjs': 1,
-  'scripts/lib/next-step.mjs': 1,
   'scripts/lib/progress.mjs': 1,
   'scripts/lib/ship-unattended.mjs': 8,
   // Skills and agents: the github text, and the sentence of each that says what a files project reads instead.

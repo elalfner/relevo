@@ -14,7 +14,7 @@ import { stallBlock } from './resume-gate.mjs';
 import { contradiction } from './retry-branch.mjs';
 
 /**
- * @param {{ config: object, tracker: object, only?: number|null, retry?: boolean, resume?: boolean, hasBranch?: (n: number) => boolean, resumeCheck?: (n: number) => ({ state: string, reason: string|null }|null), stalled?: (n: number) => ({ turns: number, minutes: number, cost: number }|null), recovery?: { issue: number, kind: string, command: string|null, line: string|null }|null }} input
+ * @param {{ config: object, tracker: object, only?: number|null, retry?: boolean, resume?: boolean, canAsk?: boolean, hasBranch?: (n: number) => boolean, resumeCheck?: (n: number) => ({ state: string, reason: string|null }|null), stalled?: (n: number) => ({ turns: number, minutes: number, cost: number }|null), recovery?: { issue: number, kind: string, command: string|null, line: string|null }|null }} input
  *   `tracker` is the files backend; `hasBranch` says whether a build already left a branch for the issue (for `--retry` and `--resume`).
  *   `recovery` is the answer of recovery.mjs for `only`: with no flag it chooses between resuming and building again, and otherwise its line is
  *   said. A retry of an issue with a branch is planned like any other: `go-plan.mjs` asks before the branch is deleted.
@@ -22,7 +22,7 @@ import { contradiction } from './retry-branch.mjs';
  *   no task and no limit of the configuration is higher than the one `stalled` recorded.
  * @returns {{ decisions: object[], summary: Record<string, number> }}
  */
-export function planFiles({ config, tracker, only = null, retry = false, resume = false, hasBranch = () => false, resumeCheck = () => null, stalled = () => null, recovery = null }) {
+export function planFiles({ config, tracker, only = null, retry = false, resume = false, canAsk = false, hasBranch = () => false, resumeCheck = () => null, stalled = () => null, recovery = null }) {
   const names = resolveLabelNames(config.labels);
   const issues = tracker.issueList({ state: 'all', fields: 'number,title,body,state,labels' })
     .filter((i) => only === null || i.number === only);
@@ -54,13 +54,23 @@ export function planFiles({ config, tracker, only = null, retry = false, resume 
       if (answer?.state !== 'resume') { refused(answer?.reason, `the branch of the issue cannot be resumed${answer?.reason ? `: ${answer.reason}` : ''}`); continue; }
       const block = stallBlock(stalled(issue.number), config.limits);
       if (block) { out(issue, 'skip', `the last resume finished no task: raise one of ${block.raise.map((k) => `limits.${k}`).join(', ')} in relevo.yml, or split the issue`); continue; }
-    } else if (failed && !retry && chosen !== 'rebuild') { out(issue, 'skip', 'the last build failed, and what follows it could not be read'); continue; }
+    } else if (failed && !retry && chosen !== 'rebuild' && !has(issue, 'ready')) {
+      // (A failed build that was approved again has no recovery: it is built as any approved issue.)
+      // With no --only the recovery was not read, so nothing failed to be read: `go` on the issue reads it and chooses.
+      out(issue, 'skip', only === null ? `the last build failed: /relevo:go ${issue.number} chooses what follows` : 'the last build failed, and what follows it could not be read');
+      continue;
+    }
     if (!failed && !has(issue, 'ready') && !has(issue, 'queued')) { out(issue, 'skip', 'the issue is not approved: apply ready first (go_needs_ready)'); continue; }
 
-    // An issue that was ready and failed is approved again by the person who retries it, so the hash is taken now.
-    if (!failed) {
-      const approval = tracker.approvalCheck(issue.number);
-      if (!approval.ok) { out(issue, 'skip', 'issue changed after ready: approve it again before it is built'); continue; }
+    // Only the text that was approved is built. On a failed build (a retry, a rebuild or a resume) the person approves the text first,
+    // or nothing changes; one with no stored hash has no approval to show, so it is asked about too.
+    const approval = tracker.approvalCheck(issue.number);
+    if (!approval.ok) {
+      if (!failed) { out(issue, 'skip', 'issue changed after ready: approve it again before it is built'); continue; }
+      const why = approval.expected === null ? 'no approval of the text is on record' : 'the text was edited after ready was applied';
+      if (canAsk) out(issue, 'report', `${why}: the person may approve the text as it is now`, { report: 'approve_edited', approval: { edited: 'title or body', approver: null, approved_at: null } });
+      else out(issue, 'skip', `${why}: nothing was deleted or built. Run /relevo:go ${issue.number}${retry ? ' --retry' : ''} where you can answer`);
+      continue;
     }
 
     const full = tracker.issueGet(issue.number);

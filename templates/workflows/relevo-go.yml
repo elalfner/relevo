@@ -166,7 +166,7 @@ jobs:
             body=$(ASSIGNEE="$assignee" node -e 'const e = process.env; console.log(JSON.stringify({assignee: e.ASSIGNEE, issue: e.ISSUE, job_status: e.JOB_STATUS, run: e.RUN_URL}))' \
               | node .relevo-plugin/scripts/render-message.mjs run_failed_early --config relevo.yml) || body=""
           fi
-          [ -n "$body" ] || body="${assignee:+@$assignee }The run failed before it could decide what to do (job status: $JOB_STATUS), so nothing was built. Read the log to see why: $RUN_URL. When the cause is fixed, apply \`relevo:go\` so that the cloud builds it again, or run \`/relevo:go $ISSUE --retry\` on your machine."
+          [ -n "$body" ] || body="${assignee:+@$assignee }The run failed before it could decide what to do (job status: $JOB_STATUS), so nothing was built. Read the log to see why: $RUN_URL. When the cause is fixed, apply \`relevo:go\` so that the cloud builds it again, or run \`/relevo:go $ISSUE\` on your machine."
           gh issue comment "$ISSUE" --body "$body"
 
       # A runner may keep its workspace between jobs (a self-hosted one does): remove what this job added to it.
@@ -822,7 +822,7 @@ jobs:
           if [ -z "$body" ]; then
             kept=""
             [ "$RESCUE_STATE" = "kept" ] && kept=" The work done before the stop was kept on the branch \`$RESCUE_BRANCH\`."
-            body="${assignee:+@$assignee }The run ended without an outcome (job status: $JOB_STATUS), so nothing was built or reported.$kept Read the log to see why: $RUN_URL. When the cause is fixed, apply \`relevo:go\` so that the cloud builds it again, or run \`/relevo:go $ISSUE --retry\` on your machine."
+            body="${assignee:+@$assignee }The run ended without an outcome (job status: $JOB_STATUS), so nothing was built or reported.$kept Read the log to see why: $RUN_URL. When the cause is fixed, apply \`relevo:go\` so that the cloud builds it again, or run \`/relevo:go $ISSUE\` on your machine."
           fi
           # Where to look: the summary of the run page holds the trimmed transcript (it needs read access to the repository).
           if [ "$TRANSCRIPT_SAVED" = "true" ]; then

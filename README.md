@@ -81,7 +81,7 @@ relevo install
 - `in-review`, to continue it: `/relevo:review <n>` · the assignee
 - `pr-open`, after someone other than the author approves: `/relevo:ship <n>` · whoever merges
 - `needs-spec`: `/relevo:issue <n>` · the spec writer
-- `build-failed`, when QA rejected the work: `/relevo:fix <n>` · the assignee
+- `build-failed`: `/relevo:go <n>`, which chooses how it continues · the assignee
 - `changes-requested`: `/relevo:fix <n>` · the author
 - `needs-reviewer`: no command, assign a reviewer or ask someone to take it · the spec writer
 

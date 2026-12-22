@@ -38,21 +38,21 @@ const refuse = (message, extra = {}) => ({ state: 'refuse', message, ...extra })
 function refusalFor({ issue, violations, findings }) {
   const hard = violations.find((v) => v.tier === 'hard');
   if (hard) {
-    return refuse(`#${issue} cannot be resumed: the stranded work includes the protected path ${hard.path} (${hard.rule}), which no run may change and no Allow-paths: line allows. A person makes that edit on the base branch and reverts the change in the worktree before running /relevo:go ${issue} --resume again. Nothing was changed`, { path: hard.path, reason: 'protected path' });
+    return refuse(`#${issue} cannot be resumed: the stranded work includes the protected path ${hard.path} (${hard.rule}), which no run may change and no Allow-paths: line allows. A person makes that edit on the base branch and reverts the change in the worktree before running /relevo:go ${issue} again. Nothing was changed`, { path: hard.path, reason: 'protected path' });
   }
   const restricted = violations.find((v) => v.tier === 'restricted');
   if (restricted) {
-    return refuse(`#${issue} cannot be resumed: the stranded work includes the restricted file ${restricted.path}. Such a file is never adopted: remove it from the worktree and run /relevo:go ${issue} --resume again. The worktree was left as it is`, { path: restricted.path, reason: 'restricted file' });
+    return refuse(`#${issue} cannot be resumed: the stranded work includes the restricted file ${restricted.path}. Such a file is never adopted: remove it from the worktree and run /relevo:go ${issue} again. The worktree was left as it is`, { path: restricted.path, reason: 'restricted file' });
   }
   const finding = findings[0];
   if (finding) {
     const what = finding.kind === 'marker' ? 'a temporary marker' : 'a possible credential';
-    return refuse(`#${issue} cannot be resumed: ${finding.file ?? 'a file'}:${finding.line} holds ${what}. Such a file is never adopted: take it out of the worktree and run /relevo:go ${issue} --resume again. The worktree was left as it is`, { path: finding.file ?? null, reason: what });
+    return refuse(`#${issue} cannot be resumed: ${finding.file ?? 'a file'}:${finding.line} holds ${what}. Such a file is never adopted: take it out of the worktree and run /relevo:go ${issue} again. The worktree was left as it is`, { path: finding.file ?? null, reason: what });
   }
   const outside = violations.filter((v) => v.tier === 'scope' || v.tier === 'soft');
   if (outside.length > 0) {
     const lines = outside.map((v) => `Allow-paths: ${v.path}`);
-    return refuse(`#${issue} cannot be resumed: the stranded work includes ${outside.map((v) => v.path).join(', ')}, which the issue does not allow (${outside[0].tier === 'soft' ? 'a dependency file' : 'outside the platform'}). Add the line${lines.length > 1 ? 's' : ''} ${lines.map((l) => `\`${l}\``).join(', ')} with /relevo:issue ${issue} and run /relevo:go ${issue} --resume again. The worktree was left as it is`, { path: outside[0].path, reason: outside[0].tier === 'soft' ? 'dependency file' : 'outside the platform' });
+    return refuse(`#${issue} cannot be resumed: the stranded work includes ${outside.map((v) => v.path).join(', ')}, which the issue does not allow (${outside[0].tier === 'soft' ? 'a dependency file' : 'outside the platform'}). Add the line${lines.length > 1 ? 's' : ''} ${lines.map((l) => `\`${l}\``).join(', ')} with /relevo:issue ${issue} and run /relevo:go ${issue} again. The worktree was left as it is`, { path: outside[0].path, reason: outside[0].tier === 'soft' ? 'dependency file' : 'outside the platform' });
   }
   return refuse(`#${issue} cannot be resumed: the safe commit refused the stranded work. The worktree was left as it is`);
 }

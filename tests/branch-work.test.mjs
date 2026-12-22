@@ -48,7 +48,8 @@ test('the script exits 1 for a specification-only branch and 0 for one with code
   const spec = repoWithBranch([`${DIR}/tasks.md`]);
   const r1 = spawnSync('node', [CLI, '--base', 'dev', '--change', '31-summary'], { cwd: spec, encoding: 'utf8' });
   assert.equal(r1.status, 1);
-  assert.match(r1.stderr, /relevo:ready/);
+  assert.match(r1.stderr, /\/relevo:go 31 --retry starts over/);
+  assert.doesNotMatch(r1.stderr, /delete the remote|relevo:ready/);
   const code = repoWithBranch([`${DIR}/tasks.md`, 'lib/main.dart']);
   const r2 = spawnSync('node', [CLI, '--base', 'dev', '--change', '31-summary'], { cwd: code, encoding: 'utf8' });
   assert.equal(r2.status, 0);

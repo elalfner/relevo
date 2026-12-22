@@ -54,7 +54,7 @@ test('--resume adopts the stranded work, or refuses before claiming and leaves t
   const refused = node('go-plan.mjs', '--place', 'local', '--only', '1', '--resume', '--claim');
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /\.relevo\/stacks\/x\.md/);
-  assert.match(refused.stderr, /reverts the change in the worktree before running \/relevo:go 1 --resume again/);
+  assert.match(refused.stderr, /reverts the change in the worktree before running \/relevo:go 1 again/);
   assert.deepEqual(labelsOf(), ['relevo:build-failed']);
   assert.ok(existsSync(join(wt, 'src/counter.txt')) && existsSync(join(wt, '.relevo/stacks/x.md')), 'the worktree stays as it is');
 

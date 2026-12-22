@@ -101,6 +101,9 @@ export function branchHolder({ branch, runner, base = null, local = false }) {
   const messages = [`the branch ${branch} is checked out in another worktree: ${other.path}. Work there, or remove that worktree (git worktree remove "${other.path}") and run this again`];
   if (found.removable) messages.push(`that worktree holds nothing that is not on the remote: it can be removed with git worktree remove "${other.path}"`);
   else messages.push(`that worktree cannot be removed yet: ${found.reasons.join('; ')}`);
-  if (found.holds === 'spec-only' || found.holds === 'empty') messages.push('the branch holds only the specification: there is nothing to review or correct in it; delete the remote branch and build the issue again');
+  if (found.holds === 'spec-only' || found.holds === 'empty') {
+    const issue = /^feature\/(\d+)-/.exec(branch)?.[1] ?? '<issue>';
+    messages.push(`the branch holds only the specification: there is nothing to review or correct in it; once no other worktree holds it, /relevo:go ${issue} --retry asks once, deletes it and builds from the beginning`);
+  }
   return { status: EXIT.held, holder: other.path, ...found, messages };
 }

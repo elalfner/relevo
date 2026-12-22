@@ -11,6 +11,11 @@ Today the decision is split: `scripts/lib/next-step.mjs` (18 `build-failed` vari
 - Branch facts: absent -> rebuild; `resumeState` = resume, or stranded work -> resume; tip `wip: rejected by QA`, or finished work (a `feat:` tip), or `changes-requested` -> fix; only the specification, or the text of the issue changed -> retry; a commit not of Relevo, or a fact unreadable -> undecided.
 - Existing `build-failed` reasons that need a person first (toolchain, restricted, schema, protected path, missing input) keep their explanation; the command they end with is the one of the recovery, so `--retry` in their wording becomes `/relevo:go <n>`.
 
+## Corrections after QA
+
+- The failure comment may show a command, but only the recovery's: the earlier wording, "never what to do", was about what the recovery reads from the comment (D3).
+- `--retry` on an issue whose text changed after `ready` asks the person to approve the current text before it deletes or builds anything (decided by the person on 2026-12-21).
+
 ## Assumptions
 
 - The requirements of `go`, `status` and `issue-lifecycle` that only word a recovery are read as superseded by the `recovery` capability where they differ.

@@ -219,18 +219,18 @@ test('Scenario: Failed because the branch already exists with implementation com
   assert.match(text, /Your next step: \/relevo:fix 31/);
 });
 
-test('Scenario: Failed because the branch already exists with only the specification - delete it and build again with go', () => {
+test('Scenario: Failed because the branch already exists with only the specification - the retry that asks and deletes it', () => {
   const text = renderMessage('build_failed', { ...FAILED, branch_state: 'existing', recovery: 'delete-branch' });
   assert.match(text, /already existed on the remote/);
-  assert.match(text, /Your next step: the branch holds only the specification: delete the remote branch \(`git push origin --delete feature\/31-summary`\), then apply relevo:go so that the cloud builds it again, or run \/relevo:go 31 --retry on your machine\./);
-  assert.doesNotMatch(text, /\/relevo:fix/);
+  assert.match(text, /Your next step: \/relevo:go 31 --retry \(the branch holds only the specification: it asks you once, deletes the branch and builds from the beginning\)/);
+  assert.doesNotMatch(text, /\/relevo:fix|git push/);
 });
 
 test('the same recoveries in Spanish', () => {
   const fix = renderMessage('build_failed', { ...FAILED, branch_state: 'existing', recovery: 'fix' }, 'es');
   assert.match(fix, /ya existía en el remoto, así que no se tocó/);
   assert.match(fix, /Tu siguiente paso: \/relevo:fix 31/);
-  assert.match(renderMessage('build_failed', { ...FAILED, branch_state: 'existing', recovery: 'delete-branch' }, 'es'), /borra la rama remota \(`git push origin --delete feature\/31-summary`\), luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta \/relevo:go 31 --retry en tu máquina/);
+  assert.match(renderMessage('build_failed', { ...FAILED, branch_state: 'existing', recovery: 'delete-branch' }, 'es'), /Tu siguiente paso: \/relevo:go 31 --retry \(la rama solo tiene la especificación: te pregunta una vez, borra la rama/);
 });
 
 test('branch_state unsafe is the same as the older pushed: false, and now names a protected path too', () => {
@@ -246,11 +246,11 @@ test('a plain failed build is unchanged: pushed branch and the fix command', () 
   assert.match(text, /Your next step: \/relevo:fix 31$/);
 });
 
-test('Scenario: Failure between the specification and the build - the branch is pushed, holds only the specification and names the deletion, not fix', () => {
-  for (const [language, command] of [['en', /delete the remote branch \(`git push origin --delete feature\/31-summary`\)/], ['es', /borra la rama remota \(`git push origin --delete feature\/31-summary`\)/]]) {
+test('Scenario: Failure between the specification and the build - the branch is pushed, holds only the specification and names the retry, not fix', () => {
+  for (const language of ['en', 'es']) {
     const text = renderMessage('build_failed', { ...FAILED, finding: 'profile not resolved', reason: 'profile not resolved', branch_state: 'pushed', recovery: 'delete-branch' }, language);
-    assert.match(text, command);
-    assert.doesNotMatch(text, /\/relevo:fix/);
+    assert.match(text, /\/relevo:go 31 --retry/);
+    assert.doesNotMatch(text, /\/relevo:fix|git push origin --delete/);
   }
 });
 
@@ -260,9 +260,9 @@ test('Scenario: Failure after work was kept - the next step is still the one for
   assert.doesNotMatch(text, /git push origin --delete/);
 });
 
-test('build_failed rejects an unknown branch state and an existing branch without a recovery', () => {
+test('build_failed rejects an unknown branch state and reason, and an existing branch with nothing read about it names go', () => {
   assert.throws(() => renderMessage('build_failed', { ...FAILED, branch_state: 'gone' }), /unknown branch_state "gone"/);
-  assert.throws(() => renderMessage('build_failed', { ...FAILED, branch_state: 'existing' }), /needs "recovery"/);
+  assert.match(renderMessage('build_failed', { ...FAILED, branch_state: 'existing' }), /Your next step: \/relevo:go 31 \(it chooses what follows/);
   assert.throws(() => renderMessage('build_failed', { ...FAILED, branch_state: 'existing', recovery: 'burn' }), /unknown reason "burn"/);
 });
 
@@ -852,20 +852,20 @@ test('Scenario: A note from the bugs lens - the hand-off names the lens, shows h
 
 const PARTIAL = { ...FAILED, branch_state: 'unsafe', reason: 'outside the platform', finding: 'docs/x.md  outside the platform', pushed_groups: '1-3', refused_group: 4, of_groups: 4, refused_path: 'docs/x.md', refused_reason: 'outside the platform', allow_line: 'Allow-paths: docs/x.md' };
 
-test('Scenario: Group 4 of 4 refused after three pushed - the comment names the groups, the path and /relevo:fix', () => {
+test('Scenario: Group 4 of 4 refused after three pushed - the comment names the groups, the path and go, which continues', () => {
   const en = renderMessage('build_failed', PARTIAL);
   assert.match(en, /groups 1-3 of 4 pushed as checkpoints; group 4 was NOT pushed/);
   assert.match(en, /uncommitted in the worktree of the run/);
   assert.match(en, /Refused path: docs\/x\.md \(outside the platform\)/);
   assert.match(en, /Allow-paths: docs\/x\.md/);
-  assert.match(en, /Your next step: \/relevo:fix 31/);
-  assert.doesNotMatch(en, /--retry|nothing was pushed|BRANCH.*NOT pushed|was NOT pushed \(a possible/);
+  assert.match(en, /Your next step: \/relevo:go 31 \(/);
+  assert.doesNotMatch(en, /--retry|relevo:fix|nothing was pushed|BRANCH.*NOT pushed|was NOT pushed \(a possible/);
   const es = renderMessage('build_failed', PARTIAL, 'es');
   assert.match(es, /subidos como checkpoints los grupos 1-3 de 4; el grupo 4 NO se subió/);
   assert.match(es, /Ruta rechazada: docs\/x\.md/);
   assert.match(es, /Allow-paths: docs\/x\.md/);
-  assert.match(es, /Tu siguiente paso: \/relevo:fix 31/);
-  assert.doesNotMatch(es, /--retry|no se subió nada/);
+  assert.match(es, /Tu siguiente paso: \/relevo:go 31 \(/);
+  assert.doesNotMatch(es, /--retry|relevo:fix|no se subió nada/);
 });
 
 test('Scenario: The first checkpoint is refused - nothing was pushed, so the comment is the one it always was', () => {
@@ -876,12 +876,12 @@ test('Scenario: The first checkpoint is refused - nothing was pushed, so the com
   assert.doesNotMatch(en, /\/relevo:fix/);
 });
 
-test('Scenario: A refusal that no Allow-paths line can fix - no Allow-paths line, still fix for the pushed groups', () => {
+test('Scenario: A refusal that no Allow-paths line can fix - no Allow-paths line, still go for the pushed groups', () => {
   const { allow_line, ...restricted } = { ...PARTIAL, reason: 'restricted file in the diff', refused_path: '.env', refused_reason: 'restricted file' };
   const en = renderMessage('build_failed', restricted);
   assert.doesNotMatch(en, /Allow-paths/);
   assert.match(en, /Refused path: \.env \(restricted file\)/);
-  assert.match(en, /Your next step: \/relevo:fix 31/);
+  assert.match(en, /Your next step: \/relevo:go 31 \(/);
 });
 
 test('a partial push after a protected-path refusal does not claim that nothing was pushed', () => {
@@ -1074,7 +1074,7 @@ test('a restricted file, a marker or a credential in the first checkpoint is nev
 test('without the stranded mark (a cloud run) the comment stays as it is, and a partial push still wins', () => {
   const { stranded, ...cloud } = STRANDED;
   assert.match(renderMessage('build_failed', cloud), /nothing was pushed, so there is no branch to fix/);
-  assert.match(renderMessage('build_failed', { ...STRANDED, pushed_groups: '1-2' }), /Your next step: \/relevo:fix 31/);
+  assert.match(renderMessage('build_failed', { ...STRANDED, pushed_groups: '1-2' }), /Your next step: \/relevo:go 31 \(the pushed groups are on the branch/);
 });
 
 test('Scenario: What is missing is a list - one point per line, in both languages, with a ";" inside a point kept whole', () => {

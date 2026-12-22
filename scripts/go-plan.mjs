@@ -17,11 +17,12 @@
 //           With --input the file may give it as `recovery: { issue, kind, command, line }`.
 // --retry   with --only N: plans the issue N, which must be `build-failed`, as if the person who runs this (the user of `gh`) had made it
 //           `ready`; the claim moves it from `build-failed` to `building`. It never adds `ready`, so the cloud does not start. When the issue
-//           has a branch (local in a files project) and the gates pass, the decision is a `report` `confirm_delete` with `branch` and nothing
-//           changes. A branch needs `--place local --can-ask`: in a run nobody watches, or on the web, none is deleted and the message says so.
+//           has a branch (on the remote or on this machine; local only in a files project) and the gates pass, the decision is a `report`
+//           `confirm_delete` with `branch` and nothing changes. A branch that a worktree holds stops the retry with its folder. A branch needs
+//           `--place local --can-ask`: in a run nobody watches, or on the web, none is deleted and the message says so.
 //           With --input the person is `retry_by` of the file and the branch is not looked for.
-// --confirm-delete <branch>  with --retry, after the person said yes: deletes that branch of that issue, and no other, once the gates pass,
-//           and plans the retry (claiming it with --claim).
+// --confirm-delete <branch>  with --retry, after the person said yes: deletes that branch of that issue (remote and local), and no other,
+//           once the gates pass, and plans the retry (claiming it with --claim).
 // --resume  with --only N: continues the `build-failed` issue N from its branch (a build that stopped at a limit or was cut), as if the person
 //           who runs this had made it `ready`; the claim moves it from `build-failed` to `building`. The branch must be one that the resume
 //           check accepts, and a resume that finished no task needs a higher limit in relevo.yml first. Otherwise nothing changes and the
@@ -30,6 +31,8 @@
 // --can-ask with --place local, for an interactive session where the person can answer: a `ready`, `queued` or `blocked` issue whose title or
 //           body was edited after `ready`, and a person who may approve issues, is reported as `approve_edited` (with `approval`: who approved
 //           and when, what was edited and when) and nothing changes, so the skill asks. Without the flag the approval is withdrawn as before.
+//           The same question is asked about a `build-failed` issue that is recovered (a retry, a rebuild or a resume), before any branch is
+//           deleted; when nobody can be asked it is reported as `retry_edited` and nothing changes.
 //           It is ignored in the cloud and where only the last change of the whole issue is known (a session on the web).
 // --apply   carries out every decision except `start` (labels, assignees, comments).
 // --claim   also carries out the `start` decision of the issue given by --only (marks it as building).
@@ -48,7 +51,8 @@ import { applyDecisions, gather, readLastEdited, realGh, realGhLinks } from './l
 import { planGo, withoutCredential } from './lib/plan.mjs';
 import { resolveLabelNames } from './lib/labels.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
-import { askToDelete, contradiction, deleteBranch, issueBranches, unwatchedRetry, webRetry } from './lib/retry-branch.mjs';
+import { askToDelete, contradiction, deleteBranch, heldBranch, issueBranches, retryableBranches, unwatchedRetry, webRetry, worktreeHolding } from './lib/retry-branch.mjs';
+import { isUnattended } from './lib/next-step.mjs';
 import { recoveryOf } from './lib/recovery-facts.mjs';
 import { branchOf as remoteBranchOf, resumeCheckFor } from './lib/resume-lookup.mjs';
 import { latestStalled } from './lib/stalled-marker.mjs';
@@ -99,18 +103,24 @@ const recoveryFor = (issue, { gh = null, repo = null } = {}) => {
   return { issue, kind, command, line };
 };
 
-// What `--retry` does with a branch: it is asked about first, and deleted only with the yes that names it.
+// What `--retry` does with a branch: it is asked about first, and deleted only with the yes that names it. A run nobody watches
+// has nobody to ask, whatever its flags say.
+const canAskRetry = place === 'local' && flag('can-ask') && !isUnattended(process.env);
 const confirmed = arg('confirm-delete');
 if (flag('confirm-delete') && (!confirmed || !flag('retry'))) fail('--confirm-delete needs --retry and the name of the branch the person said yes to');
 const retryBranches = (issue, local) => {
   let branches;
   try {
-    branches = issueBranches({ issue, local });
+    branches = retryableBranches({ issue, local });
   } catch {
     return fail(`could not look for the branch of the issue${local ? '' : ' on the remote: check the connection and run it again'}`);
   }
-  if (branches.length > 0 && (place !== 'local' || !flag('can-ask'))) fail(unwatchedRetry({ issue, branch: branches[0] }));
+  if (branches.length > 0 && !canAskRetry) fail(unwatchedRetry({ issue, branch: branches[0] }));
   if (confirmed !== undefined && branches.length > 0 && !branches.includes(confirmed)) fail(`the branch of #${issue} is ${branches.join(', ')}, not ${confirmed}: nothing was deleted`);
+  for (const branch of branches) {
+    const folder = worktreeHolding({ branch });
+    if (folder) fail(heldBranch({ issue, branch, folder }));
+  }
   return branches;
 };
 // The branch is deleted only when the gates let the retry start.
@@ -150,7 +160,7 @@ if (config.tracker === 'files') {
       return { state: 'existing', reason: `the branch could not be read: ${String(error?.message ?? error).split('\n')[0].slice(0, 160)}` };
     }
   };
-  let result = planFiles({ config, tracker, recovery, only: Number.isInteger(only) ? only : null, retry: flag('retry'), resume: resumeFiles, hasBranch: (n) => (strandedFiles && n === only) || branchOf(n), resumeCheck, stalled: (n) => latestStalled(tracker.commentsList(n).map((c) => ({ user: { type: 'Bot' }, body: c.body }))) });
+  let result = planFiles({ config, tracker, recovery, only: Number.isInteger(only) ? only : null, retry: flag('retry'), resume: resumeFiles, hasBranch: (n) => (strandedFiles && n === only) || branchOf(n), canAsk: canAskRetry, resumeCheck, stalled: (n) => latestStalled(tracker.commentsList(n).map((c) => ({ user: { type: 'Bot' }, body: c.body }))) });
   if (strandedFiles) assessStrandedDecision(result.decisions.find((d) => d.issue === only), strandedFiles);
   if (flag('retry')) result = settleBranch(result, { issue: only, branches, local: true });
   if (flag('apply') || flag('claim')) result.applied = applyFiles(result.decisions, { tracker, includeStart: flag('claim') });
@@ -191,6 +201,7 @@ let resume = null;
 let person = null;
 let strandedGithub = null;
 let branches = [];
+let failedBuild = false;
 if (arg('input')) {
   state = JSON.parse(readFileSync(arg('input') === '-' ? 0 : arg('input'), 'utf8'));
   state.running = [...(state.running ?? []), ...running];
@@ -220,6 +231,7 @@ if (arg('input')) {
   const names = resolveLabelNames(config.labels);
   const target = state.issues.find((i) => i.number === onlyArg);
   const failed = Boolean(target?.labels.includes(names['build-failed']));
+  failedBuild = failed;
   const asked = place === 'cloud' ? failed && target.labels.includes(names.go) : failed || Boolean(target?.labels.includes(names['changes-requested']));
   let recovery = null;
   if (retry === null && asked) {
@@ -234,12 +246,14 @@ if (arg('input')) {
   }
   const resuming = resume !== null || (place === 'local' && recovery?.kind === 'resume');
   const wantsBranch = failed && ((place === 'cloud' && target.labels.includes(names.go)) || resuming);
-  // The issue about to be claimed: when its body was last edited. A failure is passed on as it is, so nothing is built.
-  // On the web a resume is not held to it: the failed build left a comment, so "nothing changed" would always refuse; the hash on the branch is compared instead.
-  if (Number.isInteger(onlyArg) && !(resuming && isRemote(process.env))) state.last_edited = { [onlyArg]: readLastEdited({ gh: realGh, repo, number: onlyArg }) };
   // Stranded work comes before the branch on the remote: a refused first checkpoint pushed nothing, or only the specification, so the
   // resume check would say `absent` or `existing`. The work itself is assessed once the planner has the decision (below).
   if (wantsBranch && resuming) strandedGithub = strandedOf(onlyArg, true);
+  // The issue about to be claimed: when its body was last edited. A failure is passed on as it is, so nothing is built.
+  // On the web a resume from a branch is not held to it: the failed build left a comment, so "nothing changed" would always refuse; the hash
+  // on the branch is compared instead. Stranded work has no such hash, and a `--resume` of an issue that did not fail has no branch check.
+  const hashOnBranch = resuming && failed && !strandedGithub && isRemote(process.env);
+  if (Number.isInteger(onlyArg) && !hashOnBranch) state.last_edited = { [onlyArg]: readLastEdited({ gh: realGh, repo, number: onlyArg }) };
   if (wantsBranch && strandedGithub) {
     target.has_branch = true;
     target.resume_check = { state: 'resume', reason: null, stranded: true };
@@ -272,7 +286,7 @@ if (arg('input')) {
 // A state file may give the minutes of the recent builds as `recent_builds` (gather reads them itself from the workflow runs).
 if (state.recent_builds !== undefined) state.recentBuilds = state.recent_builds;
 const edits = state.last_edited ?? null;
-let result = planGo({ config, repo, ...state, retry, resume, place, person, edits, only: place === 'local' && Number.isInteger(onlyArg) ? onlyArg : null, canAsk: flag('can-ask') });
+let result = planGo({ config, repo, ...state, retry, resume, place, person, edits, only: place === 'local' && Number.isInteger(onlyArg) ? onlyArg : null, canAsk: retry === null && !failedBuild ? flag('can-ask') : canAskRetry });
 // `--credential false`: the workflow found no model credential, so nothing may be claimed for a cloud build.
 if (arg('credential') === 'false') {
   result.decisions = withoutCredential(result.decisions, state.issues, config.labels);

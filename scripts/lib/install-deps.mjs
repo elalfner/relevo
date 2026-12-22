@@ -97,7 +97,7 @@ export function prepareDependencies({ issue, worktree, config, pluginRoot, issue
   // A session on the web builds only with --here, and this stop is the way out of a build that cannot run there: the cloud or a machine.
   const again = isRemote(env)
     ? `nothing was claimed: apply the \`go\` label to #${issue} so that the cloud builds it, or build it with /relevo:go ${issue} in a session on your own machine`
-    : `build #${issue} again with /relevo:go ${issue} (add --retry when the issue is build-failed)`;
+    : `build #${issue} again with /relevo:go ${issue}: with no flag it chooses how a failed build continues`;
   if (plan.action === 'stop') return { status: 'stop', messages: [`the build stops before the developer runs: ${plan.reason}`, again] };
   const done = installDependencies({ plan, folder, capture, unlink });
   if (!done.ok) return { status: 'stop', messages: [...done.messages, 'the build stops before the developer runs; nothing was spent on the model', again] };

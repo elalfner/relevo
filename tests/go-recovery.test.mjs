@@ -91,7 +91,7 @@ chmodSync(join(bin, 'gh'), 0o755);
 const dir = join(scratch, 'project');
 mkdirSync(dir);
 const env = {
-  ...process.env, PATH: `${bin}:/usr/bin:/bin`, HOME: scratch, GITHUB_REPOSITORY: '', GH_TOKEN: '',
+  ...process.env, PATH: `${bin}:/usr/bin:/bin`, HOME: scratch, GITHUB_REPOSITORY: '', GH_TOKEN: '', GITHUB_ACTIONS: '', RELEVO_UNATTENDED: '', CLAUDE_CODE_REMOTE: '',
   GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null',
 };
 const run = (cmd, args) => spawnSync(cmd, args, { cwd: dir, encoding: 'utf8', env });

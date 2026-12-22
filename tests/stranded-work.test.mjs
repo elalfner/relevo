@@ -65,7 +65,7 @@ test('Scenario: A hard-protected path - the whole adoption is refused with the s
   assert.equal(r.state, 'refuse');
   assert.equal(r.path, '.relevo/stacks/nhost.md');
   assert.match(r.message, /\.relevo\/stacks\/nhost\.md/);
-  assert.match(r.message, /person makes that edit on the base branch and reverts the change in the worktree before running \/relevo:go 7 --resume again/);
+  assert.match(r.message, /person makes that edit on the base branch and reverts the change in the worktree before running \/relevo:go 7 again/);
 });
 
 test('Scenario: A restricted file, a marker or a credential is never adopted', () => {

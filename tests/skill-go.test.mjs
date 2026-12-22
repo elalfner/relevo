@@ -114,7 +114,7 @@ test('Scenario: No documentation section - no task and nothing else is documente
 });
 
 test('Scenario: the skill runs the shared scripts for the rules that must not vary', () => {
-  ['preflight.mjs', 'issue-hash.mjs', 'branch-state.mjs', 'spec-ready.mjs', 'commit-change.mjs', 'next-step.mjs']
+  ['preflight.mjs', 'issue-hash.mjs', 'recovery.mjs', 'spec-ready.mjs', 'commit-change.mjs', 'next-step.mjs']
     .forEach((s) => assert.match(body, new RegExp(`scripts/${s.replace('.', '\\.')}`), `the skill does not run ${s}`));
   ['intent-to-add.mjs', 'validation-gate.mjs', 'receipt-check.mjs', 'lens-plan.mjs', 'qa-aggregate.mjs']
     .forEach((s) => assert.match(ref, new RegExp(`scripts/${s.replace('.', '\\.')}`), `the procedure of QA does not run ${s}`));
@@ -183,11 +183,11 @@ test('Scenario: The profile cannot be resolved - it is resolved before the speci
   assert.match(body, /`profile not resolved`[^\n]*nothing is committed or pushed/);
 });
 
-test('Scenario: A failure that leaves only the specification on the pushed branch gives the recovery delete-branch', () => {
+test('Scenario: The failure comment of a build shows the recovery\'s command - the failure path reads it and judges no branch', () => {
   const failure = body.slice(body.indexOf("Anything you cannot recover from ends here"), body.indexOf("### 1. Plan and claim"));
-  assert.match(failure, /scripts\/branch-state\.mjs <base> <branch> <change_id>/);
-  assert.match(failure, /`spec-only`[^\n]*`recovery` `delete-branch`/);
-  assert.match(failure, /never `fix`/);
+  assert.match(failure, /render-message\.mjs build_failed --read-recovery/);
+  assert.match(body, /give no `recovery` and do not judge what the branch holds/);
+  assert.doesNotMatch(body, /branch-state\.mjs <base> <branch>|`delete-branch`|git branch -D <branch>/);
 });
 
 test('Scenario: A hand-off leaves the branch free in a worktree that go did not create, and a failure keeps it', () => {
@@ -342,7 +342,7 @@ test('a restricted file versioned on the base branch is reported as that, not as
 });
 
 test('Scenario: Local flag with retry - the skill passes --retry to go-local.mjs and to the planner', () => {
-  assert.match(body, /go-local\.mjs <issue>` \(with `--retry` or `--resume` when `\$ARGUMENTS` has it\)/);
+  assert.match(body, /go-local\.mjs <issue>` \(with `--retry` or `--resume` when `\$ARGUMENTS` has it; with `--retry`, only after the confirmation/);
   assert.match(body, /\*\*When `\$ARGUMENTS` has `--retry`\*\*/);
   assert.match(body, /--only <issue> --place local --retry --apply --claim/);
   assert.match(body, /report `confirm_delete` and `branch`, and nothing was changed/);
@@ -351,7 +351,6 @@ test('Scenario: Local flag with retry - the skill passes --retry to go-local.mjs
 
 test('the failure for a versioned restricted file takes the recovery restricted, which no command fixes', () => {
   assert.match(text, /`recovery` `restricted`/);
-  assert.match(text, /fix\|delete-branch\|restricted/);
 });
 
 test('Scenario: the interface rules are selected after the specification and given to each agent with the line it needs', () => {
@@ -830,9 +829,9 @@ test('Scenario: the QA reference launches the bugs lens with the others, gives i
   assert.match(body, /`relevo:qa-bugs`/);
 });
 
-test('Scenario: a refused checkpoint after pushed ones - the failure path passes the groups and recommends fix, not --retry', () => {
-  ['pushed_groups', 'refused_group', 'of_groups', 'refused_path', 'allow_line', 'Allow-paths: <path>', '`partial`', '/relevo:fix <issue>'].forEach((s) => assert.ok(text.includes(s), `the failure path must mention ${s}`));
-  assert.match(text, /never `\/relevo:go <issue> --retry`/);
+test('Scenario: a refused checkpoint after pushed ones - the failure path passes the groups and words no command of its own', () => {
+  ['pushed_groups', 'refused_group', 'of_groups', 'refused_path', 'allow_line', 'Allow-paths: <path>', '`partial`'].forEach((s) => assert.ok(text.includes(s), `the failure path must mention ${s}`));
+  assert.match(text, /its next step is the one of the recovery/);
   assert.match(text, /stay uncommitted in the worktree/);
   assert.match(text, /a restricted file, a credential, a temporary marker or a protected path of the hard tier get no `allow_line`/);
 });
@@ -875,10 +874,10 @@ test('Scenario: Files project - the skill and its agents read the local base, wi
   }
 });
 
-test('Scenario: Files project - messages are rendered with local true and a delete-branch recovery names the local branch', () => {
+test('Scenario: Files project - messages are rendered with local true and nobody is told to delete a branch by hand', () => {
   const section = body.split('## Files project')[1].split('\n## ')[0];
   assert.match(section, /"local": true/);
-  assert.match(section, /git branch -D <branch>/);
+  assert.doesNotMatch(section, /git branch -D/);
 });
 
 test('Scenario: Resume - the skill plans --resume like a retry, keeps the branch, and records and checks the progress of a resumed run (resume-a-cut-build)', () => {

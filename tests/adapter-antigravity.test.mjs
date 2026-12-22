@@ -84,6 +84,13 @@ test('Scenario: The Claude Code worktree instructions of go do not reach the Ant
   assert.match(go, /Workspace: 'share'/);
 });
 
+test('Scenario: The recovery of a failed build reaches the Antigravity go skill', () => {
+  const go = file('skills/go/SKILL.md').content;
+  assert.match(go, /\*\*The recovery of a failed build\.\*\* Before the builder or `go-local\.mjs`, run `node [^`]+\/scripts\/recovery\.mjs --issue <issue>/);
+  assert.match(go, /with `--retry`, only after the confirmation of "With `--local --retry`" in step 1/);
+  assert.match(go, /`--resume --can-ask` for a resume/);
+});
+
 test('a label that looks like an agent name is not renamed', () => {
   const text = adaptText('labels relevo:build-failed and relevo:built; agents relevo:dev and relevo:qa.', { pluginDir });
   assert.equal(text, 'labels relevo:build-failed and relevo:built; agents relevo-dev and relevo-qa.');

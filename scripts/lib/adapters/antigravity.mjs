@@ -20,11 +20,13 @@ Call \`relevo-dev\` (a group of tasks in build mode, a correction in fix mode, a
 `;
 
 const WHERE_RUNS_HEADING = '## Where it runs';
-const WHERE_RUNS_FOR_ANTIGRAVITY = (pluginDir) => `${WHERE_RUNS_HEADING}
+// The paragraph about the recovery of a failed build is the one of the skill, so that the two cannot drift.
+const RECOVERY_PARAGRAPH = /^\*\*The recovery of a failed build\.\*\*.*$/m;
+const WHERE_RUNS_FOR_ANTIGRAVITY = (pluginDir, recovery) => `${WHERE_RUNS_HEADING}
 
 In the cloud the workflow starts this skill with the decision already made. A person can also start it on their machine: \`node ${pluginDir}/scripts/go-local.mjs <issue>\` runs it in a separate git worktree, with the same limits and tool lists as the workflow, and removes the worktree when it ends cleanly.
-
-**When \`$ARGUMENTS\` has \`--local\`**, do not build in this session: run \`node ${pluginDir}/scripts/go-local.mjs <issue> --agent antigravity\` (forwarding \`--retry\` or \`--resume\` when \`$ARGUMENTS\` has it) as a background command of this session (\`run_command\` with \`WaitMsBeforeAsync: 500\`), then print \`node ${pluginDir}/scripts/go-local.mjs status <issue>\` as the command that shows its progress, say that the build prints a line when something changes, and end your turn. Say no warning about the conversation here. Do not ask again for the progress at intervals and do not poll: Antigravity notifies you when the command ends. When the command ends, report how it ended from what it printed (its result, what the run used, the status), without the person asking, and end that report with the next step as "Report" says, using \`node ${pluginDir}/scripts/next-step.mjs ... --conversation\`, so that it recommends a new conversation when the person has a command to run. The build happens in the process that script starts, in its own worktree and with the closed tool lists, which a plain session does not have, and its progress is kept on this machine, not posted on the issue.
+${recovery ? `\n${recovery}\n` : ''}
+**When \`$ARGUMENTS\` has \`--local\`**, do not build in this session (with \`--retry\`, only after the confirmation of "With \`--local --retry\`" in step 1): run \`node ${pluginDir}/scripts/go-local.mjs <issue> --agent antigravity\` (forwarding \`--retry\` or \`--resume\` when \`$ARGUMENTS\` has it) as a background command of this session (\`run_command\` with \`WaitMsBeforeAsync: 500\`), then print \`node ${pluginDir}/scripts/go-local.mjs status <issue>\` as the command that shows its progress, say that the build prints a line when something changes, and end your turn. Say no warning about the conversation here. Do not ask again for the progress at intervals and do not poll: Antigravity notifies you when the command ends. When the command ends, report how it ended from what it printed (its result, what the run used, the status), without the person asking, and end that report with the next step as "Report" says, using \`node ${pluginDir}/scripts/next-step.mjs ... --conversation\`, so that it recommends a new conversation when the person has a command to run. The build happens in the process that script starts, in its own worktree and with the closed tool lists, which a plain session does not have, and its progress is kept on this machine, not posted on the issue.
 
 **In an interactive Antigravity chat session** (started by hand without \`--decision\` and without \`--local\`), do not switch branches or build directly in this workspace root (multiple chat tabs share this workspace and will collide). First, and only once, print the warning about the conversation without waiting for an answer:
 
@@ -229,8 +231,13 @@ export function adaptText(text, { pluginDir, path = '' }) {
   }
   if (out.includes(WHERE_RUNS_HEADING)) {
     const re = new RegExp(`${WHERE_RUNS_HEADING}\\n\\n[\\s\\S]*?(?=\\n\\n## OpenSpec commands)`);
-    if (!re.test(out)) throw new Error(`"${WHERE_RUNS_HEADING}" block could not be matched: update the Antigravity renderer`);
-    out = out.replace(re, WHERE_RUNS_FOR_ANTIGRAVITY(pluginDir).trimEnd());
+    const block = re.exec(out)?.[0];
+    if (!block) throw new Error(`"${WHERE_RUNS_HEADING}" block could not be matched: update the Antigravity renderer`);
+    const recovery = RECOVERY_PARAGRAPH.exec(block)?.[0];
+    if (path === 'skills/go/SKILL.md' && !recovery) throw new Error('the recovery paragraph of "Where it runs" could not be matched: update the Antigravity renderer');
+    // Antigravity makes its worktree with the builder agent, not with a script.
+    const native = recovery && replaceExact(recovery, /`go-worktree\.mjs create` or `go-local\.mjs`/, 'the builder or `go-local.mjs`', 'the recovery paragraph of "Where it runs"');
+    out = out.replace(re, () => WHERE_RUNS_FOR_ANTIGRAVITY(pluginDir, native).trimEnd());
   }
   if (path === 'skills/go/SKILL.md') out = adaptGo(out, pluginDir);
   else if (path === 'skills/go/references/qa-run.md') out = adaptQaRun(out, pluginDir);

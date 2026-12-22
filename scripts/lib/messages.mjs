@@ -235,13 +235,13 @@ export const CATALOG = {
       'Applied by: @{{actor}}',
     ],
     go_use_fix: [
-      '#{{issue}} failed with work on its branch, so the go label was removed: the work is corrected, not built again.',
-      'Your next step: run `/relevo:fix {{issue}}`; to build from the start instead, delete the remote branch and apply go again.',
+      '#{{issue}} failed and has a branch, so the go label was removed and nothing was built.',
+      '{{next_line}}',
       'Applied by: @{{actor}}',
     ],
     go_resume_stalled: [
       '#{{issue}} was not resumed, so the go label was removed: the last resume stopped at a limit without finishing a task, and no limit is higher than it was.',
-      'Your next step: raise {{limits}} in relevo.yml, or split the issue, and then apply go again.',
+      '{{next_line}}',
       'Applied by: @{{actor}}',
     ],
     approval_withdrawn: [
@@ -515,13 +515,13 @@ export const CATALOG = {
       'Aplicada por: @{{actor}}',
     ],
     go_use_fix: [
-      '#{{issue}} falló con trabajo en su rama, así que se quitó la etiqueta go: ese trabajo se corrige, no se construye de nuevo.',
-      'Tu siguiente paso: ejecuta `/relevo:fix {{issue}}`; para construir desde el principio, borra la rama remota y vuelve a poner go.',
+      '#{{issue}} falló y tiene rama, así que se quitó la etiqueta go y no se construyó nada.',
+      '{{next_line}}',
       'Aplicada por: @{{actor}}',
     ],
     go_resume_stalled: [
       '#{{issue}} no se reanudó, así que se quitó la etiqueta go: la última reanudación se detuvo en un límite sin terminar ninguna tarea, y ningún límite es mayor que antes.',
-      'Tu siguiente paso: sube {{limits}} en relevo.yml, o parte el issue, y luego vuelve a poner go.',
+      '{{next_line}}',
       'Aplicada por: @{{actor}}',
     ],
     approval_withdrawn: [
@@ -799,8 +799,30 @@ function buildFailedReason(values) {
   // A build that stopped at a limit with its work kept was not rejected by anyone: it is continued. A resume that finished no task is not.
   if (values.branch_state === 'kept' && values.reason === 'run limit reached') return isTrue(values.stalled) ? 'stalled' : 'resume';
   if (values.branch_state === 'kept') return 'kept';
+  // A branch that was there before this run is not this run's to judge: `go` with no flag chooses.
+  if (values.branch_state === 'existing') return 'choose';
   const state = values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed');
   return state === 'unsafe' || state === 'not_pushed' ? 'rebuild' : 'fix';
+}
+
+// The variants of the table whose command is itself a recovery: another recovery replaces the whole line.
+const OWN_COMMAND = new Set(['choose', 'fix', 'kept', 'resume', 'stalled', 'input', 'partial', 'delete-branch', 'stranded']);
+
+// The next step of a build_failed comment with the recovery of the branch as it is (`decided`, read by render-message.mjs): a
+// variant keeps its explanation when it ends with that command, and otherwise the recovery says its own line.
+function decidedLine({ decided, step, line, issue }) {
+  if (!decided) return line;
+  if (OWN_COMMAND.has(step.reason)) {
+    // The stall that this very comment records is not on the issue yet, so the recovery still reads a resume.
+    if (step.reason === 'stalled' && ['resume', 'raise-limit'].includes(decided.kind)) return line;
+    return decided.command !== null && decided.command === step.command ? line : decided.line;
+  }
+  if (step.reason === 'rebuild' && decided.kind !== 'rebuild' && decided.kind !== 'resume') return decided.line;
+  // The others explain what a person does first, and name the command inside the explanation.
+  const go = new RegExp(`/relevo:go ${issue}(?!\\d| --)`, 'g');
+  if (decided.command !== null && new RegExp(`${decided.command}(?!\\d| --)`).test(line)) return line;
+  if (decided.command?.startsWith('/relevo:go ') && go.test(line)) return line.replace(go, decided.command);
+  return decided.line;
 }
 
 // The failures that the commit guard ends, not QA: the comment must not say that QA rejected the work. Only the protected path
@@ -1191,17 +1213,26 @@ export function renderMessage(kind, data = {}, language = 'en') {
   // The limits that a refused resume asks to raise: the names in `raise` (comma separated, as the planner gives them), or the three of them.
   if (kind === 'go_resume_stalled') values.limits = joinLimits(present(values.raise) ? String(values.raise).split(',').map((n) => n.trim()).filter(Boolean) : null, language_);
 
+  // A `go` label that a failed build refuses says the line of the recovery, which names no command when there is none to run.
+  if (kind === 'go_use_fix') values.next_line = present(values.line) ? values.line : es ? `Tu siguiente paso: ejecuta \`/relevo:fix ${values.issue}\`.` : `Your next step: run \`/relevo:fix ${values.issue}\`.`;
+  if (kind === 'go_resume_stalled') {
+    values.next_line = present(values.line) ? values.line : es ? `Tu siguiente paso: sube ${values.limits} en relevo.yml, o parte el issue, y luego vuelve a poner go.` : `Your next step: raise ${values.limits} in relevo.yml, or split the issue, and then apply go again.`;
+  }
+
   // The next step comes from one table. needs-spec depends on why the issue came back, build-failed on what the branch holds.
   if (STATE_OF[kind]) {
     const reason = kind === 'needs_spec' ? values.reason ?? 'missing' : kind === 'build_failed' ? values.recovery ?? (partialPush(values) ? 'partial' : null) ?? (strandedPush(values) ? strandedReason(values) : null) ?? classReason(values) ?? policyStop(values)?.next ?? buildFailedReason(values) : kind === 'toolchain_missing' ? 'toolchain' : kind === 'installed_missing' ? 'installed' : null;
-    const step = nextStep({ state: STATE_OF[kind], reason, issue: values.issue, language: language_, branch: present(values.branch) ? values.branch : null, limits: kind === 'build_failed' ? stalledRaisable(values) : null });
+    const step = nextStep({ state: STATE_OF[kind], reason, issue: values.issue, language: language_, limits: kind === 'build_failed' ? stalledRaisable(values) : null });
     if (!present(values.command) && step.command) values.command = step.command;
     if (kind === 'toolchain_missing' || kind === 'installed_missing') values.next_line = `${nextStepPrefix(language_)}: ${step.hint}.`;
     if (kind === 'needs_spec') values.next_line = `${nextStepPrefix(language_)}: ${step.command}: ${step.hint}.`;
     if (kind === 'build_failed') {
       // For kept work the next step says what the command does and the other way forward; the others are the bare command.
-      const kept = ['kept', 'resume', 'input', 'spec', 'policy', 'protected', 'partial', 'stranded', 'stranded-protected', 'stranded-never'].includes(step.reason);
-      values.next_line = step.command ? `${nextStepPrefix(language_)}: ${values.command ?? step.command}${kept ? ` (${step.hint})` : ''}` : `${nextStepPrefix(language_)}: ${step.hint}.`;
+      const kept = ['choose', 'kept', 'resume', 'input', 'spec', 'policy', 'protected', 'delete-branch', 'partial', 'stranded', 'stranded-protected', 'stranded-never'].includes(step.reason);
+      // With the recovery of the branch read, the command is its own: what the caller typed does not stand for it.
+      const command = values.decided ? step.command : values.command ?? step.command;
+      const own = step.command ? `${nextStepPrefix(language_)}: ${command}${kept ? ` (${step.hint})` : ''}` : `${nextStepPrefix(language_)}: ${step.hint}.`;
+      values.next_line = decidedLine({ decided: values.decided, step, line: own, issue: values.issue });
     }
   }
   // A build in progress is a wait; an issue that is already built or fixed has the next step of the state it is in.
@@ -1226,7 +1257,6 @@ export function renderMessage(kind, data = {}, language = 'en') {
     // `pushed: false` is the older way to say that the branch was not pushed because of a credential or a marker.
     const state = values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed');
     if (!['pushed', 'unsafe', 'not_pushed', 'existing', 'kept'].includes(state)) throw new Error(`message "build_failed" has an unknown branch_state "${state}"`);
-    if (state === 'existing' && !present(values.recovery)) throw new Error('message "build_failed" needs "recovery" when the branch already existed');
     // A run that stopped at a limit was not judged by QA: the text says so instead of saying that QA rejected it.
     const stoppedAtLimit = values.reason === 'run limit reached';
     values.headline = stopsNotQa(values) ? (es ? 'se detuvo ❌' : 'stopped ❌') : (es ? 'no pasó QA ❌' : 'failed QA ❌');

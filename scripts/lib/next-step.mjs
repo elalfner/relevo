@@ -6,7 +6,6 @@
 
 import { LABELS, resolveLabelNames } from './labels.mjs';
 import { pickLanguage } from './language.mjs';
-import { isRemote } from './gh-web.mjs';
 
 // command: the command to run (`{n}` is the issue number), or null when nobody has to act yet.
 // who:     the role that runs it; the words for each role are in WHO.
@@ -117,7 +116,12 @@ const TABLE = {
     },
   },
   'build-failed': {
-    // The recovery depends on what is on the branch.
+    // The recovery depends on what is on the branch. With nothing read about it, `go` with no flag chooses.
+    choose: {
+      command: '/relevo:go {n}',
+      who: 'assignee',
+      hint: { en: 'it chooses what follows from what the branch holds (in the cloud, apply relevo:go)', es: 'elige cómo seguir según lo que tenga la rama (en la nube, ponle relevo:go)' },
+    },
     fix: {
       command: '/relevo:fix {n}',
       who: 'assignee',
@@ -204,20 +208,20 @@ const TABLE = {
       },
     },
     'delete-branch': {
-      command: null,
+      command: '/relevo:go {n} --retry',
       who: 'assignee',
       hint: {
-        en: 'the branch holds only the specification: delete the remote branch{delete}, then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} --retry on your machine',
-        es: 'la rama solo tiene la especificación: borra la rama remota{delete}, luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} --retry en tu máquina',
+        en: 'the branch holds only the specification: it asks you once, deletes the branch and builds from the beginning',
+        es: 'la rama solo tiene la especificación: te pregunta una vez, borra la rama y construye desde el principio',
       },
     },
-    // A checkpoint was refused after earlier ones were pushed: the branch holds code, so it is corrected, not built again.
+    // A checkpoint was refused after earlier ones were pushed: the branch ends at a checkpoint, so the build is continued.
     partial: {
-      command: '/relevo:fix {n}',
+      command: '/relevo:go {n}',
       who: 'assignee',
       hint: {
-        en: 'the pushed groups are on the branch and the refused one is not: allow the path in the issue if it is right, then it checks and corrects the work that was kept (no description of the defect is needed)',
-        es: 'los grupos subidos están en la rama y el rechazado no: permite la ruta en el issue si es correcta, y luego verifica y corrige el trabajo que se guardó (no hace falta describir el defecto)',
+        en: 'the pushed groups are on the branch and the refused one is not: it continues the build from them and builds only the pending tasks',
+        es: 'los grupos subidos están en la rama y el rechazado no: continúa el build desde ellos y construye solo las tareas pendientes',
       },
     },
     // The first checkpoint of a local build was refused and nothing was pushed: the work is kept in the worktree of the run (stranded work),
@@ -437,23 +441,19 @@ export const NEXT_STEP_REASONS = {
   building: ['agent', 'lost-runner'],
   'in-review': ['continue', 'local'],
   'needs-spec': ['missing', 'ambiguous', 'inputs', 'policy', 'conflict'],
-  'build-failed': ['fix', 'kept', 'resume', 'stalled', 'toolchain', 'installed', 'input', 'spec', 'policy', 'protected', 'delete-branch', 'restricted', 'rebuild', 'partial', 'stranded', 'stranded-protected', 'stranded-never', 'schema'],
+  'build-failed': ['choose', 'fix', 'kept', 'resume', 'stalled', 'toolchain', 'installed', 'input', 'spec', 'policy', 'protected', 'delete-branch', 'restricted', 'rebuild', 'partial', 'stranded', 'stranded-protected', 'stranded-never', 'schema'],
 };
 
-// `{delete}` is the command that deletes the branch when the branch is known, and nothing otherwise. A session on the web is not allowed
-// to delete a branch, so there it says where a person does it: the branches page of the repository on GitHub.
-const WEB_DELETE = { en: ' (on the branches page of the repository on GitHub)', es: ' (en la página de ramas del repositorio en GitHub)' };
-const fill = (text, issue, branch = null, { remote = false, lang = 'en' } = {}) => String(text).replaceAll('{n}', String(issue ?? '')).replaceAll('{delete}', branch ? (remote ? WEB_DELETE[lang] ?? WEB_DELETE.en : ` (\`git push origin --delete ${branch}\`)`) : '');
+const fill = (text, issue) => String(text).replaceAll('{n}', String(issue ?? ''));
 
 /**
  * The next step for an issue in `state`.
- * `branch` (optional) names the branch, so that `delete-branch` gives the command that deletes it.
  * `reason` picks the variant of `building` (`agent` by default, or `lost-runner`), of `in-review` (`continue` by default, or `local`
  * for a files project whose review passed), of `needs-spec` (`missing` by default, `ambiguous`, `inputs`, `policy` or `conflict`) and of `build-failed`
- * (`fix` by default, `kept` when the branch holds the work that QA rejected, `input`, `spec` or `policy` when that work was rejected for a finding that the developer agent cannot correct, `installed` when the dependencies of the platform were never installed, `delete-branch` when the branch holds only the specification, `protected` when the commit guard refused a protected path, `restricted` when the base branch versions a restricted file, `rebuild` when nothing was pushed, `partial` when a checkpoint was refused after earlier ones were pushed, `stranded`, `stranded-protected` or `stranded-never` when the first checkpoint of a local build was refused and its work is kept in the worktree, or `schema` when the OpenSpec schema of the change is not one Relevo reads).
+ * (`choose` by default, `fix` for finished work, `kept` when the branch holds the work that QA rejected, `input`, `spec` or `policy` when that work was rejected for a finding that the developer agent cannot correct, `installed` when the dependencies of the platform were never installed, `delete-branch` when the branch holds only the specification and a retry starts over, `protected` when the commit guard refused a protected path, `restricted` when the base branch versions a restricted file, `rebuild` when nothing was pushed, `partial` when a checkpoint was refused after earlier ones were pushed, `stranded`, `stranded-protected` or `stranded-never` when the first checkpoint of a local build was refused and its work is kept in the worktree, or `schema` when the OpenSpec schema of the change is not one Relevo reads).
  * Returns { state, reason, command, who, hint, line }; `command` is null when nobody has to act yet.
  */
-export function nextStep({ state, reason = null, issue = null, language = 'en', branch = null, env = process.env, limits = null } = {}) {
+export function nextStep({ state, reason = null, issue = null, language = 'en', limits = null } = {}) {
   const entry = TABLE[state];
   if (!entry) throw new Error(`unknown state "${state}": expected one of ${NEXT_STEP_STATES.join(', ')}`);
   const variants = NEXT_STEP_REASONS[state];
@@ -469,7 +469,7 @@ export function nextStep({ state, reason = null, issue = null, language = 'en', 
   if (needsIssue && (issue === null || issue === undefined || issue === '')) throw new Error(`the next step of "${state}" needs the issue number`);
 
   const command = chosen.command === null ? null : fill(chosen.command, issue);
-  const hint = fill(chosen.hint[lang], issue, branch, { remote: isRemote(env), lang }).replace('{limits}', joinLimits(limits, lang));
+  const hint = fill(chosen.hint[lang], issue).replace('{limits}', joinLimits(limits, lang));
   const who = WHO[lang][chosen.who];
   const person = who ? ` (${who})` : '';
   const line = command === null
@@ -477,12 +477,6 @@ export function nextStep({ state, reason = null, issue = null, language = 'en', 
     : `${PREFIX[lang].act}: ${command}${person}: ${hint}.`;
   return { state, reason: used, command, who: chosen.who, hint, line };
 }
-
-// The states whose step depends on why the issue is there, which the labels do not say.
-const FROM_COMMENT = {
-  'needs-spec': 'spec_writer',
-  'build-failed': 'assignee',
-};
 
 /** `limits.run_max_turns, limits.run_max_minutes or limits.run_max_cost` for the limits that can be raised (all three by default; a limit that is `none` is left out). */
 export function joinLimits(names, lang = 'en') {
@@ -503,16 +497,17 @@ export function stateOfLabels(labels = [], overrides = {}) {
 
 /**
  * The steps of an issue read from its labels: `{ state, steps }`, with a second step when `needs-reviewer` is on it.
- * A `needs-spec` or `build-failed` issue with no `reason` gets no command: a default would be a guess, so the step points
- * to the last comment of the issue, which was written knowing why.
+ * A `needs-spec` issue with no `reason` gets no command: a default would be a guess, so the step points to the last comment
+ * of the issue, which was written knowing why. A `build-failed` one names `/relevo:go <n>`, which chooses what follows.
  */
 export function stepsOfLabels({ labels = [], overrides = {}, reason = null, issue = null, language = 'en' } = {}) {
   const { state, reviewer } = stateOfLabels(labels, overrides);
   const lang = pickLanguage(language);
   let step;
-  if (reason === null && FROM_COMMENT[state]) {
+  // The labels do not say why the issue went back to the writer.
+  if (reason === null && state === 'needs-spec') {
     const hint = lang === 'es' ? 'lee el último comentario del issue, que dice qué hacer' : 'read the last comment of the issue, which says what to do';
-    const who = FROM_COMMENT[state];
+    const who = 'spec_writer';
     step = { state, reason: null, command: null, who, hint, line: `${PREFIX[lang].act}: ${hint} (${WHO[lang][who]}).` };
   } else {
     step = nextStep({ state, reason, issue, language: lang });

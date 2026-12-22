@@ -18,6 +18,12 @@ export const STALE_TEXT = {
   changed: 'the text of the issue changed since the last checkpoint',
 };
 
+/**
+ * A commit subject or a branch name is text that anyone with a push can write, and it reaches public comments: one line, bounded,
+ * with no markup and no mention.
+ */
+export const quote = (text, max = 80) => String(text).replace(/[\u0000-\u001f\u007f`"<>@]+/g, ' ').trim().slice(0, max);
+
 /** The commits of the branch over the base, newest first, as { sha, subject, body }. Throws when git cannot read them. */
 export function branchCommits({ git, base, branch, local = false }) {
   const log = git(['log', '--format=%H%x1f%s%x1f%b%x1e', local ? `${base}..${branch}` : `origin/${base}..origin/${branch}`]);
@@ -48,7 +54,7 @@ export function resumeState({ git, base, branch, issue, issueHash, local = false
   }
   if (commits.length === 0) return { state: 'existing', reason: 'the branch has no commit over the base' };
   const foreign = commits.find((c) => !isOwnCommit(c.subject, issue));
-  if (foreign) return { state: 'existing', reason: `a commit that is not one of Relevo's for this issue: "${foreign.subject.slice(0, 80)}"` };
+  if (foreign) return { state: 'existing', reason: `a commit that is not one of Relevo's for this issue: "${quote(foreign.subject)}"` };
   const tip = commits[0];
   if (!isCheckpoint(tip.subject, issue) && tip.subject !== wipSubject(issue, 'limit')) return { state: 'existing', reason: 'the tip of the branch is not a checkpoint' };
   const hash = issueHashOf(tip.body);

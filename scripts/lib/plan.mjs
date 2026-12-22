@@ -255,7 +255,7 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
   const LOCAL_REPORTS = {
     building: 'the issue is being built already',
     already_built: 'the issue is already built',
-    build_failed: 'the issue is build-failed: correct it with /relevo:fix, or build it again with --retry when it has no branch',
+    build_failed: 'the issue is build-failed: /relevo:go on its number, with no flag, chooses what follows',
     needs_ready: 'the issue is not approved: it needs the ready label first',
   };
 
@@ -348,7 +348,15 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       const body = later(edit.at);
       const title = later(issue.title_edited_at);
       // On the web only the last change of the whole issue is known (`any_change`): it withdraws the approval the same way.
+      // A failed build that a local run recovers (a retry, a rebuild or a resume) never withdraws the approval: the person is
+      // asked to approve the text, or nothing changes.
+      const recovering = has(issue, 'build-failed') && (cloud ? Boolean(retry) && retry.issue === issue.number : isRetry(issue));
+      const again = `/relevo:go ${issue.number}${retry ? ' --retry' : ''}`;
       if (body && edit.any_change === true) {
+        if (recovering) {
+          report(issue, `the issue changed after ready was applied (a session on the web sees only that something changed): nothing was deleted or built. Apply ready again on #${issue.number} (remove it first if it is there) and run ${again}`, { report: 'retry_edited' });
+          return;
+        }
         const remove = labelsToWithdraw(issue.labels, config.labels);
         decision(issue, 'unapproved', 'the issue changed after ready was applied', {
           labels: { add: [], remove },
@@ -359,12 +367,17 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       if (body || title) {
         const edited = body && title ? 'title and body' : body ? 'body' : 'title';
         // An interactive local `go` lets the person who may approve issues approve the text as it is now: nothing is changed
-        // and the skill asks. Only for an approved issue (a retry or a resume stands in for `ready` and is not asked about).
-        if (canAsk && !cloud && person && mayTrigger.has(permissions[person]) && (has(issue, 'ready') || has(issue, 'queued') || has(issue, 'blocked'))) {
+        // and the skill asks. For an approved issue and for a failed build that is recovered.
+        if (canAsk && !cloud && person && mayTrigger.has(permissions[person]) && (recovering || has(issue, 'ready') || has(issue, 'queued') || has(issue, 'blocked'))) {
           report(issue, `the ${edited === 'title and body' ? 'title and body were' : `${edited} was`} edited after ready was applied: the person may approve the text as it is now`, {
             report: 'approve_edited',
             approval: { edited, approver: issue.ready_by ?? null, approved_at: issue.ready_at ?? null, ...(body ? { body_edited_at: edit.at } : {}), ...(title ? { title_edited_at: issue.title_edited_at } : {}) },
           });
+          return;
+        }
+        // A recovery that nobody can be asked about changes nothing: no label leaves and no branch is deleted.
+        if (recovering) {
+          report(issue, `the ${edited === 'title and body' ? 'title and body were' : `${edited} was`} edited after ready was applied: nothing was deleted or built. A person who may approve issues runs ${again} where they can answer`, { report: 'retry_edited' });
           return;
         }
         // Back to a draft: every lifecycle label and the request leave; overlays such as `urgent` stay with the issue.

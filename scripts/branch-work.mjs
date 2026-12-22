@@ -22,6 +22,7 @@ const paths = execFileSync('git', ['diff', '--name-only', `${readLocal() ? '' : 
 const result = hasImplementation(paths, `openspec/changes/${change}`);
 console.log(JSON.stringify(result));
 if (!result.implementation) {
-  console.error('the branch holds only the specification: delete the remote branch and apply relevo:ready again');
+  const issue = /^\d+/.exec(change)?.[0] ?? '<issue>';
+  console.error(`the branch holds only the specification: there is nothing to correct. /relevo:go ${issue} --retry starts over: it asks once, deletes the branch and builds from the beginning`);
   process.exit(1);
 }

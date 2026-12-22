@@ -4,7 +4,9 @@
 //
 // `git(args) -> stdout` and `gh(args) -> stdout` are injected; they throw when they fail.
 
+import { execFileSync } from 'node:child_process';
 import { localRefs } from './base-ref.mjs';
+import { ghClient } from './gh-client.mjs';
 import { stateOfLabels } from './next-step.mjs';
 import { decideRecovery } from './recovery.mjs';
 import { branchCommits, resumeState } from './resume-check.mjs';
@@ -34,19 +36,20 @@ const once = (git) => {
  *   gh, repo   the client and `owner/name` of a github project
  *   cwd        the root of the project
  *   stranded   (issue) -> whether the kept worktree of the issue holds uncommitted work
+ *   state      the state the caller knows the issue is in (the comment of a failed build), instead of the one of the labels
  */
-export function gatherFacts({ issue, config, git, gh = null, repo = null, cwd = process.cwd(), configPath = 'relevo.yml', stranded = (n) => findStranded({ issue: n, cwd, configPath }) !== null }) {
+export function gatherFacts({ issue, config, git, gh = null, repo = null, cwd = process.cwd(), configPath = 'relevo.yml', state = null, stranded = (n) => findStranded({ issue: n, cwd, configPath }) !== null }) {
   if (!Number.isInteger(issue) || issue <= 0) throw new Error('the recovery needs the number of an issue');
   const local = localRefs(config);
   const base = config.branches.base;
-  const facts = { issue, state: null, base, branch: null, commits: null, resume: null, stalled: null, stranded: false, unreadable: [] };
+  const facts = { issue, state, base, branch: null, commits: null, resume: null, stalled: null, stranded: false, unreadable: [] };
   const tracker = createTracker(config, { gh, repo, files: (cfg) => filesBackend({ repoRoot: cwd, labels: cfg.labels }) });
 
   let text = null;
   try {
     const found = tracker.issueGet(issue, 'number,title,body,labels,state');
     const labels = found.labels.map((l) => l.name ?? l);
-    facts.state = String(found.state).toUpperCase() === 'CLOSED' ? 'closed' : stateOfLabels(labels, config.labels).state;
+    facts.state = state ?? (String(found.state).toUpperCase() === 'CLOSED' ? 'closed' : stateOfLabels(labels, config.labels).state);
     text = { title: found.title ?? '', body: found.body ?? '' };
   } catch {
     facts.unreadable.push('labels');
@@ -81,6 +84,17 @@ export function gatherFacts({ issue, config, git, gh = null, repo = null, cwd = 
   }
   facts.stranded = stranded(issue);
   return facts;
+}
+
+/**
+ * The clients `gatherFacts` reads with: `git` in `cwd` and, for a github project, `gh` and `repo` (`owner/name`: the one given,
+ * else the one of the workflow, else the one `gh` says). Throws when the repository cannot be told.
+ */
+export function recoveryClients({ config, cwd, repo = null, env = process.env, client = ghClient }) {
+  const git = (args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+  if (config.tracker === 'files') return { git, gh: null, repo: null };
+  const gh = client();
+  return { git, gh, repo: repo ?? env.GITHUB_REPOSITORY ?? JSON.parse(gh(['repo', 'view', '--json', 'nameWithOwner'])).nameWithOwner };
 }
 
 /** The recovery of one issue, read and decided: { kind, command, line, facts, branch }. */

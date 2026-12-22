@@ -138,7 +138,7 @@ test('the main working tree is never removable, and neither is a locked worktree
 test('Scenario: The branch holds only the specification - it is said, with the way out', () => {
   const r = verdict({ paths: [`${DIR}/tasks.md`, `${DIR}/specs/a/spec.md`] });
   assert.equal(r.holds, 'spec-only');
-  assert.ok(r.messages.some((m) => /only the specification/.test(m) && /delete the remote branch/.test(m) && /build the issue again/.test(m)));
+  assert.ok(r.messages.some((m) => /only the specification/.test(m) && /\/relevo:go \d+ --retry/.test(m) && !/delete the remote branch/.test(m)));
   assert.equal(verdict({ paths: [] }).holds, 'empty');
 });
 

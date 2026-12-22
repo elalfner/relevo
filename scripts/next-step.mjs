@@ -11,7 +11,8 @@
 //   node scripts/next-step.mjs --here-notice                  what a build with --here in a web session says, once
 // States: the lifecycle labels without the prefix (built, in-review, pr-open, needs-spec, build-failed, ...), draft and closed.
 // --labels: the labels of an open issue, comma separated and possibly empty; the state is read from them (the configured names
-//   count), `needs-reviewer` adds its own line, and needs-spec or build-failed with no --reason points to the last comment.
+//   count), `needs-reviewer` adds its own line, needs-spec with no --reason points to the last comment and build-failed with
+//   none names /relevo:go <n>, which chooses.
 // --reason: the variant of building, in-review, needs-spec or build-failed (see NEXT_STEP_REASONS).
 // --after init: the step that ends the report of `init`.
 // The language comes from --language, else from relevo.yml (if found), else English.

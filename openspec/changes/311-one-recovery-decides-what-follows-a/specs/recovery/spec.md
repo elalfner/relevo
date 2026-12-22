@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: One recovery decides what follows a failed build
-One script SHALL decide the recovery of a failed build from the labels, the branch (local in a files project) and the review state as they are now. It SHALL return at most one command. `go`, `fix`, `review` and `status` SHALL show that command and SHALL NOT word or derive a recovery of their own. The failure comment SHALL give only what failed, never what to do.
+One script SHALL decide the recovery of a failed build from the labels, the branch (local in a files project) and the review state as they are now. It SHALL return at most one command. `go`, `fix`, `review` and `status` SHALL show that command and SHALL NOT word or derive a recovery of their own. The recovery SHALL take from the failure comment only what failed, never what to do. A command that a comment, a report or a next step shows for a failed build SHALL be the one the recovery gives for the issue and its branch as they are.
 
 #### Scenario: Every command shows the recovery
 - **WHEN** `go`, `fix`, `review` or `status` has to say how a `build-failed` issue continues
@@ -14,6 +14,19 @@ One script SHALL decide the recovery of a failed build from the labels, the bran
 #### Scenario: The failure comment is missing or cannot be read
 - **WHEN** there is no readable failure comment
 - **THEN** the recovery decides from the labels and the branch alone
+
+#### Scenario: The cloud comment of a go label shows the recovery
+- **WHEN** the `go` label is applied to a `build-failed` issue whose recovery is fix, retry, raise a limit or undecided
+- **THEN** the posted comment, in English and in Spanish, shows the recovery's line, and names no command when the recovery gives none
+
+#### Scenario: The failure comment of a build shows the recovery's command
+- **WHEN** a `build_failed` comment is posted for a branch whose tip is a checkpoint, a limit commit, a QA rejection or only the specification
+- **THEN** its next step is the command the recovery gives for that branch, and no skill or table words another one or asks the person to delete the branch by hand
+
+#### Scenario: A next step read from the labels alone
+- **WHEN** the next step of a `build-failed` issue is printed from its labels, with no recovery read
+- **THEN** it names `/relevo:go <n>`, which chooses, and does not send the person to the failure comment for what to do
+
 
 ### Requirement: go with no flag chooses
 `/relevo:go <n>` with no flag on a `build-failed` issue SHALL resume when the branch holds work that QA did not judge, and SHALL build from the beginning when there is no branch. The flags only force.
@@ -49,6 +62,11 @@ A command run in the wrong case SHALL change nothing and SHALL say once which ca
 - **WHEN** a command would report a different recovery after the person ran the one given
 - **THEN** the message says it is a defect of Relevo and names no other command
 
+#### Scenario: fix asks the recovery before anything else
+- **WHEN** `/relevo:fix <n>` runs on an issue whose recovery is to resume or to build again, with or without a branch on the remote
+- **THEN** it says the recovery's line right after the state check, before it looks for the branch, chooses a folder or switches, and changes nothing
+
+
 ### Requirement: Retry asks once and deletes the branch
 `/relevo:go <n> --retry` on an issue with a branch SHALL ask one confirmation that names the branch, SHALL delete it and build from the beginning on a yes, and SHALL change nothing on a no. Nothing SHALL be deleted without that yes. A run nobody watches SHALL never delete a branch and SHALL say that a person runs it on a machine.
 
@@ -59,6 +77,43 @@ A command run in the wrong case SHALL change nothing and SHALL say once which ca
 #### Scenario: Retry in a run nobody watches
 - **WHEN** `--retry` meets a branch in a run nobody watches
 - **THEN** no branch is deleted and the message says a person runs it on a machine
+
+#### Scenario: The local branch goes too
+- **WHEN** the person confirms a retry and this machine also holds the local branch of the issue
+- **THEN** the remote and the local branch of that issue are deleted and the build starts from the base; when another worktree holds the branch, nothing is deleted and the message names that folder
+
+#### Scenario: Retry from a local build or a worktree of the person
+- **WHEN** a person runs `--retry` with `--local`, or in a linked worktree they made
+- **THEN** the confirmation is asked in their session; only a run nobody watches is refused
+
+#### Scenario: The text changed after the approval
+- **WHEN** `--retry` runs on a `build-failed` issue whose title or body was edited after `ready` was applied
+- **THEN** a person who may approve is shown that the text changed and asked to approve the current text before anything is deleted or built; on no, or when nobody can be asked, nothing changes: no branch is deleted and no label is removed
+
+#### Scenario: The text changed before a rebuild or a resume
+- **WHEN** a run on a machine recovers a `build-failed` issue by rebuilding or resuming it, with or without a flag, and the text of the issue is not the approved one
+- **THEN** a person who may approve is asked to approve the current text, and the run goes on with the same flags; on no, or when nobody can be asked, nothing is built and no label changes
+
+#### Scenario: Approving keeps what the recovery chose
+- **WHEN** the recovery of a `build-failed` issue is to resume, a person runs `go` with no flag, and approves the edited text
+- **THEN** the run that follows resumes: stranded work in a kept worktree is assessed and adopted as before the edit, and no ordinary build is planned over it
+
+#### Scenario: Declining after approving again
+- **WHEN** a person approves the edited text of a failed build, answers no to the deletion of the branch, and `ready` is removed
+- **THEN** the approval of that text stays on record, and a later edit is asked about again
+
+#### Scenario: Retry and resume are never given together
+- **WHEN** the person gives `--retry` and the recovery is to resume
+- **THEN** `go` adds no `--resume`
+
+#### Scenario: A files project listed without an issue number
+- **WHEN** the planner of a files project runs without `--only` and meets a `build-failed` issue
+- **THEN** it says that `/relevo:go <n>` chooses what follows, not that something could not be read
+
+
+#### Scenario: Text from a branch in a posted line
+- **WHEN** a commit subject or a branch name that the recovery shows holds a mention, markup or a backtick
+- **THEN** the line carries it with those characters removed
 
 ### Requirement: The recovery says when it cannot decide
 When the branch has commits that are not Relevo's, or a fact cannot be read, the recovery SHALL say once that it cannot decide, SHALL list the facts it saw and ask one question, and SHALL NOT name a command.

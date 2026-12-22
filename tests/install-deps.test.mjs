@@ -138,7 +138,7 @@ test('a stop names how to build the issue again', () => {
   const { r } = step('Platform: web\n', {}, { env: {} });
   assert.equal(r.status, 'stop');
   assert.match(r.messages.join('\n'), /no lock file/);
-  assert.match(r.messages.at(-1), /\/relevo:go 42 \(add --retry when the issue is build-failed\)/);
+  assert.match(r.messages.at(-1), /\/relevo:go 42: with no flag it chooses/);
 });
 
 test('Scenario: a tool of the project is missing in a web session - nothing is claimed and the message names the go label and the own machine', () => {
@@ -153,5 +153,5 @@ test('Scenario: a tool of the project is missing in a web session - nothing is c
 
 test('outside a web session the stop is the same as before', () => {
   const { r } = step('Platform: web\n', {}, { env: {} });
-  assert.match(r.messages.at(-1), /\(add --retry when the issue is build-failed\)/);
+  assert.match(r.messages.at(-1), /with no flag it chooses how a failed build continues/);
 });

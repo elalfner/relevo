@@ -943,11 +943,10 @@ test('Scenario: Text changed since the approval - a build-failed rebuild request
   assert.equal(d.comment.kind, 'approval_withdrawn');
 });
 
-test('a retry by a person of a build-failed issue whose text changed is refused the same way', () => {
+test('a retry by a person of a build-failed issue whose text changed builds nothing and changes no label when nobody can be asked', () => {
   const i = approved({ labels: ['relevo:build-failed'] });
   const d = checked(i, { ok: true, at: '2026-10-14T09:00:00Z' }, { input: { retry: { issue: 42, by: 'persona-a' } } });
-  assert.equal(d.action, 'unapproved');
-  assert.deepEqual(d.labels, { add: [], remove: ['relevo:build-failed'] });
+  assert.deepEqual([d.action, d.report, d.labels, d.comment], ['report', 'retry_edited', { add: [], remove: [] }, null]);
 });
 
 test('Scenario: The edit history cannot be read - nothing is built, the labels stay, the report says why', () => {

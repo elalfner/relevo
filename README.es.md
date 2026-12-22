@@ -81,7 +81,7 @@ relevo install
 - `in-review`, para continuarla: `/relevo:review <n>` · la persona asignada
 - `pr-open`, cuando alguien que no sea el autor apruebe: `/relevo:ship <n>` · quien fusiona
 - `needs-spec`: `/relevo:issue <n>` · quien escribe las specs
-- `build-failed`, cuando QA rechazó el trabajo: `/relevo:fix <n>` · la persona asignada
+- `build-failed`: `/relevo:go <n>`, que elige cómo seguir · la persona asignada
 - `changes-requested`: `/relevo:fix <n>` · el autor
 - `needs-reviewer`: sin comando, asigna a alguien que revise o pide que alguien lo tome · quien escribe las specs
 

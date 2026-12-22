@@ -95,7 +95,7 @@ test('Scenario: A run ends without a result, in Spanish - the comment of the dec
 test('Scenario: The scripts cannot be run - the decide job posts the English sentence it carries and still tells the issue', () => {
   const none = run(0, { language: 'es', renderAt: 'none' });
   assert.match(none.body, /^@ana The run failed before it could decide what to do \(job status: failure\)/);
-  assert.match(none.body, /apply `relevo:go` so that the cloud builds it again, or run `\/relevo:go 12 --retry` on your machine\.$/);
+  assert.match(none.body, /apply `relevo:go` so that the cloud builds it again, or run `\/relevo:go 12` on your machine\.$/);
   assert.doesNotMatch(run(0, { renderAt: 'none', env: { STUB_ASSIGNEE: '' } }).body, /^@/, 'nobody is mentioned without an assignee');
 });
 
