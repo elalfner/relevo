@@ -41,7 +41,7 @@ A build that ended without a hand-off, whatever the reason: QA rejected the work
 _Avoid_: QA failure, rejected build, broken build
 
 **Group**:
-The tasks of one section of a change that the developer agent builds in a single launch.
+The tasks of one section of a change, built together and kept by one checkpoint.
 _Avoid_: batch, chunk, stage
 
 **Checkpoint**:
@@ -147,3 +147,7 @@ _Avoid_: advanced mode
 **Assumed values**:
 The block at the end of the quick setup that lists each default `init` chose for the person and how to change it.
 _Avoid_: defaults list
+
+**Cold launch**:
+A launch of an agent that starts with nothing from earlier launches, so it reads the change, the rules and the code again.
+_Avoid_: fresh start, new session
