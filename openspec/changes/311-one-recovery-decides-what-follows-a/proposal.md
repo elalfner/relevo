@@ -20,6 +20,10 @@ Out of scope: resuming after the issue text changed or on a branch with only the
 - `recovery`: the one decision of how an issue continues after a failed build.
 
 ### Modified Capabilities
+- `security`: a failed build that is recovered keeps its labels when nobody approves the edited text.
+- `documentation`: what the commands page says about `--retry`.
+- `issue-lifecycle`: the commands of the next steps and label of a failed build.
+- `web-sessions`: `go` on the web shows the recovery of a failed build and offers the ways out only when it is to resume.
 - `go`: the refusals of a retry and what a retry does with a branch.
 - `fix`: what `fix` says on an unfinished build.
 - `execution-modes`: what an interactive run does with the worktree and the local branch that a failed build left.

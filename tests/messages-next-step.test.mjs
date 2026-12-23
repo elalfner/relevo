@@ -101,12 +101,13 @@ const KINDS = {
   local_resume_running: info(),
   local_resume_no_state: info(),
   local_resume_unknown: info(),
+  local_building: info(),
   qa_passed: info(),
 };
 
 // The closed list of the kinds that need no next step: what the terminal prints about a local build, and the closing of the
 // progress comment, which only says where the result is.
-const INFO = ['local_no_build', 'local_progress', 'local_progress_off', 'local_rescue_failed', 'local_rescued', 'local_resume_no_state', 'local_resume_running', 'local_resume_unknown', 'local_status', 'local_worktree_has_work', 'qa_passed', 'run_progress_closed'];
+const INFO = ['local_building', 'local_no_build', 'local_progress', 'local_progress_off', 'local_rescue_failed', 'local_rescued', 'local_resume_no_state', 'local_resume_running', 'local_resume_unknown', 'local_status', 'local_worktree_has_work', 'qa_passed', 'run_progress_closed'];
 
 const unclassified = (kinds) => kinds.filter((kind) => !KINDS[kind]);
 

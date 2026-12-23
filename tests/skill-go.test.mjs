@@ -704,6 +704,15 @@ test('Scenario: The cloud cannot build - the skill applies nothing and says the 
   ['no_workflow', 'no_credential', 'paused'].forEach((r) => assert.ok(remote.includes(`\`${r}\``), r));
 });
 
+test('Scenario: go in a session on the web for a failed build - the skill lets the recovery decide and asks for the go label only to resume', () => {
+  const failed = remote.split('\n').find((l) => l.startsWith('**A failed build.**'));
+  assert.ok(failed, 'the web section says nothing about a failed build');
+  assert.match(failed, /`recovery` is not `null`[^\n]*`offer` or `refuse_local`/);
+  assert.match(failed, /`recovery\.kind` is `resume`[^\n]*as for a `ready` issue/);
+  assert.match(failed, /any other `kind`, apply nothing, ask nothing[^\n]*stop/);
+  assert.match(remote, /not `ready` and `recovery` is `null`/);
+});
+
 test('Scenario: Draft - in a remote session an issue that is not ready gets nothing applied and is told it needs ready first', () => {
   assert.match(remote, /not `ready`[^.]*needs `ready` first/);
 });
@@ -734,6 +743,16 @@ test('Scenario: Building in the session - --here goes on as an interactive build
   const offer = remote.slice(remote.indexOf('- **`offer`**'));
   assert.doesNotMatch(offer, /build_here|--here` yourself/);
   assert.match(meta['argument-hint'], /\[--local\|--here\]/);
+});
+
+test('Scenario: A failed build that is to resume - with --here the session builds a ready issue or a resumable failed build, and asks for no label', () => {
+  const here = remote.slice(remote.indexOf('- **`build_here`**'), remote.indexOf('- **`refuse_local`**'));
+  assert.match(here, /builds an issue that is `ready`, or a `build-failed` one whose recovery is to resume: that one continues from its branch, as with `--resume`/);
+  assert.match(here, /"The recovery of a failed build" under "Where it runs"/);
+  assert.match(here, /any other recovery[^.]*shows its line and stops before any worktree/);
+  assert.match(here, /Any other issue that is not `ready`/);
+  // the go label question is for the two modes that build nothing
+  assert.match(remote, /Only the two modes that build nothing go on here\. For `offer`, and for `refuse_local` with a resume \(`recovery\.kind` is `resume`\), then read the issue/);
 });
 
 test('Scenario: the notice - one notice with no question, in place of the warning, and the claim leaves the issue to the session', () => {

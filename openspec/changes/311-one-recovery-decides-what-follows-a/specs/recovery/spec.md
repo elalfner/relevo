@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: One recovery decides what follows a failed build
-One script SHALL decide the recovery of a failed build from the labels, the branch (local in a files project) and the review state as they are now. It SHALL return at most one command. `go`, `fix`, `review` and `status` SHALL show that command and SHALL NOT word or derive a recovery of their own. The recovery SHALL take from the failure comment only what failed, never what to do. A command that a comment, a report or a next step shows for a failed build SHALL be the one the recovery gives for the issue and its branch as they are.
+One script SHALL decide the recovery of a failed build from the labels, the branch (local in a files project) and the review state as they are now. It SHALL return at most one command. `go`, `fix`, `review` and `status` SHALL show that command and SHALL NOT word or derive a recovery of their own. The recovery SHALL take from the failure comment only what failed, never what to do. A command that a comment, a report or a next step shows for a failed build SHALL be the one the recovery gives for the issue and its branch as they are. A comment for a failure that needs a person first, such as a protected path or a finding of class `spec` or `policy`, MAY name that step first and SHALL end with the command of the recovery.
 
 #### Scenario: Every command shows the recovery
 - **WHEN** `go`, `fix`, `review` or `status` has to say how a `build-failed` issue continues
@@ -21,7 +21,7 @@ One script SHALL decide the recovery of a failed build from the labels, the bran
 
 #### Scenario: The failure comment of a build shows the recovery's command
 - **WHEN** a `build_failed` comment is posted for a branch whose tip is a checkpoint, a limit commit, a QA rejection or only the specification
-- **THEN** its next step is the command the recovery gives for that branch, and no skill or table words another one or asks the person to delete the branch by hand
+- **THEN** its next step is the command the recovery gives for that branch, after any step a person has to take first, and no skill or table words another one or asks the person to delete the branch by hand
 
 #### Scenario: A next step read from the labels alone
 - **WHEN** the next step of a `build-failed` issue is printed from its labels, with no recovery read
@@ -96,7 +96,7 @@ A command run in the wrong case SHALL change nothing and SHALL say once which ca
 
 #### Scenario: The local branch goes too
 - **WHEN** the person confirms a retry and this machine also holds the local branch of the issue
-- **THEN** the remote and the local branch of that issue are deleted and the build starts from the base; when another worktree holds the branch, nothing is deleted and the message names that folder
+- **THEN** the remote and the local branch of that issue are deleted and the build starts from the base; when another worktree holds the branch, nothing is deleted and the message names that folder, except the clean kept worktree of an ended run that `review` or `fix` did not make, which is taken off the branch
 
 #### Scenario: Retry from a local build or a worktree of the person
 - **WHEN** a person runs `--retry` with `--local`, or in a linked worktree they made
@@ -134,6 +134,14 @@ A command run in the wrong case SHALL change nothing and SHALL say once which ca
 #### Scenario: A branch name that Relevo never gives
 - **WHEN** `--retry` meets a branch of the issue whose name holds a character other than letters, digits, `.`, `_` and `-` after `feature/`
 - **THEN** nothing is asked and nothing is deleted, the message says that it is not a branch Relevo made, and the name is never part of a command to run
+
+#### Scenario: go in a session on the web for a failed build
+- **WHEN** `/relevo:go <n>` runs in a session on the web without `--here` on a `build-failed` or `changes-requested` issue
+- **THEN** it shows the line of the recovery and builds nothing; when the recovery is to resume and the cloud can build, it asks whether to apply `relevo:go`, as for a ready issue; when the recovery is not to build it does not offer `--here`
+
+#### Scenario: A refused abandoned build
+- **WHEN** `go-local`, with `--retry`, `--resume` or neither, refuses an abandoned local build and names a command
+- **THEN** the issue is left `build-failed` with the run recorded as ended, so that command is accepted, and no agent is started on an issue that is still `building`
 
 #### Scenario: A session on the web gets one answer
 - **WHEN** a `build-failed` issue is asked about in a session on the web, where a build from the beginning needs `ready` applied again

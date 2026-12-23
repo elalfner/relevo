@@ -12,7 +12,7 @@ import { deleteBranch } from '../scripts/lib/retry-branch.mjs';
 import { writeMarker } from '../scripts/lib/worktree-marker.mjs';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { NO_STATE, runLocal } from '../scripts/lib/go-local.mjs';
-import { createWorktree, EXIT } from '../scripts/lib/go-worktree.mjs';
+import { createWorktree, EXIT, toBase } from '../scripts/lib/go-worktree.mjs';
 import { findStranded } from '../scripts/lib/stranded-run.mjs';
 import { issueHash } from '../scripts/lib/issue-hash.mjs';
 import { recordTreeBaseline } from '../scripts/lib/tree-baseline.mjs';
@@ -30,6 +30,9 @@ const ghBin = join(scratch, 'gh-bin');
 mkdirSync(ghBin);
 writeFileSync(join(ghBin, 'npm'), '#!/bin/sh\n');
 chmodSync(join(ghBin, 'npm'), 0o755);
+// `flutter pub get` rewrites two tracked files and installs the package config.
+writeFileSync(join(ghBin, 'flutter'), '#!/bin/sh\necho "# installed" >> pubspec.lock\necho "# installed" >> registrant.txt\nmkdir -p .dart_tool\necho "{}" > .dart_tool/package_config.json\n');
+chmodSync(join(ghBin, 'flutter'), 0o755);
 // `claude` leaves `ran.local` where it ran; with `CUT` it claims the issue, as `go` does, and ends with an error.
 writeFileSync(join(ghBin, 'claude'), `#!/bin/sh\necho ran > ran.local\n[ -z "$CUT" ] && exit 0\nnode "${fileURLToPath(new URL('../scripts/tracker.mjs', import.meta.url))}" state-set 1 --add relevo:building,relevo:local --remove relevo:build-failed >/dev/null\nexit 1\n`);
 chmodSync(join(ghBin, 'claude'), 0o755);
@@ -1008,4 +1011,106 @@ test('an abandoned local build whose recovery is to fix is left as it is and mar
   assert.match(r.stdout, /\/relevo:fix 1/);
   assert.deepEqual(state(), before);
   assert.match(readFileSync(join(root, '.git', 'relevo', 'issues', '1.json'), 'utf8'), /relevo:build-failed/);
+});
+
+// --- what the install rewrote is restored before a kept worktree moves ---
+/** A failed build, approved and resumable, whose install rewrote tracked files; then `main` changes one of them. */
+function installed(name) {
+  const root = repository(name, { files: true });
+  writeFileSync(join(root, 'relevo.yml'), readFileSync(join(root, 'relevo.yml'), 'utf8').replace('stack: node', 'stack: flutter'));
+  for (const file of ['pubspec.lock', 'registrant.txt']) writeFileSync(join(root, file), 'v1\n');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'flutter');
+  const kept = failedBuild(root, { push: false });
+  writeFileSync(join(root, '.relevo', 'issues', '1.md'), '# Counter\n\n## Summary\n\nA counter.\n\n## Scenarios\n\n- **WHEN** a tap\n- **THEN** one more\n\n## Edge cases\n\n- zero\n\n## Out of scope\n\n- saving it\n');
+  for (const [add, remove] of [['ready', 'build-failed'], ['build-failed', 'ready']]) run(root, 'node', [S('tracker.mjs'), 'state-set', '1', '--add', `relevo:${add}`, '--remove', `relevo:${remove}`]);
+  hashed(root, kept);
+  const file = (path, folder = kept) => readFileSync(join(folder, path), 'utf8');
+  assert.equal(file('registrant.txt'), 'v1\n# installed\n');
+  writeFileSync(join(root, 'registrant.txt'), 'v2\n');
+  git(root, 'commit', '-q', '-m', 'newer registrant', 'registrant.txt');
+  return { root, kept, file };
+}
+/** The moved worktree holds the base, with the dependencies installed again over it. */
+const reinstalled = (file) => assert.deepEqual([file('registrant.txt'), file('pubspec.lock')], ['v2\n# installed\n', 'v1\n# installed\n']);
+
+test('Scenario: The install left a tracked file modified - go-worktree create restores it, moves and installs again', () => {
+  const { root, kept, file } = installed('install-create');
+  const r = createIn(root);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(kept, 'rev-parse', 'HEAD'), git(root, 'rev-parse', 'main'));
+  reinstalled(file);
+});
+
+test('Scenario: The install left a tracked file modified - go-local --resume restores it, moves and installs again', () => {
+  const { root, kept, file } = installed('install-resume');
+  const r = goLocal(root, ['--resume']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(existsSync(join(kept, 'ran.local')), r.stdout);
+  reinstalled(file);
+});
+
+test('Scenario: The install left a tracked file modified - a confirmed retry restores it, and the next entry installs again', () => {
+  const { root, kept, file } = installed('install-retry');
+  const yes = retry(root, '--confirm-delete', BRANCH);
+  assert.equal(yes.status, 0, yes.stderr);
+  assert.equal(git(kept, 'rev-parse', 'HEAD'), git(root, 'rev-parse', 'main'));
+  assert.equal(git(root, 'branch', '--list', BRANCH), '');
+  const r = createIn(root);
+  assert.equal(r.status, 0, r.stderr);
+  reinstalled(file);
+});
+
+test('Scenario: The install left a tracked file modified - a file that no longer matches what the install left is not discarded', () => {
+  const { root, kept, file } = installed('install-changed');
+  writeFileSync(join(kept, 'registrant.txt'), 'mine\n');
+  const old = git(kept, 'rev-parse', 'HEAD');
+  assert.throws(() => toBase({ config: loadConfig(file('relevo.yml', root)).config, git: (args, cwd) => git(cwd, ...args), repoRoot: root, worktree: kept, issue: '1' }), /registrant\.txt/);
+  assert.deepEqual([file('registrant.txt'), git(kept, 'rev-parse', 'HEAD')], ['mine\n', old]);
+  const r = createIn(root);
+  assert.equal(JSON.parse(r.stdout).stranded, true, r.stderr);
+  assert.equal(file('registrant.txt'), 'mine\n');
+});
+
+test('Scenario: The install left a tracked file modified - a preparation that fails after the move goes back to the branch', () => {
+  for (const [name, start, status] of [['back-create', createIn, EXIT.setup], ['back-local', (root) => goLocal(root, ['--resume']), 1]]) {
+    const { root, kept } = installed(name);
+    writeFileSync(join(root, 'relevo.yml'), `${readFileSync(join(root, 'relevo.yml'), 'utf8')}worktree:\n  setup: "false"\n`);
+    git(root, 'commit', '-q', '-m', 'setup', 'relevo.yml');
+    const old = git(kept, 'rev-parse', 'HEAD');
+    const r = start(root);
+    assert.equal(r.status, status, `${r.stdout}${r.stderr}`);
+    assert.match(r.stdout + r.stderr, /is kept, nothing in it was removed/);
+    assert.deepEqual([git(kept, 'symbolic-ref', '--short', 'HEAD'), git(kept, 'rev-parse', 'HEAD')], [BRANCH, old]);
+  }
+});
+
+// --- a refused abandoned build is left where its command is accepted ---
+test('Scenario: A refused abandoned build - with uncommitted work it is build-failed and ended, and the retry that follows is accepted', () => {
+  const { root, kept, shown } = failed('refused-dirty', (folder, repo) => hashed(repo, folder));
+  assert.equal(shown.kind, 'resume', shown.line);
+  for (const flags of [['--retry'], []]) {
+    writeFileSync(join(kept, 'half.txt'), 'half\n');
+    abandon(root);
+    const r = goLocal(root, flags);
+    assert.equal(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stdout, /changes that are not committed/);
+    assert.match(labelsIn(root), /relevo:build-failed/, `${flags}`);
+    assert.equal(runIsOver(stateDir(root, 1)), true, `${flags}`);
+  }
+  rmSync(join(kept, 'half.txt'));
+  git(root, 'worktree', 'remove', '--force', kept);
+  assert.equal(JSON.parse(retry(root).stdout).decisions[0].report, 'confirm_delete');
+});
+
+test('Scenario: A refused abandoned build - a clean kept worktree with no branch is not refused as if the issue were building', () => {
+  const root = repository('abandoned-clean', { files: true });
+  label(root);
+  git(root, 'add', '.relevo');
+  git(root, 'commit', '-q', '-m', 'issue #1');
+  assert.equal(createIn(root).status, 0);
+  abandon(root);
+  const r = goLocal(root, []);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(labelsIn(root), /relevo:build-failed/);
 });

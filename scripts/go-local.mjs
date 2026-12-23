@@ -97,8 +97,8 @@ const result = await runLocal({
   agent: opt('agent') ?? null,
   env: process.env,
   prepareSettings,
-  dependencies: ({ issue: n, worktree, since }) => prepareDependencies({
-    issue: n, worktree, since, config: loaded.config, pluginRoot,
+  dependencies: ({ issue: n, worktree, since, reinstall }) => prepareDependencies({
+    issue: n, worktree, since, reinstall, config: loaded.config, pluginRoot,
     read: (p) => {
       const file = p.startsWith('/') ? p : resolve(dirname(configPath), p);
       return existsSync(file) ? readFileSync(file, 'utf8') : null;

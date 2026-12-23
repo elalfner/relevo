@@ -2,19 +2,22 @@
 // Says where `/relevo:go` runs and whether the cloud can build, so that a session on the web offers the build request instead
 // of building, or builds in the session when the person typed --here. Read-only.
 //   node scripts/go-where.mjs [--repo owner/name] [--config relevo.yml] [--here] [--local] [--issue n] [--language xx]
-//   prints {"remote":true,"cloud":{"builds":true,"reason":null,"credential":"present"},"mode":"offer","note":null,"message":"..."}
+//   prints {"remote":true,"cloud":{"builds":true,"reason":null,"credential":"present"},"recovery":null,"mode":"offer","note":null,"message":"..."}
+//   recovery: {kind, command, line} of a `build-failed` or `changes-requested` --issue on the web (lib/recovery.mjs), else null
 //   mode: build_here (web and --here), offer (web), refuse_local (web and --local, with or without --here), machine (not web; note here_not_needed with --here)
 //   reason: no_workflow (the go workflow is not on the default branch), no_credential, paused (RELEVO_CLOUD_GO is off)
 //   exit 0: answered   exit 2: no repository
 
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { loadConfig } from './lib/config.mjs';
 import { ghClient } from './lib/gh-client.mjs';
 import { findRepo, isRemote } from './lib/gh-web.mjs';
 import { readCloudFacts, whereGoRuns } from './lib/go-where.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
+import { gatherFacts, recoveryClients } from './lib/recovery-facts.mjs';
+import { decideRecovery } from './lib/recovery.mjs';
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -37,16 +40,25 @@ if (!repo) {
 }
 
 const has = (name) => process.argv.includes(`--${name}`);
-let agentBuild = 'claude';
-let languageOfConfig = 'en';
+let config = null;
 const configPath = resolve(arg('config') ?? 'relevo.yml');
 if (existsSync(configPath)) {
   const loaded = loadConfig(readFileSync(configPath, 'utf8'));
-  if (loaded.ok) {
-    agentBuild = loaded.config.agent?.build ?? 'claude';
-    languageOfConfig = loaded.config.language ?? 'en';
+  if (loaded.ok) config = loaded.config;
+}
+const language = arg('language') ?? config?.language ?? 'en';
+const issue = /^\d+$/.test(arg('issue') ?? '') ? arg('issue') : null;
+
+// For a failed build the recovery decides what a session on the web says, as everywhere else.
+let recovery = null;
+if (config && issue && isRemote(process.env)) {
+  const cwd = dirname(configPath);
+  const known = gatherFacts({ issue: Number(issue), config, ...recoveryClients({ config, cwd, repo }), cwd, configPath });
+  if (['build-failed', 'changes-requested'].includes(known.state)) {
+    const { kind, command, line } = decideRecovery(known, { language });
+    recovery = { kind, command, line };
   }
 }
 
 const facts = readCloudFacts({ gh: ghClient(), repo });
-console.log(JSON.stringify(whereGoRuns({ env: process.env, ...facts, agentBuild, here: has('here'), issue: /^\d+$/.test(arg('issue') ?? '') ? arg('issue') : null, local: has('local'), language: arg('language') ?? languageOfConfig })));
+console.log(JSON.stringify(whereGoRuns({ env: process.env, ...facts, agentBuild: config?.agent?.build ?? 'claude', here: has('here'), issue, local: has('local'), language, recovery })));

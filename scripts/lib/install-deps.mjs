@@ -78,9 +78,10 @@ export function installDependencies({ plan, folder, capture, unlink }) {
  * The step that both local builds run once the worktree exists and before any agent. Reads the platform of the issue from its
  * text, resolves its profile and installs what is missing. Returns { status: 'none' | 'installed' | 'stop', messages }.
  * An issue whose platform or profile cannot be resolved installs nothing: the planner of `go` refuses it later, with its own message.
- * `issueBody(issue)` -> text, `read(path)` for the profiles; `since`: the commit a moved worktree was at.
+ * `issueBody(issue)` -> text, `read(path)` for the profiles; `since`: the commit a moved worktree was at; `reinstall`: what an install
+ * rewrote there was restored.
  */
-export function prepareDependencies({ issue, worktree, since = null, config, pluginRoot, issueBody, read, kind, readFile, capture, unlink, env = process.env }) {
+export function prepareDependencies({ issue, worktree, since = null, reinstall = false, config, pluginRoot, issueBody, read, kind, readFile, capture, unlink, env = process.env }) {
   let body;
   try {
     body = issueBody(issue);
@@ -93,7 +94,7 @@ export function prepareDependencies({ issue, worktree, since = null, config, plu
   if (!resolved.ok) return { status: 'none', messages: [] };
   const folder = join(worktree, platform.entry.path ?? '.');
   const locks = LOCK_FILES.map((f) => join(platform.entry.path ?? '.', f));
-  const stale = since !== null && String(capture('git', ['diff', '--name-only', since, 'HEAD', '--', ...locks], { cwd: worktree })).trim() !== '';
+  const stale = reinstall || (since !== null && String(capture('git', ['diff', '--name-only', since, 'HEAD', '--', ...locks], { cwd: worktree })).trim() !== '');
   const plan = planInstall({ installed: resolved.profile.installed ?? [], folder, kind, readFile, stale });
   if (plan.action === 'none') return { status: 'none', messages: [] };
   // A session on the web builds only with --here, and this stop is the way out of a build that cannot run there: the cloud or a machine.

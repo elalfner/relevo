@@ -107,6 +107,7 @@ const SAMPLE = {
   local_resume_running: { issue: 1, minutes: 3 },
   local_resume_no_state: { issue: 1 },
   local_resume_unknown: { issue: 1 },
+  local_building: { issue: 1, minutes: 2 },
   local_progress_off: {},
   run_progress_closed: { run_url: 'http://r', summary_line: 's' },
   run_waiting: {},

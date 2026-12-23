@@ -58,8 +58,8 @@ if (command === 'create') {
     recovery: () => keptRecovery({ issue, config: loaded.config, configPath }),
     reopen: reopenRun,
     release: (state) => writeBuildEnd(state, { status: 1 }),
-    dependencies: ({ worktree, since }) => prepareDependencies({
-      issue, worktree, since, config: loaded.config, pluginRoot, read,
+    dependencies: ({ worktree, since, reinstall }) => prepareDependencies({
+      issue, worktree, since, reinstall, config: loaded.config, pluginRoot, read,
       issueBody: (n) => loadTracker({ configPath }).tracker.issueGet(n, 'body').body ?? '',
       kind: (path) => { try { return lstatSync(path).isSymbolicLink() ? 'link' : 'present'; } catch { return 'missing'; } },
       readFile: (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),

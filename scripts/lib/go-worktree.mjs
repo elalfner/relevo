@@ -10,6 +10,8 @@ import { stateDir, worktreePath } from './worktree-path.mjs';
 import { clearMarker, readMarker } from './worktree-marker.mjs';
 import { resolveLabelNames } from './labels.mjs';
 import { staysPut } from './recovery.mjs';
+import { restrictedList } from './restricted-paths.mjs';
+import { loadBaseline, restoreLeftovers } from './tree-baseline.mjs';
 
 /** How a `--retry` that a kept worktree stops starts over. */
 export const startOver = (worktree) => ` To start over, save or discard what it holds, run git worktree remove "${worktree}", then --retry.`;
@@ -47,8 +49,13 @@ const gitOf = (runner) => (args, cwd) => runner.capture('git', args, { cwd });
 const detach = (git, worktree, ref) => git(['switch', '--no-overwrite-ignore', '--detach', ref], worktree);
 const headOf = (git, worktree) => String(git(['rev-parse', 'HEAD'], worktree)).trim();
 
-// Until prepared, a moved worktree keeps its old commit in this ref.
+// Until prepared, a moved worktree keeps its old commit in this ref, and in the other that what the install rewrote was restored.
 const MOVED = 'refs/worktree/relevo-moved';
+const RESTORED = 'refs/worktree/relevo-restored';
+
+// What the install rewrote is not work of the person, and it would stop a switch.
+const restoreInstalled = ({ config, git, repoRoot, worktree, issue }) =>
+  restoreLeftovers((args) => git(args, worktree), loadBaseline(stateDir(repoRoot, issue)), restrictedList(config));
 
 // Only for an issue a build can start or continue, and never a worktree `review` or `fix` made.
 export function takeable({ repoRoot, issue, config, labelsOf = null }) {
@@ -64,24 +71,31 @@ export function takeable({ repoRoot, issue, config, labelsOf = null }) {
 }
 
 // An ended run's clean worktree goes to the base. Ignored files stay; it throws rather than lose anything.
-// Returns { since, back } while it has to be prepared, else null.
-export function toBase({ config, git, repoRoot, worktree }) {
+// Returns { since, reinstall, back } while it has to be prepared, else null.
+export function toBase({ config, git, repoRoot, worktree, issue }) {
   fetchBase(config, git, repoRoot);
   if (!String(git(['for-each-ref', '--count=1', '--contains', 'HEAD', 'refs/heads', 'refs/remotes'], worktree)).trim()) throw new Error('it has commits that no branch holds: give them a branch first');
   const head = headOf(git, worktree);
   const branch = String(git(['branch', '--show-current'], worktree)).trim();
   const ref = baseRef(config, config.branches.base);
   let since = String(git(['for-each-ref', '--format=%(objectname)', MOVED], worktree)).trim();
-  if (!since && String(git(['rev-parse', ref], worktree)).trim() !== head) git(['update-ref', MOVED, (since = head)], worktree);
+  const moves = String(git(['rev-parse', ref], worktree)).trim() !== head;
+  if (!since && moves) git(['update-ref', MOVED, (since = head)], worktree);
+  if (moves && restoreInstalled({ config, git, repoRoot, worktree, issue }).length) git(['update-ref', RESTORED, head], worktree);
   detach(git, worktree, ref);
-  return since ? { since, back: branch ? [branch] : ['--detach', head] } : null;
+  if (!since) return null;
+  const reinstall = String(git(['for-each-ref', '--format=%(objectname)', RESTORED], worktree)).trim() !== '';
+  return { since, reinstall, back: branch ? [branch] : ['--detach', head] };
 }
 
-export const prepared = (git, worktree) => git(['update-ref', '-d', MOVED], worktree);
+export function prepared(git, worktree) {
+  for (const ref of [MOVED, RESTORED]) git(['update-ref', '-d', ref], worktree);
+}
 
 // An unprepared worktree goes back. Returns what to say.
-export function goBack({ git, worktree, back }) {
+export function goBack({ config, git, repoRoot, worktree, issue, back }) {
   try {
+    restoreInstalled({ config, git, repoRoot, worktree, issue });
     git(['switch', '--no-overwrite-ignore', ...back], worktree);
     return `${worktree} is kept, nothing in it was removed: enter it again`;
   } catch (err) {
@@ -126,7 +140,7 @@ export function createWorktree({ issue, config, runner, exists = () => false, cl
       const kept = stranded({ worktree });
       let moved = null;
       try {
-        if (!kept) moved = toBase({ config, git: gitOf(runner), repoRoot: ctx.repoRoot, worktree });
+        if (!kept) moved = toBase({ config, git: gitOf(runner), repoRoot: ctx.repoRoot, worktree, issue });
       } catch (err) {
         release(state);
         return { status: EXIT.failed, worktree, messages: [leftAsItIs(worktree, err)] };
@@ -136,11 +150,11 @@ export function createWorktree({ issue, config, runner, exists = () => false, cl
         // What the preparation writes is not work of the person.
         const stop = (status, messages) => {
           keepBaseline(state);
-          const note = goBack({ git: gitOf(runner), worktree, back: moved.back });
+          const note = goBack({ config, git: gitOf(runner), repoRoot: ctx.repoRoot, worktree, issue, back: moved.back });
           release(state);
           return { status, worktree, messages: [...messages, note] };
         };
-        const deps = dependencies({ issue, worktree, since: moved.since });
+        const deps = dependencies({ issue, worktree, since: moved.since, reinstall: moved.reinstall });
         if (deps.status === 'stop') return stop(EXIT.install, deps.messages);
         const set = setup({ worktree, mainPath: ctx.repoRoot });
         if (set.status === 'stop') return stop(EXIT.setup, [...deps.messages, ...set.messages]);

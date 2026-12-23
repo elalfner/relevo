@@ -165,7 +165,8 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
  * rescue do not take it for work; its failure never stops the build.
  * `rescue({ issue, worktree }) -> { state, commit, detail }` keeps the uncommitted work of a worktree (rescue-local.mjs); `stateTracker` moves the labels of the
  * issue. With a rescue, a failed run keeps its work, leaves the issue `build-failed` and says the line of `recovery({ abandoned }) -> { kind, line }`, which also rules a kept worktree; `--resume` saves
- * a kept worktree's work and takes an abandoned `building` and `local` issue.
+ * a kept worktree's work. An abandoned `building` and `local` issue is marked `build-failed` before a command is named or an agent starts,
+ * and no agent starts on one that is still building.
  */
 export async function runLocal({
   issue, config, runner, dryRun = false, retry = false, resume = false, agent = null, env: runtimeEnv = {}, exists = () => false, reuse = () => false, stranded = null,
@@ -232,24 +233,28 @@ export async function runLocal({
   let abandoned = false;
   // `--resume` needs labels that say `build-failed`, or `building` and `local`: else the planner refuses after the
   // work was moved.
-  const labels = stateTracker && (resume || exists(plan.worktree)) ? labelsOf() : null;
+  const labels = stateTracker ? labelsOf() : null;
   if (resume && stateTracker && (!labels || !(labels.includes(names['build-failed']) || isLocalBuilding(labels)))) {
     return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_unknown', { issue }, language)] };
   }
-  if (stateTracker && isLocalBuilding(labels)) {
+  let verdict = null;
+  if (isLocalBuilding(labels)) {
     let snapshot = null;
     try {
       snapshot = state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: null, now: now() });
     } catch {
       snapshot = null;
     }
-    const verdict = abandonedBuild({ ended: snapshot?.ended ?? null, lastChange: snapshot?.lastChange ?? null, now: now() });
+    verdict = abandonedBuild({ ended: snapshot?.ended ?? null, lastChange: snapshot?.lastChange ?? null, now: now() });
     if (resume && !verdict.known) return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_no_state', { issue }, language)] };
     if (resume && !verdict.abandoned) return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_running', { issue, minutes: verdict.minutes }, language)] };
     abandoned = Boolean(verdict.abandoned);
   }
-  // So that the next command can take its worktree.
-  const over = () => { if (abandoned) state.end(plan.state, { status: 1, now: now() }); };
+  // No agent starts on an issue that is building: `go` would skip it.
+  if (!abandoned && labels?.includes(names.building)) {
+    const message = verdict && !verdict.known ? renderMessage('local_resume_no_state', { issue }, language) : renderMessage('local_building', { issue, minutes: verdict?.minutes }, language);
+    return { status: 2, worktree: null, removed: false, messages: [message] };
+  }
 
   const refuse = (message) => ({ status: 2, worktree: plan.worktree, removed: false, messages: [...messages, message] });
   // A kept worktree is saved, moved or built in only if the recovery says so.
@@ -267,31 +272,31 @@ export async function runLocal({
   const barred = kind && (resume ? !['resume', 'none'].includes(kind) : staysPut(kind) || (!retry && kind === 'retry'));
   let line = barred ? `${next.line}${retry ? startOver(plan.worktree) : ''}` : null;
   if (branch) line = (isRelevoBranch(issue, branch) ? unwatchedRetry : foreignBranch)({ issue, branch });
-  // An abandoned build is still marked failed when what is said needs it: a command, or `--retry`.
+  // With no command to run, nothing changes. An abandoned build is marked failed for one, or for `--retry`.
   if (line && !(abandoned && (branch || retry || next.command))) return refuse(line);
   // `--resume` saves uncommitted work, then enters the kept worktree.
   if (!line && resume && rescue && exists(plan.worktree)) {
     const minutes = state.live?.(plan.state, now()) ?? null;
     if (minutes !== null) return refuse(renderMessage('local_resume_running', { issue, minutes }, language));
     if (!takeable({ repoRoot, issue, config })) return refuse(`${plan.worktree} was left as it is: review or fix made it`);
-    if (dirty()) {
+    // What the install rewrote is not work to save.
+    if ((stranded ?? dirty)({ worktree: plan.worktree })) {
       const saved = rescueOf();
       if (!isSaved(saved, { files: filesProject })) return refuse(renderMessage('local_rescue_failed', { issue, detail: saved?.detail || saved?.state || 'unknown' }, language));
       if (saved.detail) say(saved.detail);
     }
   }
-  if (abandoned && (resume || line)) {
+  // From here on a command is named or an agent starts, and neither is for a building issue: the abandoned build has ended.
+  if (abandoned) {
     try {
       moveToFailed();
     } catch (err) {
       say(`could not move #${issue} to build-failed: ${String(err?.message ?? err).split('\n')[0].slice(0, 160)}`);
       return { status: 2, worktree: null, removed: false, messages };
     }
+    state.end(plan.state, { status: 1, now: now() });
   }
-  if (line) {
-    over();
-    return refuse(line);
-  }
+  if (line) return refuse(line);
 
   // Without a rescue, `--resume` enters the kept worktree with stranded work: nothing is made, installed or emptied.
   const reused = !rescue && resume && exists(plan.worktree) && reuse({ worktree: plan.worktree });
@@ -300,7 +305,6 @@ export async function runLocal({
     try {
       runner.capture('gh', ['auth', 'status'], {});
     } catch (err) {
-      over();
       return { status: 2, worktree: null, removed: false, messages: [err.code === 'ENOENT' ? 'the GitHub CLI (gh) is not installed' : 'the GitHub CLI is not signed in: run `gh auth login`'] };
     }
   }
@@ -316,7 +320,7 @@ export async function runLocal({
     const mine = saving || takeable({ repoRoot, issue, config, labelsOf: stateTracker && (() => stateTracker.issueGet(String(issue), 'labels').labels) });
     if (!mine || !state.claim?.(plan.state, { issue, quiet: saving, now: now() })) return refuse(`${plan.worktree} already exists: finish or remove that run first (git worktree remove --force "${plan.worktree}")`);
     try {
-      moved = toBase({ config, git, repoRoot, worktree: plan.worktree });
+      moved = toBase({ config, git, repoRoot, worktree: plan.worktree, issue });
     } catch (err) {
       state.end(plan.state, { status: 2, now: now() });
       return refuse(leftAsItIs(plan.worktree, err));
@@ -350,7 +354,7 @@ export async function runLocal({
   const stop = () => {
     if (entered) {
       keep();
-      say(goBack({ git, worktree: plan.worktree, back: moved.back }));
+      say(goBack({ config, git, repoRoot, worktree: plan.worktree, issue, back: moved.back }));
       state.end(plan.state, { status: 1, now: now() });
       return { status: 1, worktree: plan.worktree, removed: false, messages };
     }
@@ -366,7 +370,7 @@ export async function runLocal({
   const prepare = !entered || moved;
   const none = { status: 'none', messages: [] };
   // Before the agent: without dependencies the checks cannot run.
-  const deps = prepare ? dependencies({ issue: String(issue), worktree: plan.worktree, since: moved?.since }) : none;
+  const deps = prepare ? dependencies({ issue: String(issue), worktree: plan.worktree, since: moved?.since, reinstall: moved?.reinstall }) : none;
   deps.messages.forEach(say);
   if (deps.status === 'stop') return stop();
 

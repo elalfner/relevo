@@ -134,7 +134,7 @@ const settleBranch = (result, { issue, local }) => {
   if (confirmed === undefined) return askToDelete(result, { issue, branch: branches[0] });
   const kept = parkable(issue);
   try {
-    if (kept) toBase({ config, git: plainGit, repoRoot: kept.main, worktree: kept.folder });
+    if (kept) toBase({ config, git: plainGit, repoRoot: kept.main, worktree: kept.folder, issue });
   } catch (error) {
     fail(`nothing was deleted or claimed: ${leftAsItIs(kept.folder, error)}`);
   }

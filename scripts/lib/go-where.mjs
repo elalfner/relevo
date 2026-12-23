@@ -50,32 +50,34 @@ function waysOut({ cloud, language, issue = null }) {
 }
 
 /**
- * What the skill does in this session. `here` and `local` are the options of the command.
+ * What the skill does in this session. `here` and `local` are the options of the command; `recovery` is that of a failed build
+ * ({ kind, line }), else null: its line is shown, and the ways out only when it is to resume.
  *   mode 'machine'      not a web session: build as usual (`note: 'here_not_needed'` and its line when `here` was typed)
  *   mode 'build_here'   a web session and `--here` without `--local`: build in this session
  *   mode 'refuse_local' a web session and `--local`, with or without `--here`: nothing is built
  *   mode 'offer'        a web session and neither: nothing is built, the `go` label is offered
  * `message` is what the person reads in the last two (and the note line in the first); it is null otherwise.
  */
-export function decideMode({ remote, here = false, local = false, cloud, language = 'en', issue = null }) {
+export function decideMode({ remote, here = false, local = false, cloud, language = 'en', issue = null, recovery = null }) {
   const l = lang(language);
   if (!remote) {
     const message = here ? (l === 'es' ? '--here no hacía falta aquí: la sesión construye como lo hace sin la opción.' : '--here was not needed here: the session builds as it does without the option.') : null;
     return { mode: 'machine', note: here ? 'here_not_needed' : null, message };
   }
+  const ways = !recovery || recovery.kind === 'resume' ? waysOut({ cloud, language, issue }) : null;
   if (local) {
     const lead = l === 'es' ? '`--local` no funciona en la web: arranca un proceso aparte con límites duros que esta sesión no puede lanzar.' : '`--local` does not work on the web: it starts a separate process with hard limits that this session cannot run.';
-    return { mode: 'refuse_local', note: null, message: `${lead} ${waysOut({ cloud, language, issue })}` };
+    return { mode: 'refuse_local', note: null, message: [lead, recovery?.line, ways].filter(Boolean).join(recovery ? '\n' : ' ') };
   }
   if (here) return { mode: 'build_here', note: null, message: null };
-  return { mode: 'offer', note: null, message: `${WHY[l]} ${waysOut({ cloud, language, issue })}` };
+  return { mode: 'offer', note: null, message: [recovery?.line, ways && `${WHY[l]} ${ways}`].filter(Boolean).join('\n') };
 }
 
 /** Where the skill runs: a remote session (Claude Code on the web) or a machine, what the cloud can do, and what to do about the options. */
-export function whereGoRuns({ env = process.env, here = false, local = false, language = 'en', issue = null, ...facts }) {
+export function whereGoRuns({ env = process.env, here = false, local = false, language = 'en', issue = null, recovery = null, ...facts }) {
   const remote = isRemote(env);
   const cloud = cloudState(facts);
-  return { remote, cloud, ...decideMode({ remote, here, local, cloud, language, issue }) };
+  return { remote, cloud, recovery, ...decideMode({ remote, here, local, cloud, language, issue, recovery }) };
 }
 
 /**

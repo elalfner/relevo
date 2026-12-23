@@ -70,3 +70,16 @@
 - [x] 10.2 go-local reads the recovery before it rescues, claims or starts an agent on a kept worktree, and prints its line when it is not to build
 - [x] 10.3 Do not move a kept worktree whose recovery is to fix, raise a limit or undecided, in go-worktree, go-local and the confirmed retry
 - [x] 10.4 Remove the leftover comment in tests/go-local.test.mjs and make the header of scripts/go-plan.mjs match what --input does on a retry
+
+## 11. Review corrections [Iteration 7]
+
+- [x] 11.1 Test: regression tests that fail without the fix for the three corrections below
+- [x] 11.2 On the web, go shows the recovery for a failed build, offers relevo:go when it is to resume and no --here when it is not to build (skills/go/SKILL.md, scripts/lib/go-where.mjs)
+- [x] 11.3 Restore the files that still match the install baseline before a kept worktree moves, on every entry point
+- [x] 11.4 Leave a refused abandoned local build build-failed and ended, with any flag, and never start an agent on an issue that is building
+- [x] 11.5 Correct the sentences that say a worktree holding the branch always stops --retry (docs/commands.md, docs/commands.es.md, skills/go/SKILL.md) and that Exit 6 removed a re-entered worktree
+
+## 12. Review corrections [Iteration 8]
+
+- [x] 12.1 Test: the label description and the next-step commands that the deltas name stay covered by the existing tests (npm test passes)
+- [x] 12.2 Update the main requirements that contradict the change, one delta each (security, go, documentation, execution-modes, issue-lifecycle, web-sessions), and the sentences of docs/execution.md and docs/execution.es.md about the label question

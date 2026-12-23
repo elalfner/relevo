@@ -127,3 +127,9 @@ _Avoid_: workaround, guessed next step
 - `go-local` run by a person reads the recovery before it touches a kept worktree, like the skill does.
 - A kept worktree is moved only when the recovery is to build in it: `fix` works in the worktree that `go` made, where no marker tells it apart.
 - `--retry` forces (D4): a kept worktree does not block its question, whatever the recovery is; nothing moves before the yes (D8, C2).
+
+## Corrections of the review (iteration 7)
+
+- A session on the web that only offers ways out shows the recovery first for a failed build.
+- What the install rewrote is a leftover of the install, not work: it is restored before a move, only while it still matches the recorded fingerprint (C2).
+- The main requirements that the change contradicts get a delta each, so that no opposite sentences remain after the archive.

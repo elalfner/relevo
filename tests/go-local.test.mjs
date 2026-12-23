@@ -714,11 +714,19 @@ function labelTracker(labels = [NAMES.building, NAMES.local]) {
   const calls = [];
   return { calls, issueGet: () => ({ labels: labels.map((name) => ({ name })) }), stateSet: (n, change) => calls.push({ n, ...change }) };
 }
+/** The same, for an issue that the run itself claims: `ready` when go-local reads it before the agent, `building` and `local` after. */
+function claimedTracker() {
+  const tracker = labelTracker();
+  const after = tracker.issueGet;
+  let reads = 0;
+  tracker.issueGet = () => (reads++ === 0 ? { labels: [{ name: NAMES.ready }] } : after());
+  return tracker;
+}
 const recorder = (answer) => { const seen = []; const fn = (a) => { seen.push(a); return typeof answer === 'function' ? answer(a) : answer; }; fn.seen = seen; return fn; };
 const FAILED = { add: [NAMES['build-failed']], remove: [NAMES.building, NAMES.local] };
 
 test('Scenario: the runner ends with an error and the worktree has work - it is kept and the issue moves to build-failed with no comment', async () => {
-  const tracker = labelTracker();
+  const tracker = claimedTracker();
   const rescue = recorder({ state: 'kept', commit: 'abc', detail: 'committed 3 file(s) as abc' });
   const r = await run(fakeRunner({ streamStatus: 1 }), { rescue, stateTracker: tracker, recovery: () => ({ line: 'Do this: /relevo:fix 42.' }) });
   assert.equal(rescue.seen.length, 1);
@@ -730,13 +738,13 @@ test('Scenario: the runner ends with an error and the worktree has work - it is 
 });
 
 test('Scenario: The message after a local rescue - with no recovery to read it names no command', async () => {
-  const r = await run(fakeRunner({ streamStatus: 1 }), { rescue: () => ({ state: 'nothing', detail: '' }), stateTracker: labelTracker(), recovery: () => { throw new Error('gh failed'); } });
+  const r = await run(fakeRunner({ streamStatus: 1 }), { rescue: () => ({ state: 'nothing', detail: '' }), stateTracker: claimedTracker(), recovery: () => { throw new Error('gh failed'); } });
   assert.match(r.messages.join('\n'), /The issue is build-failed\./);
   assert.doesNotMatch(r.messages.join('\n'), /relevo:/);
 });
 
 test('Scenario: the runner ends with an error and the worktree is clean - nothing is committed and the issue still moves to build-failed', async () => {
-  const tracker = labelTracker();
+  const tracker = claimedTracker();
   const rescue = recorder({ state: 'nothing', detail: 'the working tree has nothing to keep' });
   await run(fakeRunner({ streamStatus: 1 }), { rescue, stateTracker: tracker });
   assert.deepEqual(tracker.calls, [{ n: '42', ...FAILED }]);
@@ -744,7 +752,7 @@ test('Scenario: the runner ends with an error and the worktree is clean - nothin
 
 test('a rescue that is refused, behind the remote or fails to push changes no label and says why', async () => {
   for (const state of ['unsafe', 'existing', 'not_pushed']) {
-    const tracker = labelTracker();
+    const tracker = claimedTracker();
     const r = await run(fakeRunner({ streamStatus: 1 }), { rescue: () => ({ state, commit: null, detail: `detail of ${state}` }), stateTracker: tracker });
     assert.deepEqual(tracker.calls, [], state);
     assert.match(r.messages.join('\n'), new RegExp(`NOT saved: detail of ${state}`));
@@ -765,7 +773,7 @@ test('a run that ends well never rescues', async () => {
 });
 
 test('a files project: a commit made here with no remote is saved', async () => {
-  const tracker = labelTracker();
+  const tracker = claimedTracker();
   await runLocal({ issue: '42', config: filesConfig, runner: fakeRunner({ streamStatus: 1 }), rescue: () => ({ state: 'not_pushed', commit: 'abc', detail: 'no remote' }), stateTracker: tracker });
   assert.deepEqual(tracker.calls, [{ n: '42', ...FAILED }]);
 });
@@ -833,14 +841,14 @@ test('--resume refuses a building and local issue that has no state on this mach
 });
 
 test('Scenario: go-local without --resume and a worktree with uncommitted changes points to --resume and never to remove --force', async () => {
-  const r = await run(fakeRunner({ porcelain: ' M a.js\n' }), { exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker() });
+  const r = await run(fakeRunner({ porcelain: ' M a.js\n' }), { exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker([NAMES['build-failed']]) });
   assert.equal(r.status, 2);
   assert.match(r.messages.join('\n'), /go-local\.mjs 42 --resume, which saves that work before it continues/);
   assert.doesNotMatch(r.messages.join('\n'), /worktree remove --force/);
 });
 
 test('Scenario: the worktree exists with no uncommitted changes - the message is the one it always was', async () => {
-  const r = await run(fakeRunner(), { exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker() });
+  const r = await run(fakeRunner(), { exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker([NAMES['build-failed']]) });
   assert.equal(r.status, 2);
   assert.match(r.messages.join('\n'), /already exists: finish or remove that run first \(git worktree remove --force/);
 });
@@ -897,4 +905,46 @@ test('Scenario: The baseline cannot be recorded - the build goes on', async () =
   const r = await run(runner, { dependencies: () => ({ status: 'installed', messages: [] }), baseline: () => { throw new Error('boom'); } });
   assert.equal(r.status, 0);
   assert.ok(runner.calls.some((c) => c.kind === 'stream'));
+});
+
+// ---------- no agent starts on an issue that is building (#311)
+
+/** A runner and a tracker that note, in order, the label changes and the start of the agent. */
+function ordered(labels) {
+  const order = [];
+  const runner = fakeRunner();
+  const start = runner.run;
+  runner.run = (...args) => { order.push('agent'); return start(...args); };
+  const tracker = { issueGet: () => ({ labels: labels.map((name) => ({ name })) }), stateSet: (n, change) => order.push(change) };
+  return { runner, tracker, order };
+}
+
+test('Scenario: A refused abandoned build - with no worktree it is build-failed before the agent starts, with any flag', async () => {
+  for (const flags of [{}, { retry: true }]) {
+    const { runner, tracker, order } = ordered([NAMES.building, NAMES.local]);
+    const ends = [];
+    const state = { ...stateAt({ ended: null, lastChange: NOW - 16 * 60000 }), end: (dir, { status }) => ends.push(status) };
+    const r = await run(runner, { ...flags, stateTracker: tracker, state, now: () => NOW });
+    assert.equal(r.status, 0, r.messages.join('\n'));
+    assert.deepEqual(order, [FAILED, 'agent'], JSON.stringify(flags));
+    assert.equal(ends[0], 1, 'the abandoned run is recorded as ended');
+  }
+});
+
+test('Scenario: A refused abandoned build - no agent is started on an issue that is still building, and nothing changes', async () => {
+  const cases = [
+    [[NAMES.building, NAMES.local], { ended: null, lastChange: NOW - 60000 }, /is already being built[\s\S]*1 min ago/],
+    [[NAMES.building, NAMES.local], null, /no state on this machine/],
+    [[NAMES.building], null, /is already being built/],
+  ];
+  for (const [labels, snapshot, expected] of cases) {
+    for (const flags of [{}, { retry: true }]) {
+      const { runner, tracker, order } = ordered(labels);
+      const r = await run(runner, { ...flags, stateTracker: tracker, state: stateAt(snapshot), now: () => NOW });
+      assert.equal(r.status, 2, r.messages.join('\n'));
+      assert.match(r.messages.join('\n'), expected);
+      assert.deepEqual(order, []);
+      assert.ok(!runner.calls.some((c) => c.args?.[0] === 'worktree'), 'no worktree is made');
+    }
+  }
 });

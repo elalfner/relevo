@@ -72,6 +72,19 @@ export function changedSince(paths, baseline, git, restricted) {
 }
 
 /**
+ * Puts back each tracked file of the baseline that is still as the install left it, so that a kept worktree can move. A file that was
+ * changed again, or staged, stays. Returns the paths restored.
+ */
+export function restoreLeftovers(git, baseline, restricted) {
+  if (Object.keys(baseline).length === 0) return [];
+  const listed = (...args) => git(['diff', '--name-only', '--no-renames', '-z', ...args]).split('\0').filter(Boolean);
+  const staged = new Set(listed('--cached'));
+  const paths = listed().filter((path) => !staged.has(path) && baseline[path] && fingerprint(git, path, restricted) === baseline[path]);
+  if (paths.length) git(['restore', '--worktree', '--', ...paths.map((path) => `:(literal)${path}`)]);
+  return paths;
+}
+
+/**
  * Record the baseline of a worktree whose install step just ran, into the state folder `dir`: what the cloud does with
  * `tree-baseline.mjs record`, for a local build. Returns how many files were recorded, or null when it could not be done
  * (the build then goes on with an empty baseline, so every change counts). Never throws.

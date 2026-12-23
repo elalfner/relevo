@@ -70,6 +70,7 @@ const REQUIRED = {
   local_resume_running: ['issue', 'minutes'],
   local_resume_no_state: ['issue'],
   local_resume_unknown: ['issue'],
+  local_building: ['issue'],
   run_waiting: [],
   run_failed_early: ['issue', 'job_status', 'run'],
   run_no_outcome: ['situation', 'issue', 'run'],
@@ -352,6 +353,7 @@ export const CATALOG = {
     local_resume_running: ['#{{issue}} cannot be resumed: a build seems to be running (its last change was {{minutes}} min ago). Nothing was changed; try again when it has been quiet for more than 15 minutes or has ended.'],
     local_resume_no_state: ['#{{issue}} is a local build that has no state on this machine: it runs on another machine, or its folder is gone. Nothing was changed.'],
     local_resume_unknown: ['#{{issue}} cannot be resumed: its labels could not be read, or it is neither build-failed nor a local build. Nothing was changed, and no worktree was touched.'],
+    local_building: ['#{{issue}} is already being built, so no agent was started and nothing was changed.', 'Its last change on this machine was {{minutes}} min ago: a build that was cut can be taken once it has been quiet for more than 15 minutes or has ended.'],
     run_waiting: [
       'Relevo build claimed: it waits for a runner',
       'The build starts as soon as a runner that can take it is free; nothing is lost while it waits, and the time it waits does not count against the limits of the run.',
@@ -632,6 +634,7 @@ export const CATALOG = {
     local_resume_running: ['#{{issue}} no se puede reanudar: parece que una construcción está en marcha (su último cambio fue hace {{minutes}} min). No se cambió nada; vuelve a intentarlo cuando lleve más de 15 minutos quieta o haya terminado.'],
     local_resume_no_state: ['#{{issue}} es una construcción local sin estado en esta máquina: corre en otra máquina o su carpeta ya no existe. No se cambió nada.'],
     local_resume_unknown: ['#{{issue}} no se puede reanudar: no se pudieron leer sus etiquetas, o no está en build-failed ni es una construcción local. No se cambió nada y no se tocó ningún worktree.'],
+    local_building: ['#{{issue}} ya se está construyendo, así que no se arrancó ningún agente y no se cambió nada.', 'Su último cambio en esta máquina fue hace {{minutes}} min: una construcción cortada se puede tomar cuando lleve más de 15 minutos quieta o haya terminado.'],
     run_waiting: [
       'Construcción de Relevo reclamada: espera un runner',
       'La construcción empieza en cuanto un runner que pueda tomarla esté libre; no se pierde nada mientras espera, y el tiempo de espera no cuenta contra los límites de la ejecución.',

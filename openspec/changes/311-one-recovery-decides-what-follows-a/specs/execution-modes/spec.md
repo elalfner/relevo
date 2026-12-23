@@ -1,5 +1,32 @@
 ## MODIFIED Requirements
 
+### Requirement: A local build does not take its own install for uncommitted work
+When the install of a local build left tracked files changed (a lock file, `analysis_options.yaml`), Relevo SHALL record the state of the working tree before the agent starts, as the cloud build does, so that the clean-tree preflight, the rescue and the checkpoints leave out a file still as the install left it. A failure to record SHALL NOT stop the build.
+
+#### Scenario: The install rewrote a lock file
+- **WHEN** a local build of a Flutter issue installs its dependencies and `pubspec.lock` and `analysis_options.yaml` differ from the commit
+- **THEN** the clean-tree preflight of the build passes and the agent starts
+
+#### Scenario: The agent changes the file after the install
+- **WHEN** the agent edits `pubspec.lock` after the install
+- **THEN** the file is judged like any change of the agent, not left out
+
+#### Scenario: Another file is uncommitted
+- **WHEN** a file that the install did not change differs from the commit before the preflight
+- **THEN** the clean-tree preflight still stops the build and names it
+
+#### Scenario: Nothing was installed
+- **WHEN** the worktree installed nothing, or the build resumes a kept worktree that did not move
+- **THEN** no baseline is recorded again and the one kept in the state folder, if any, stays
+
+#### Scenario: The baseline cannot be recorded
+- **WHEN** recording the state of the working tree fails
+- **THEN** the build goes on with an empty baseline, so every change counts as before
+
+#### Scenario: A kept worktree moved
+- **WHEN** a kept worktree moved to the base and installed again, even when that preparation failed
+- **THEN** the baseline is recorded again
+
 ### Requirement: A build whose dependencies cannot be installed stops before the developer
 When the dependencies of a new worktree cannot be installed, the build SHALL stop before any developer launch, spend no model and change no label or comment of the issue. Relevo SHALL show the error of the tool or what is missing, install nothing without a lock file, and tell how to build the issue again.
 
@@ -51,6 +78,10 @@ When `/relevo:go <issue>` runs in a Claude Code session without `--local` and wi
 - **WHEN** `go` meets the worktree of the issue and the issue is built or later, or `review` or `fix` made that worktree
 - **THEN** the worktree is left as it is, on its branch, and the run stops as it did before
 
+#### Scenario: The install left a tracked file modified
+- **WHEN** a kept worktree has to move to the base and a tracked file that the install rewrote is still modified as the install left it
+- **THEN** the file is restored, the worktree moves and the dependencies are installed again; a file that no longer matches what the install left is not discarded
+
 #### Scenario: A worktree moved to a newer base
 - **WHEN** a worktree that is entered again moves to another commit of the base
 - **THEN** the dependencies are installed again when an installed path is missing or the lock file differs, and the setup command of the project runs again, as for a new worktree; when either fails, nothing is removed, the run stops with the error and the worktree can be entered again
@@ -77,7 +108,7 @@ When `/relevo:go <issue>` runs in a Claude Code session without `--local` and wi
 
 #### Scenario: Clean end and failure
 - **WHEN** the issue ends `built`, or a gate decision stops the run before anything is built
-- **THEN** the session returns to the original folder and the worktree is removed
+- **THEN** the session returns to the original folder, and the worktree is removed when this run created it; a re-entered one is kept
 - **WHEN** the run ends on the failure path or stops for any other reason
 - **THEN** the session returns to the original folder, the worktree is kept and its path is printed
 
@@ -86,7 +117,7 @@ When `/relevo:go <issue>` runs in a Claude Code session without `--local` and wi
 - **THEN** it runs in the main working tree, as before
 
 ### Requirement: The message for an existing worktree does not offer to delete work
-When `go-local <n>` finds the worktree of the issue and it has uncommitted changes, the message SHALL NOT tell the person to run `git worktree remove --force`; when the recovery of the issue is to resume, it SHALL say that `go-local <n> --resume` saves that work before it continues, and otherwise it SHALL say what the recovery says. When the worktree has no uncommitted changes and its run has ended, `go-local` SHALL enter it again. When it has no uncommitted changes and its run has not ended, the message SHALL be that the worktree already exists and that the run is to be finished or removed first.
+When `go-local <n>` finds the worktree of the issue and it has uncommitted changes, the message SHALL NOT tell the person to run `git worktree remove --force`; when the recovery of the issue is to resume, it SHALL say that `go-local <n> --resume` saves that work before it continues, and otherwise it SHALL say what the recovery says. When the worktree has no uncommitted changes, its run has ended and the recovery is to build in it, `go-local` SHALL enter it again. When it has no uncommitted changes and its run has not ended, the message SHALL be that the worktree already exists and that the run is to be finished or removed first.
 
 #### Scenario: The worktree has uncommitted changes
 - **WHEN** the person runs `go-local <n>` without `--resume`, the worktree of the issue has uncommitted changes and the recovery is to resume
@@ -101,7 +132,7 @@ When `go-local <n>` finds the worktree of the issue and it has uncommitted chang
 - **THEN** the message is the one `go-local` prints today
 
 #### Scenario: The worktree is clean and its run has ended
-- **WHEN** the worktree of the issue exists with no uncommitted changes and its run has ended
+- **WHEN** the worktree of the issue exists with no uncommitted changes, its run has ended and the recovery is to build in it
 - **THEN** the run enters that worktree again
 
 ### Requirement: A local run uses the same limits and tools as the cloud
@@ -144,4 +175,4 @@ When `go-local <n>` finds the worktree of the issue and it has uncommitted chang
 
 #### Scenario: Cloud can also build it
 - **WHEN** the go workflow is installed, a credential exists and the variable is not `off`
-- **THEN** the command warns that the cloud may start the same issue and suggests setting `RELEVO_CLOUD_GO` to `off`
+- **THEN** no warning is printed and the local build goes on
