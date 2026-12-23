@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1085,6 +1085,362 @@ test('Scenario: The install left a tracked file modified - a preparation that fa
   }
 });
 
+// --- the switch to the branch of the issue gets past what the install rewrote ---
+/**
+ * A new worktree whose install rewrote two tracked files, one of which differs on the branch of the issue. `setup` is the
+ * `worktree.setup` of the base branch; `change` is what the branch holds; with `remoteOnly`, the branch is on `origin` only;
+ * `folder` is the platform folder.
+ */
+function switching(name, { setup = null, remoteOnly = false, folder = '.', extra = () => {} } = {}) {
+  const change = [join(folder, 'registrant.txt')];
+  const root = repository(name, { files: !remoteOnly });
+  const settings = readFileSync(join(root, 'relevo.yml'), 'utf8');
+  const platforms = 'platforms:\n  app:\n    stack: flutter\n    path: .\n';
+  const own = remoteOnly ? `${platforms}${settings}` : settings.replace('stack: node', 'stack: flutter');
+  writeFileSync(join(root, 'relevo.yml'), `${own.replace('path: .', `path: ${folder}`)}${setup ? `worktree:\n  setup: ${JSON.stringify(setup)}\n` : ''}`);
+  mkdirSync(join(root, folder), { recursive: true });
+  for (const file of ['pubspec.lock', 'registrant.txt', 'notes.txt', 'generated.txt']) writeFileSync(join(root, folder, file), 'v1\n');
+  if (!remoteOnly) label(root);
+  extra(root);
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'flutter');
+  if (remoteOnly) git(root, 'push', '-q', 'origin', 'main');
+  git(root, 'switch', '-q', '-c', BRANCH);
+  for (const file of change) writeFileSync(join(root, file), 'v2\n');
+  git(root, 'add', '--', ...change);
+  git(root, 'commit', '-q', '-m', 'wip: checkpoint 1/3 (#1)', ...change);
+  git(root, 'switch', '-q', 'main');
+  if (remoteOnly) {
+    git(root, 'push', '-q', 'origin', BRANCH);
+    git(root, 'branch', '-q', '-D', BRANCH);
+  }
+  assert.equal(createIn(root).status, 0);
+  const kept = worktreePath(root, 1);
+  const file = (path) => readFileSync(join(kept, path), 'utf8');
+  if (remoteOnly) {
+    // The fake `gh` gives no body of an issue, so the new worktree installed nothing: the install is run and recorded here.
+    assert.equal(run(kept, 'flutter', ['pub', 'get']).status, 0);
+    assert.ok(recordTreeBaseline({ worktree: kept, dir: stateDir(root, 1) }) > 0);
+  }
+  assert.equal(file(join(folder, 'registrant.txt')), 'v1\n# installed\n');
+  return { root, kept, file };
+}
+
+/** From here on git cannot write out a file of the `boom` filter: it stops with what came before already written. */
+function requiredFilterThatFails(root) {
+  for (const [key, value] of [['clean', 'cat'], ['smudge', 'false'], ['required', 'true']]) git(root, 'config', `filter.boom.${key}`, value);
+}
+
+test('Scenario: A file the install rewrote differs on the issue branch - the file is restored, the switch goes on and the dependencies are installed again', () => {
+  const { kept, file } = switching('switch-install');
+  writeFileSync(join(kept, 'notes.txt'), 'mine\n');
+  const r = startBranch(kept);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(git(kept, 'symbolic-ref', '--short', 'HEAD'), BRANCH);
+  assert.deepEqual([file('registrant.txt'), file('pubspec.lock'), file('notes.txt')], ['v2\n# installed\n', 'v1\n# installed\n', 'mine\n']);
+  // What the second install wrote is a leftover too, and what a person wrote is not.
+  const left = run(kept, 'node', [S('tree-baseline.mjs'), 'list']);
+  assert.deepEqual(left.stdout.trim().split('\n').sort(), ['pubspec.lock', 'registrant.txt'], left.stderr);
+});
+
+test('Scenario: A file the install rewrote differs on the issue branch - a file that changed after the install is never discarded', () => {
+  const { kept, file } = switching('switch-changed');
+  writeFileSync(join(kept, 'registrant.txt'), 'mine\n');
+  const r = startBranch(kept);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /Nothing was discarded/);
+  assert.deepEqual([file('registrant.txt'), file('pubspec.lock')], ['mine\n', 'v1\n# installed\n']);
+  assert.equal(succeeds(kept, 'symbolic-ref', '-q', 'HEAD'), false);
+});
+
+test('a switch after which the dependencies cannot be installed again says so and ends with its own exit code', () => {
+  const { kept } = switching('switch-broken');
+  const broken = join(scratch, 'broken-bin');
+  mkdirSync(broken);
+  writeFileSync(join(broken, 'flutter'), '#!/bin/sh\necho "no network" >&2\nexit 1\n');
+  chmodSync(join(broken, 'flutter'), 0o755);
+  const r = spawnSync('node', [S('start-branch.mjs'), 'main', BRANCH], { cwd: kept, encoding: 'utf8', env: { ...env, PATH: `${broken}:${env.PATH}` } });
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.match(r.stderr, /no network/);
+  assert.equal(git(kept, 'symbolic-ref', '--short', 'HEAD'), BRANCH);
+  const skill = read('skills/go/SKILL.md');
+  assert.match(skill, /If it exits 3[^\n]*`automated validation could not run`/);
+});
+
+test('Scenario: A file the install rewrote differs on the issue branch - the setup command runs again, and only the files that differ are named', () => {
+  const { kept, file } = switching('switch-setup', { setup: 'echo "# setup" >> generated.txt' });
+  assert.equal(file('generated.txt'), 'v1\n# setup\n');
+  const r = startBranch(kept);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual([file('generated.txt'), file('registrant.txt')], ['v1\n# setup\n', 'v2\n# installed\n']);
+  assert.match(r.stdout, /^registrant\.txt was as the install left it/m);
+  const left = run(kept, 'node', [S('tree-baseline.mjs'), 'list']);
+  assert.deepEqual(left.stdout.trim().split('\n').sort(), ['generated.txt', 'pubspec.lock', 'registrant.txt'], left.stderr);
+});
+
+test('a switch after which the setup command fails ends with its own exit code', () => {
+  const marker = join(scratch, 'setup-ran');
+  const { kept } = switching('switch-setup-broken', { setup: `test ! -e '${marker}' || { echo "no database" >&2; exit 1; }; touch '${marker}'` });
+  const r = startBranch(kept);
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.match(r.stderr, /setup command failed[\s\S]*no database/);
+});
+
+test('Scenario: A file the install rewrote differs on the issue branch - a branch that only the remote has is created from it', () => {
+  const { kept, file } = switching('switch-remote', { remoteOnly: true });
+  const r = startBranch(kept);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /created feature\/1-counter from origin\/feature\/1-counter/);
+  assert.match(r.stdout, /^registrant\.txt was as the install left it/m);
+  assert.equal(file('registrant.txt'), 'v2\n# installed\n');
+});
+
+/** Exit 1, the files named as committed now, what has to run again, and never that nothing was discarded. */
+function restoredAndFailed(r, names) {
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, new RegExp(`the run cannot switch to .*\\. ${names} is as committed now`));
+  assert.match(r.stderr, /install the dependencies again and run the setup command \(`worktree\.setup`\) again/);
+  assert.doesNotMatch(r.stderr, /Nothing was discarded/);
+}
+
+test('Scenario: A switch that fails after files were restored - the fast-forward fails, and nothing is written back', () => {
+  const { root, kept, file } = switching('switch-behind', { remoteOnly: true });
+  // The branch on this machine differs from the base, and is one commit behind the remote on a file a person changed.
+  git(kept, 'branch', '-q', BRANCH, `origin/${BRANCH}`);
+  git(root, 'switch', '-q', BRANCH);
+  writeFileSync(join(root, 'notes.txt'), 'v3\n');
+  git(root, 'commit', '-q', '-m', 'wip: checkpoint 2/3 (#1)', 'notes.txt');
+  git(root, 'push', '-q', 'origin', `HEAD:${BRANCH}`);
+  git(root, 'reset', '-q', '--hard', 'HEAD~1');
+  git(root, 'switch', '-q', 'main');
+  writeFileSync(join(kept, 'notes.txt'), 'mine\n');
+  restoredAndFailed(startBranch(kept), 'pubspec\\.lock, registrant\\.txt');
+  // The switch had happened, and it stays: what is committed there is what the files hold.
+  assert.deepEqual([file('registrant.txt'), file('pubspec.lock'), file('notes.txt')], ['v2\n', 'v1\n', 'mine\n']);
+  assert.equal(git(kept, 'symbolic-ref', '--short', 'HEAD'), BRANCH);
+});
+
+test('Scenario: A switch that fails after files were restored - a folder that became a symbolic link stops the switch before anything is restored', () => {
+  const outside = join(scratch, 'switch-dir-outside');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'file.txt'), 'outside\n');
+  const { kept, file } = switching('switch-dir', {
+    setup: `rm -r dir && ln -s '${outside}' dir`,
+    extra: (root) => {
+      mkdirSync(join(root, 'dir'));
+      writeFileSync(join(root, 'dir', 'file.txt'), 'v1\n');
+    },
+  });
+  const r = startBranch(kept);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /dir\/file\.txt is behind .*Nothing was discarded/);
+  assert.ok(lstatSync(join(kept, 'dir')).isSymbolicLink());
+  assert.equal(readFileSync(join(outside, 'file.txt'), 'utf8'), 'outside\n');
+  assert.equal(file('registrant.txt'), 'v1\n# installed\n');
+});
+
+test('Scenario: A switch that fails after files were restored - the restore itself fails partway, and what it left is named', () => {
+  const { root, kept, file } = switching('switch-half-restore', {
+    setup: 'echo "# setup" >> generated.txt',
+    extra: (root) => writeFileSync(join(root, '.gitattributes'), 'pubspec.lock filter=boom\n'),
+  });
+  requiredFilterThatFails(root);
+  const r = startBranch(kept);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /generated\.txt, registrant\.txt is as committed now; pubspec\.lock is missing or behind a link now/);
+  assert.doesNotMatch(r.stderr, /Nothing was discarded/);
+  assert.deepEqual([file('registrant.txt'), file('generated.txt'), existsSync(join(kept, 'pubspec.lock'))], ['v1\n', 'v1\n', false]);
+  assert.equal(succeeds(kept, 'symbolic-ref', '-q', 'HEAD'), false, 'the switch never ran');
+});
+
+// --- a symbolic link that the branch brings in: the install and the setup command would write through it ---
+/** Commits a symbolic link `path` -> `target` on the branch of the issue, from the main checkout, which goes back to `main`. */
+function linkOnBranch(root, path, target) {
+  git(root, 'switch', '-q', BRANCH);
+  rmSync(join(root, path), { recursive: true, force: true });
+  symlinkSync(target, join(root, path));
+  git(root, 'add', '-A', '-f', '--', path);
+  git(root, 'commit', '-q', '-m', 'wip: checkpoint 2/3 (#1)');
+  git(root, 'switch', '-q', 'main');
+}
+
+/** `start-branch` with a `flutter` that only says that it ran, so that "neither command ran" can be told. */
+function watchedSwitch(name, kept) {
+  const bin = join(scratch, `${name}-watched`);
+  mkdirSync(bin);
+  const log = join(bin, 'ran');
+  writeFileSync(join(bin, 'flutter'), `#!/bin/sh\necho flutter >> '${log}'\necho changed >> pubspec.lock\nmkdir -p .dart_tool\necho changed > .dart_tool/package_config.json\n`);
+  chmodSync(join(bin, 'flutter'), 0o755);
+  const r = spawnSync('node', [S('start-branch.mjs'), 'main', BRANCH], { cwd: kept, encoding: 'utf8', env: { ...env, PATH: `${bin}:${env.PATH}` } });
+  return { r, installed: () => existsSync(log) };
+}
+
+/** Every file below a folder with its content, to tell that nothing there was written. */
+const contents = (folder) => Object.fromEntries(readdirSync(folder, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name)).filter((path) => !path.includes('/.git/')).sort()
+  .map((path) => [path.slice(folder.length), readFileSync(path, 'utf8')]));
+
+/** Exit 1, the link named, nothing restored, switched, installed or set up, and the folder the link leads to as it was. */
+function refusedLink({ name, kept, file, folder = '.', link, outside, setupLog = null }) {
+  const before = contents(outside);
+  const head = git(kept, 'rev-parse', 'HEAD');
+  const branch = run(kept, 'git', ['symbolic-ref', '-q', 'HEAD']).stdout;
+  const setups = setupLog && readFileSync(setupLog, 'utf8');
+  const { r, installed } = watchedSwitch(name, kept);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, new RegExp(`symbolic link that \\S+ does not hold with the same target \\(${link}\\)[^\n]*Nothing was discarded`));
+  assert.deepEqual(contents(outside), before, 'nothing is written through the link');
+  assert.equal(installed(), false, 'the install did not run');
+  if (setupLog) assert.equal(readFileSync(setupLog, 'utf8'), setups, 'the setup command did not run');
+  assert.deepEqual([git(kept, 'rev-parse', 'HEAD'), run(kept, 'git', ['symbolic-ref', '-q', 'HEAD']).stdout], [head, branch]);
+  assert.deepEqual([file(join(folder, 'registrant.txt')), file(join(folder, 'pubspec.lock'))], ['v1\n# installed\n', 'v1\n# installed\n']);
+}
+
+function outsideFolder(name) {
+  const outside = join(scratch, `${name}-outside`);
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'package_config.json'), 'outside\n');
+  writeFileSync(join(outside, 'out.txt'), 'outside\n');
+  return outside;
+}
+
+test('Scenario: The issue branch brings a symbolic link - the platform folder linked to the main checkout', () => {
+  const { root, kept, file } = switching('link-platform', { folder: 'app' });
+  linkOnBranch(root, 'app', join(root, 'app'));
+  refusedLink({ name: 'link-platform', kept, file, folder: 'app', link: 'app', outside: join(root, 'app') });
+});
+
+test('Scenario: The issue branch brings a symbolic link - a folder the install writes, linked outside', () => {
+  const outside = outsideFolder('link-output');
+  const { root, kept, file } = switching('link-output');
+  linkOnBranch(root, '.dart_tool', outside);
+  refusedLink({ name: 'link-output', kept, file, link: '\\.dart_tool', outside });
+});
+
+test('Scenario: The issue branch brings a symbolic link - a folder worktree.setup writes, linked outside', () => {
+  const outside = outsideFolder('link-setup');
+  const setupLog = join(scratch, 'link-setup-ran');
+  const { root, kept, file } = switching('link-setup', { setup: `echo ran >> '${setupLog}'; mkdir -p gen && echo "# setup" >> gen/out.txt` });
+  linkOnBranch(root, 'gen', outside);
+  refusedLink({ name: 'link-setup', kept, file, link: 'gen', outside, setupLog });
+});
+
+test('Scenario: The issue branch brings a symbolic link - a tag with the name of the remote branch does not stand for it', () => {
+  const outside = outsideFolder('link-tag');
+  const { root, kept, file } = switching('link-tag', { remoteOnly: true });
+  git(root, 'switch', '-q', '-c', 'other', `origin/${BRANCH}`);
+  symlinkSync(outside, join(root, 'gen'));
+  git(root, 'add', 'gen');
+  git(root, 'commit', '-q', '-m', 'wip: checkpoint 2/3 (#1)');
+  git(root, 'push', '-q', 'origin', `other:${BRANCH}`);
+  git(root, 'switch', '-q', 'main');
+  git(root, 'tag', `origin/${BRANCH}`, 'main');
+  refusedLink({ name: 'link-tag', kept, file, link: 'gen', outside });
+});
+
+test('Scenario: The issue branch brings a symbolic link - a link that only the remote branch has, and one already checked out', () => {
+  for (const checkedOut of [false, true]) {
+    const name = `link-remote-${checkedOut}`;
+    const outside = outsideFolder(name);
+    const { root, kept, file } = switching(name, { remoteOnly: true });
+    if (checkedOut) {
+      // The worktree is on the branch that holds the link: it differs from the base, and the remote only adds a commit.
+      git(root, 'switch', '-q', '-c', 'link', `origin/${BRANCH}`);
+      symlinkSync(outside, join(root, 'gen'));
+      git(root, 'add', 'gen');
+      git(root, 'commit', '-q', '-m', 'wip: checkpoint 2/3 (#1)');
+      git(root, 'push', '-q', 'origin', `link:${BRANCH}`);
+      git(kept, 'restore', 'pubspec.lock', 'registrant.txt');
+      git(kept, 'switch', '-q', '-c', BRANCH, '--no-track', 'link');
+      for (const path of ['pubspec.lock', 'registrant.txt']) writeFileSync(join(kept, path), `${file(path)}# installed\n`);
+      assert.ok(recordTreeBaseline({ worktree: kept, dir: stateDir(root, 1) }) > 0);
+      writeFileSync(join(root, 'registrant.txt'), 'v3\n');
+      git(root, 'commit', '-q', '-m', 'wip: checkpoint 3/3 (#1)', 'registrant.txt');
+      git(root, 'push', '-q', 'origin', `link:${BRANCH}`);
+      const before = contents(outside);
+      const { r, installed } = watchedSwitch(name, kept);
+      assert.equal(r.status, 1, r.stdout + r.stderr);
+      assert.match(r.stderr, /does not hold with the same target \(gen\)[^\n]*Nothing was discarded/);
+      assert.equal(installed(), false);
+      assert.deepEqual(contents(outside), before);
+      assert.deepEqual([file('registrant.txt'), file('pubspec.lock')], ['v2\n# installed\n', 'v1\n# installed\n']);
+    } else {
+      // This machine has the branch without the link: the link is only in the commit the fast-forward would check out.
+      git(kept, 'branch', '-q', BRANCH, `origin/${BRANCH}`);
+      git(root, 'switch', '-q', '-c', 'other', `origin/${BRANCH}`);
+      symlinkSync(outside, join(root, 'gen'));
+      git(root, 'add', 'gen');
+      git(root, 'commit', '-q', '-m', 'wip: checkpoint 2/3 (#1)');
+      git(root, 'push', '-q', 'origin', `HEAD:${BRANCH}`);
+      git(root, 'switch', '-q', 'main');
+      refusedLink({ name, kept, file, link: 'gen', outside });
+    }
+  }
+});
+
+test('Scenario: The issue branch brings a symbolic link - a link that the base holds with the same target passes, and a changed one does not', () => {
+  for (const changed of [false, true]) {
+    const name = `link-base-${changed}`;
+    const { root, kept, file } = switching(name, { extra: (root) => symlinkSync('generated.txt', join(root, 'alias')) });
+    if (changed) linkOnBranch(root, 'alias', 'notes.txt');
+    const r = startBranch(kept);
+    assert.equal(r.status, changed ? 1 : 0, r.stdout + r.stderr);
+    if (changed) assert.match(r.stderr, /does not hold with the same target \(alias\)/);
+    else assert.equal(file('registrant.txt'), 'v2\n# installed\n');
+  }
+});
+
+test('Scenario: A ready issue that resumes from its branch - a files project records the stall of a run with no flag', () => {
+  const root = repository('cut-ready', { files: true });
+  label(root, 'relevo:ready');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'issue #1');
+  git(root, 'switch', '-q', '-c', BRANCH);
+  mkdirSync(join(root, 'openspec', 'changes', '1-counter'), { recursive: true });
+  writeFileSync(join(root, 'openspec', 'changes', '1-counter', 'tasks.md'), '## 1. Work\n\n- [x] 1.1 a\n- [ ] 1.2 b\n');
+  git(root, 'add', 'openspec');
+  const issue = JSON.parse(run(root, 'node', [S('tracker.mjs'), 'issue-get', '1', '--fields', 'title,body']).stdout);
+  git(root, 'commit', '-q', '-m', `wip: checkpoint 1/2 (#1)\n\nIssue-hash: ${issueHash(issue)}`);
+  git(root, 'switch', '-q', 'main');
+  const bin = join(scratch, 'ready-bin');
+  mkdirSync(bin);
+  const tracker = fileURLToPath(new URL('../scripts/tracker.mjs', import.meta.url));
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\nnode "${tracker}" state-set 1 --add relevo:building,relevo:local --remove relevo:ready >/dev/null\ngit switch -q ${BRANCH}\necho '{"type":"result","subtype":"error_max_turns"}'\nexit 1\n`);
+  chmodSync(join(bin, 'claude'), 0o755);
+  const cut = goLocal(root, [], { PATH: `${bin}:${env.PATH}` });
+  assert.equal(cut.status, 1, cut.stdout + cut.stderr);
+  const comments = JSON.parse(run(root, 'node', [S('tracker.mjs'), 'comments-list', '1']).stdout);
+  assert.match(comments.at(-1)?.body ?? '', /resuming again will not help[\s\S]*<!-- relevo:stalled /);
+  assert.match(cut.stdout, /raise limits\.run_max_/);
+});
+
+// --- a local resume cut at a limit records the stall that every command then reads ---
+test('Scenario: A resumed run cut at a limit with no task finished - every command then answers to raise a limit until one is higher', () => {
+  const root = repository('cut-limit', { files: true });
+  const kept = failedBuild(root, { push: false });
+  mkdirSync(join(kept, 'openspec', 'changes', '1-counter'), { recursive: true });
+  writeFileSync(join(kept, 'openspec', 'changes', '1-counter', 'tasks.md'), '## 1. Work\n\n- [x] 1.1 a\n- [ ] 1.2 b\n');
+  git(kept, 'add', 'openspec');
+  hashed(root, kept);
+  const bin = join(scratch, 'cut-bin');
+  mkdirSync(bin);
+  const tracker = fileURLToPath(new URL('../scripts/tracker.mjs', import.meta.url));
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\nnode "${tracker}" state-set 1 --add relevo:building,relevo:local --remove relevo:build-failed >/dev/null\ngit switch -q ${BRANCH}\necho '{"type":"result","subtype":"error_max_turns"}'\nexit 1\n`);
+  chmodSync(join(bin, 'claude'), 0o755);
+  const cut = goLocal(root, ['--resume'], { PATH: `${bin}:${env.PATH}` });
+  assert.equal(cut.status, 1, cut.stdout + cut.stderr);
+  assert.match(cut.stdout, /The issue is build-failed\.\nYour next step: .*raise limits\.run_max_/);
+  const comments = JSON.parse(run(root, 'node', [S('tracker.mjs'), 'comments-list', '1']).stdout);
+  assert.match(comments.at(-1).body, /resuming again will not help[\s\S]*<!-- relevo:stalled /);
+  const now = () => JSON.parse(run(root, 'node', [S('recovery.mjs'), '--issue', '1']).stdout);
+  assert.equal(now().kind, 'raise-limit');
+  const again = goLocal(root, ['--resume'], { PATH: `${bin}:${env.PATH}` });
+  assert.equal(again.status, 2, again.stdout + again.stderr);
+  assert.match(again.stdout, /raise limits\.run_max_/);
+  writeFileSync(join(root, 'relevo.yml'), readFileSync(join(root, 'relevo.yml'), 'utf8').replace('run_max_cost: 5', 'run_max_cost: 9'));
+  assert.equal(now().kind, 'resume');
+});
+
 // --- a refused abandoned build is left where its command is accepted ---
 test('Scenario: A refused abandoned build - with uncommitted work it is build-failed and ended, and the retry that follows is accepted', () => {
   const { root, kept, shown } = failed('refused-dirty', (folder, repo) => hashed(repo, folder));
@@ -1113,4 +1469,148 @@ test('Scenario: A refused abandoned build - a clean kept worktree with no branch
   const r = goLocal(root, []);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(labelsIn(root), /relevo:build-failed/);
+});
+
+// --- a later local run that makes progress or starts over supersedes the record of a stall ---
+const TASKS_PATH = 'openspec/changes/1-counter/tasks.md';
+const tasks = (done) => `## 1. Work\n\n${[1, 2, 3].map((n) => `- [${n <= done ? 'x' : ' '}] 1.${n} a`).join('\n')}\n`;
+
+/** A `gh` for one issue of a GitHub project: its labels and comments are in `state.json`, its branches in the bare `origin`. */
+function statefulGh(name, origin) {
+  const bin = join(scratch, `${name}-gh`);
+  mkdirSync(bin);
+  const store = join(bin, 'state.json');
+  writeFileSync(store, JSON.stringify({ labels: ['relevo:build-failed'], comments: [] }));
+  writeFileSync(join(bin, 'gh'), `#!${process.execPath}
+const fs = require('fs');
+const { execFileSync } = require('child_process');
+const a = process.argv.slice(2);
+const state = JSON.parse(fs.readFileSync(${JSON.stringify(store)}, 'utf8'));
+const save = () => fs.writeFileSync(${JSON.stringify(store)}, JSON.stringify(state));
+const git = (...args) => execFileSync('git', ['--git-dir', ${JSON.stringify(origin)}, ...args], { encoding: 'utf8' });
+const branches = () => git('for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\\n').filter(Boolean);
+const out = (v) => process.stdout.write(JSON.stringify(v));
+const all = (flag) => a.filter((x, i) => a[i - 1] === flag);
+const path = a.find((x) => x.startsWith('repos/')) ?? '';
+const issue = { number: 1, title: 'Counter', body: 'A counter.', state: 'OPEN', labels: state.labels.map((name) => ({ name })) };
+if (a[0] === 'auth') process.exit(0);
+else if (a[0] === 'repo') out({ nameWithOwner: 'o/r' });
+else if (a[0] === 'issue' && a[1] === 'view') process.stdout.write(a.includes('.title') ? issue.title : JSON.stringify(issue));
+else if (a[0] === 'issue' && a[1] === 'edit') { state.labels = [...state.labels.filter((l) => !all('--remove-label').includes(l)), ...all('--add-label')]; save(); }
+else if (a[0] === 'issue' && a[1] === 'comment') { state.comments.push(fs.readFileSync(0, 'utf8')); save(); }
+else if (a[1] === 'user') process.stdout.write('ana');
+else if (a.includes('--slurp')) out([state.comments.map((body) => ({ user: { type: 'Bot' }, body }))]);
+else if (path.includes('matching-refs')) out(branches().filter((b) => b.startsWith('feature/1-')).map((b) => ({ ref: 'refs/heads/' + b })));
+else if (path.includes('/git/ref/heads/')) { if (!branches().includes(path.split('/git/ref/heads/')[1])) { process.stderr.write('HTTP 404: Not Found'); process.exit(1); } out({}); }
+else if (path.includes('/compare/')) {
+  const [base, branch] = path.split('/compare/')[1].split('?')[0].split('...');
+  const commits = git('log', '--reverse', '--format=%H%x1f%B%x1e', base + '..' + branch).split('\\x1e').map((c) => c.trim()).filter(Boolean).map((c) => { const [sha, message] = c.split('\\x1f'); return { sha, commit: { message } }; });
+  out({ total_commits: commits.length, commits });
+} else if (a.includes('POST')) out({ id: 1 });
+else out({});
+`);
+  chmodSync(join(bin, 'gh'), 0o755);
+  return { bin, read: () => JSON.parse(readFileSync(store, 'utf8')), write: (change) => writeFileSync(store, JSON.stringify({ ...JSON.parse(readFileSync(store, 'utf8')), ...change })) };
+}
+
+/** #1 with one task of three done on its branch, after a local resume that a limit cut with none finished: the stall is on record. */
+function stalledBuild(name, { files }) {
+  const root = repository(name, { files });
+  if (!files) {
+    writeFileSync(join(root, 'relevo.yml'), `platforms:\n  app:\n    stack: node\n    path: .\n${readFileSync(join(root, 'relevo.yml'), 'utf8')}`);
+    git(root, 'commit', '-q', '-m', 'platform', 'relevo.yml');
+    git(root, 'push', '-q', 'origin', 'main');
+  }
+  const kept = failedBuild(root, { push: !files });
+  mkdirSync(join(kept, 'openspec', 'changes', '1-counter'), { recursive: true });
+  writeFileSync(join(kept, TASKS_PATH), tasks(1));
+  git(kept, 'add', 'openspec');
+  const github = files ? null : statefulGh(name, `${root}.git`);
+  const tracker = (...args) => run(root, 'node', [S('tracker.mjs'), ...args]);
+  const hash = issueHash(github ? { title: 'Counter', body: 'A counter.' } : JSON.parse(tracker('issue-get', '1', '--fields', 'title,body').stdout));
+  git(kept, 'commit', '-q', '--allow-empty', '--amend', '-m', `wip: checkpoint 1/3 (#1)\n\nIssue-hash: ${hash}`);
+  if (github) git(kept, 'push', '-q', '-f', 'origin', BRANCH);
+  const bin = join(scratch, `${name}-claude`);
+  mkdirSync(bin);
+  const extra = { PATH: [bin, github?.bin, env.PATH].filter(Boolean).join(':'), ...(github ? { GITHUB_REPOSITORY: 'o/r' } : {}) };
+  const claim = github
+    ? `gh issue edit 1 --add-label relevo:building --add-label relevo:local --remove-label relevo:build-failed --remove-label relevo:ready`
+    : `node "${S('tracker.mjs')}" state-set 1 --add relevo:building,relevo:local --remove relevo:build-failed,relevo:ready >/dev/null`;
+  /** A local run that claims the issue, leaves `done` tasks checked (or none touched) and ends with `subtype`. */
+  const local = (flags, { done = null, fresh = false, subtype = 'error_max_turns' } = {}) => {
+    const work = done === null ? '' : `mkdir -p openspec/changes/1-counter\nprintf '%b' '${tasks(done).replace(/\n/g, '\\n')}' > ${TASKS_PATH}`;
+    writeFileSync(join(bin, 'claude'), `#!/bin/sh\n${claim}\ngit switch -q ${fresh ? '-c ' : ''}${BRANCH}\n${work}\necho '{"type":"result","subtype":"${subtype}"}'\nexit 1\n`);
+    chmodSync(join(bin, 'claude'), 0o755);
+    const r = goLocal(root, flags, extra);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    return r;
+  };
+  const recovery = () => JSON.parse(spawnSync('node', [S('recovery.mjs'), '--issue', '1'], { cwd: root, encoding: 'utf8', env: { ...env, ...extra } }).stdout);
+  const comments = () => (github ? github.read().comments : JSON.parse(tracker('comments-list', '1').stdout).map((c) => c.body)).filter((body) => /^[^\n]*#1 "Counter" (stopped|failed QA) ❌/.test(body));
+  const ready = () => (github ? github.write({ labels: ['relevo:ready'] }) : tracker('state-set', '1', '--add', 'relevo:ready', '--remove', 'relevo:build-failed'));
+  /** The branch of the issue is deleted, as a confirmed retry does. */
+  const deleted = () => {
+    git(kept, 'switch', '-q', '--detach', 'main');
+    deleteBranch({ issue: 1, branch: BRANCH, local: files, git: gitIn(kept) });
+  };
+  local(['--resume']);
+  assert.equal(recovery().kind, 'raise-limit');
+  assert.match(comments().at(-1), /<!-- relevo:stalled /);
+  return { local, recovery, comments, ready, deleted };
+}
+
+/** The last failure comment holds no record, and the recovery resumes again. */
+function superseded({ recovery, comments }, count = 2) {
+  assert.equal(comments().length, count);
+  assert.doesNotMatch(comments().at(-1), /relevo:stalled|resuming again will not help/);
+  assert.equal(recovery().kind, 'resume', recovery().line);
+}
+
+for (const files of [true, false]) {
+  const project = files ? 'files' : 'github';
+
+  test(`Scenario: A later local run makes progress or starts over - a retry that started over (${project})`, () => {
+    for (const done of [1, 0]) {
+      const issue = stalledBuild(`over-${project}-${done}`, { files });
+      issue.deleted();
+      issue.local(['--retry'], { done, fresh: true });
+      superseded(issue);
+      assert.match(issue.comments().at(-1), /The run stopped at a limit before it finished/);
+    }
+  });
+
+  test(`Scenario: A later local run makes progress or starts over - a ready issue whose resume finishes a task (${project})`, () => {
+    const issue = stalledBuild(`progress-${project}`, { files });
+    issue.ready();
+    const r = issue.local([], { done: 2, subtype: 'error_during_execution' });
+    assert.match(r.stdout, /Your next step: \/relevo:go 1 /);
+    superseded(issue);
+    assert.match(issue.comments().at(-1), /holds the work done before the stop \(2 of 3 tasks done\)/);
+    // With no record in force nothing more is posted.
+    issue.ready();
+    issue.local([], { done: 3 });
+    superseded(issue);
+  });
+
+  test(`Scenario: A later local run makes progress or starts over - a resume that finishes no task leaves the record in force (${project})`, () => {
+    const issue = stalledBuild(`same-${project}`, { files });
+    issue.ready();
+    const r = issue.local([], { subtype: 'error_during_execution' });
+    assert.match(r.stdout, /raise limits\.run_max_/);
+    assert.equal(issue.comments().length, 1);
+    assert.equal(issue.recovery().kind, 'raise-limit');
+  });
+}
+
+test('Scenario: A later local run makes progress or starts over - a branch that the remote no longer has is not resumed', () => {
+  const issue = stalledBuild('gone-github', { files: false });
+  const root = join(scratch, 'gone-github');
+  git(worktreePath(root, 1), 'switch', '-q', '--detach', 'main');
+  git(root, 'branch', '-q', '-D', BRANCH);
+  // Deleted on the remote itself, so this machine keeps its tracking ref.
+  git(`${root}.git`, 'update-ref', '-d', `refs/heads/${BRANCH}`);
+  assert.ok(succeeds(root, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${BRANCH}`), 'the tracking ref is stale');
+  issue.ready();
+  issue.local([], { done: 0, fresh: true });
+  superseded(issue);
 });

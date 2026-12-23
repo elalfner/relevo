@@ -12,6 +12,7 @@ import { pickLanguage, SUPPORTED_LANGUAGES } from './language.mjs';
 import { joinLimits, nextStep, nextStepPrefix } from './next-step.mjs';
 import { sharedWaitMarker } from './shared-wait.mjs';
 import { FIX_KINDS, recordMarker } from './qa-record.mjs';
+import { quote } from './resume-check.mjs';
 
 // Kept here as well so that existing imports keep working.
 export { pickLanguage, SUPPORTED_LANGUAGES };
@@ -1112,6 +1113,8 @@ export function renderMessage(kind, data = {}, language = 'en') {
   REQUIRED[kind].forEach((field) => {
     if (!present(values[field])) throw new Error(`message "${kind}" needs "${field}"`);
   });
+  // A branch name is text that anyone with a push can write, and these messages are posted.
+  ['branch', 'rescue_branch'].forEach((field) => { if (present(values[field])) values[field] = quote(values[field], 200); });
   const language_ = pickLanguage(language);
   const es = language_ === 'es';
   // The person who applied the label is mentioned when the run knows who it was.

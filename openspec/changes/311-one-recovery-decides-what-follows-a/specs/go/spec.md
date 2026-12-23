@@ -396,3 +396,19 @@ When `go` creates a worktree and `worktree.setup` is declared on the base branch
 #### Scenario: Build ends well
 - **WHEN** a build ends well in the worktree of `go`
 - **THEN** the worktree the run created is removed as before
+
+#### Scenario: A file the install rewrote differs on the issue branch
+- **WHEN** `go` switches to the branch of the issue and a tracked file, still as the install left it, differs on that branch
+- **THEN** the file is restored, the switch goes on, and the dependencies are installed and the setup command runs again; a file that changed after the install is never discarded
+
+#### Scenario: The issue branch brings a symbolic link
+- **WHEN** such a file differs and the branch to be checked out holds a symbolic link that the base branch does not hold with the same target
+- **THEN** `go` restores, installs, sets up and switches nothing, names the link and says that nothing was discarded
+
+#### Scenario: A folder above a file the install rewrote is now a link
+- **WHEN** a folder above such a file is already a symbolic link or a file in the worktree
+- **THEN** `go` restores nothing, does not switch, names the path and says that nothing was discarded
+
+#### Scenario: A switch that fails after files were restored
+- **WHEN** `go` restored files to switch to the branch of the issue and the switch or the fast-forward fails
+- **THEN** `go` writes and deletes nothing more: it says that the switch failed, names the restored files as being as committed now and says to install the dependencies and run the setup command again, and does not say that nothing was discarded

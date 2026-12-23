@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { issueHash } from '../scripts/lib/issue-hash.mjs';
 import { decideRecovery } from '../scripts/lib/recovery.mjs';
-import { recoveryOf } from '../scripts/lib/recovery-facts.mjs';
+import { keptRecovery, recoveryOf } from '../scripts/lib/recovery-facts.mjs';
 import { STALE_TEXT } from '../scripts/lib/resume-check.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/recovery.mjs', import.meta.url));
@@ -211,4 +211,13 @@ test('Scenario: A session on the web gets one answer - in Spanish, with a branch
   const none = at(null);
   assert.deepEqual([none.kind, none.command], ['retry', null]);
   assert.equal(none.line, '#7: una sesión en la web no puede construirlo de nuevo con la aprobación anterior, así que pon ready otra vez en #7 (quítala primero si está puesta) y ejecuta /relevo:go 7 sin --retry');
+});
+
+test('a recovery that cannot be read puts no raw error into a comment that is posted; the terminal keeps it', () => {
+  for (const [language, fixed] of [['en', 'The recovery of #0 could not be read.'], ['es', 'No se pudo leer la recuperación de #0.']]) {
+    // The number 0 is no issue: the reading throws.
+    const asked = { issue: 0, config: { tracker: 'files', language }, configPath: join(tmpdir(), 'relevo.yml') };
+    assert.equal(keptRecovery({ ...asked, posting: null }).line, fixed);
+    assert.match(keptRecovery(asked).line, /needs the number of an issue/);
+  }
 });

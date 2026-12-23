@@ -114,7 +114,7 @@ const result = await runLocal({
   removeSettings: (p) => rmSync(p, { force: true }),
   exists: existsSync,
   stranded: () => findStranded({ issue: Number(issue), configPath }),
-  recovery: ({ abandoned }) => keptRecovery({ issue, config: loaded.config, configPath, abandoned }),
+  recovery: ({ abandoned, posting }) => keptRecovery({ issue, config: loaded.config, configPath, abandoned, posting }),
   // Keeps the work of a worktree (rescue-local.mjs runs inside it); labels go through the project's tracker.
   rescue: ({ issue: n, worktree }) => {
     try {

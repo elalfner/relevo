@@ -1,5 +1,53 @@
 ## MODIFIED Requirements
 
+### Requirement: A local build cut by a limit keeps its work
+When the runner of a local build ends with an error, `go-local` SHALL commit what the worktree holds through the safe commit as `wip: stopped by limit (#N)` with the `Issue-hash:` trailer, push it to the branch of the issue as a fast-forward, never forced and never over a remote branch that has commits this build lacks, and move the issue from `building` and `local` to `build-failed` without posting a comment. The one exception is a resumed run, with or without `--resume`, that a limit of `relevo.yml` cut with no task finished (the turns or the cost with Claude, the turns with Antigravity): it SHALL post the comment that says resuming again will not help and records the limits. While such a record is in force, a later run that finished a task or did not resume also posts a comment, without the record. The rescue SHALL NOT depend on the runner and SHALL work with `tracker: files`, where the state of the issue changes through the tracker of the project. When the rescue cannot commit or push, no work SHALL be deleted and the message SHALL say why.
+
+#### Scenario: The runner ends with an error and the worktree has work
+- **WHEN** the runner of a local build ends with an error and the worktree has uncommitted work
+- **THEN** the work is committed as `wip: stopped by limit (#N)` with the `Issue-hash:` trailer, pushed to the branch of the issue without force, and the issue moves from `building` and `local` to `build-failed` with no comment
+
+#### Scenario: The runner ends with an error and the worktree is clean
+- **WHEN** the runner of a local build ends with an error and nothing is uncommitted
+- **THEN** nothing is committed and the issue still moves from `building` and `local` to `build-failed`
+
+#### Scenario: The scans refuse the work
+- **WHEN** a protected path, a restricted file, a temporary marker or a possible credential is found in the work
+- **THEN** nothing is pushed, the worktree is kept and the message names the file and the line that were refused
+
+#### Scenario: The remote branch is ahead
+- **WHEN** the branch on the remote has commits that this build does not have
+- **THEN** nothing is pushed and the worktree is kept
+
+#### Scenario: The build ran on Antigravity
+- **WHEN** the runner that ended with an error is Antigravity
+- **THEN** the rescue behaves as with Claude
+
+#### Scenario: A resumed run cut at a limit with no task finished
+- **WHEN** a run of `go-local <n>` that resumes, with or without `--resume`, is cut at a limit of `relevo.yml` and no task of `tasks.md` was finished
+- **THEN** the work is kept, the comment records the limits, and every command answers to raise a limit until one is higher
+
+#### Scenario: A resumed run that ends with another error
+- **WHEN** a resumed local run ends with an error that is not a limit of `relevo.yml` (the fixed time of the Antigravity guard is not one), or it finished a task
+- **THEN** no stall is recorded
+
+#### Scenario: A ready issue that resumes from its branch
+- **WHEN** a run of `go-local <n>` on an issue made `ready` again continues from its branch and is cut at a limit of `relevo.yml` with no task finished
+- **THEN** the stall is recorded as for any other resumed run
+
+#### Scenario: A later local run makes progress or starts over
+- **WHEN** a stall is recorded on the issue and a later local run, kept as `build-failed`, finished a task or did not resume
+- **THEN** it posts a failure comment without the stall record, so that the recovery no longer asks to raise a limit; a resumed run that finished no task leaves the record in force
+
+#### Scenario: A branch that the remote no longer has
+- **WHEN** the branch of the issue was deleted on the remote and this machine still holds its old tracking ref
+- **THEN** the run does not count as resumed: no stall is recorded and a record in force is superseded
+
+
+#### Scenario: Text of a branch or a title in the comment
+- **WHEN** the branch name or the title of the issue holds a mention, markup or the text of a stall record
+- **THEN** the branch name is posted with what would make it work removed or broken, and only the record that Relevo writes on a line of its own is read
+
 ### Requirement: A local build does not take its own install for uncommitted work
 When the install of a local build left tracked files changed (a lock file, `analysis_options.yaml`), Relevo SHALL record the state of the working tree before the agent starts, as the cloud build does, so that the clean-tree preflight, the rescue and the checkpoints leave out a file still as the install left it. A failure to record SHALL NOT stop the build.
 

@@ -25,7 +25,7 @@ const ALLOWED = {
   'scripts/integrate-base.mjs': 2,
   'scripts/lib/base-ref.mjs': 2,
   'scripts/lib/branch-worktree.mjs': 6,
-  'scripts/lib/go-local.mjs': 1,
+  'scripts/lib/go-local.mjs': 3, // two are the fetch and the lookup of the branch a resume continues, skipped in a files project
   'scripts/lib/go-worktree.mjs': 1,
   'scripts/lib/issue-folder.mjs': 1, // the fetch of the branch, skipped in a files project
   'scripts/lib/rescue-work.mjs': 5,

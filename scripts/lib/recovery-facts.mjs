@@ -93,13 +93,18 @@ export function recoveryOf(options) {
   return decideRecovery(gatherFacts(options), { language: options.language ?? options.config.language });
 }
 
-/** For a kept worktree: a recovery that cannot be read is undecided. */
-export function keptRecovery({ issue, config, configPath, abandoned }) {
+/**
+ * For a kept worktree: a recovery that cannot be read is undecided. With `posting` the line is for a comment, with no raw error.
+ * `stalled` is the stall on record that is still in force, or null.
+ */
+export function keptRecovery({ issue, config, configPath, abandoned, posting }) {
   const cwd = dirname(configPath);
   try {
-    return recoveryOf({ issue: Number(issue), config, abandoned, state: abandoned ? 'build-failed' : null, ...recoveryClients({ config, cwd }), cwd, configPath });
+    const facts = gatherFacts({ issue: Number(issue), config, abandoned, posting, state: abandoned ? 'build-failed' : null, ...recoveryClients({ config, cwd }), cwd, configPath });
+    return { ...decideRecovery(facts, { language: config.language }), stalled: facts.stalled };
   } catch (error) {
-    return { kind: 'undecided', line: `the recovery of #${issue} could not be read: ${String(error.message).split('\n')[0]}` };
+    const fixed = config.language === 'es' ? `No se pudo leer la recuperación de #${issue}.` : `The recovery of #${issue} could not be read.`;
+    return { kind: 'undecided', line: posting === undefined ? `the recovery of #${issue} could not be read: ${String(error.message).split('\n')[0]}` : fixed };
   }
 }
 

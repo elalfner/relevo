@@ -7,7 +7,8 @@
 import { HEADING } from './failure-comment.mjs';
 import { trusted } from './qa-commit.mjs';
 
-const MARKER_RE = /<!-- relevo:stalled (\{[^\n]*?\}) -->/g;
+// Only on a line of its own, as Relevo writes it: a title or another text that holds a marker is not a record.
+const MARKER_RE = /^<!-- relevo:stalled (\{[^\n]*?\}) -->[ \t\r]*$/gm;
 const good = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0;
 // The turns and the cost may have been `none` (no limit) when the run stopped: the marker then holds the word.
 const goodOrNone = (n) => good(n) || n === 'none';

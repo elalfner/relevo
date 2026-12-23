@@ -1,12 +1,27 @@
 #!/usr/bin/env node
 // Step 2 of `go`: switches to the branch of the issue, discarding no commit of one already here.
+// A file that is still as the install step left it and differs on that branch is put back, and the dependencies are installed again
+// (and, in a linked worktree, `worktree.setup` runs again); not when the commit to check out holds a symbolic link that the base
+// does not hold, which they could write through: then nothing is touched. After a switch or a fast-forward that fails it writes and deletes
+// nothing more: the message names the files it had restored, and says to install and set up again.
 // Usage: node scripts/start-branch.mjs <base> <branch>   exit 0: on it   1: stopped, the message says why   2: bad arguments
+//   3: on it, but the dependencies could not be installed again, or `worktree.setup` failed
 
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { existsSync, lstatSync, unlinkSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { baseRef, branchRef, readLocal } from './lib/base-ref.mjs';
+import { loadConfig } from './lib/config.mjs';
+import { readFileSync } from './lib/guarded-fs.mjs';
+import { prepareDependencies } from './lib/install-deps.mjs';
+import { isRestricted, restrictedListFromText } from './lib/restricted-paths.mjs';
 import { quote } from './lib/resume-check.mjs';
 import { issueBranches, worktreeHolding } from './lib/retry-branch.mjs';
+import { loadTracker } from './lib/tracker/load.mjs';
+import { changedSince, fingerprint, loadBaseline, restoreLeftovers, saveBaseline, takeBaseline } from './lib/tree-baseline.mjs';
+import { progressDir } from './lib/worktree-path.mjs';
+import { setupWorktree } from './lib/worktree-setup.mjs';
 
 const [base, branch] = process.argv.slice(2);
 const issue = /^feature\/(\d+)-[A-Za-z0-9._-]+$/.exec(branch ?? '')?.[1];
@@ -14,7 +29,7 @@ if (!issue || !/^(?!-)[A-Za-z0-9._/-]+$/.test(base ?? '')) {
   console.error('usage: start-branch.mjs <base> feature/<issue>-<name>');
   process.exit(2);
 }
-const git = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const git = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 const succeeds = (...args) => {
   try {
     git(args);
@@ -27,10 +42,85 @@ const local = readLocal();
 const config = { tracker: local ? 'files' : 'github' };
 const from = baseRef(config, base);
 const theirs = branchRef(config, branch);
+// The refs in full: a tag of the same name would be read instead.
+const fromRef = `refs/${local ? 'heads' : 'remotes'}/${from}`;
+const mineRef = `refs/heads/${branch}`;
+const theirsRef = `refs/remotes/${theirs}`;
 
 const stop = (why) => {
   throw new Error(why);
 };
+
+const text = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
+// Read before the switch: what the branch says of itself changes nothing here.
+const settings = text(resolve('relevo.yml')) ?? '';
+const restricted = restrictedListFromText(settings);
+const state = progressDir();
+// The files still as the install left them before the first restore, and those restored that differ on the branch.
+let leftovers = [];
+let differed = [];
+/** Whether a folder on the way is now a link or a file: what is behind it is not in this worktree. */
+const replaced = (folder) => folder !== '.' && (replaced(dirname(folder)) || lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() === false);
+/** The symbolic links of a commit: path -> blob. */
+const links = (ref) => new Map(git(['ls-tree', '-r', '-z', '--full-tree', ref]).split('\0').filter((entry) => entry.startsWith('120000 '))
+  .map((entry) => [entry.slice(entry.indexOf('\t') + 1), entry.slice(0, entry.indexOf('\t')).split(' ')[2]]));
+/**
+ * Puts back what the install rewrote when one of those files differs on a ref the switch goes to: it would stop the switch.
+ * The last ref is the commit that ends checked out, where the install and the setup command then run.
+ */
+function clearLeftovers(...refs) {
+  const baseline = loadBaseline(state);
+  const changed = (...args) => git(['diff', '--name-only', '--no-renames', '-z', ...args]).split('\0').filter((path) => Object.hasOwn(baseline, path));
+  const differing = Object.fromEntries(refs.flatMap((ref) => changed('HEAD', ref)).map((path) => [path, baseline[path]]));
+  if (Object.keys(differing).length === 0) return;
+  const known = links(fromRef);
+  const brought = [...links(refs.at(-1))].filter(([path, blob]) => known.get(path) !== blob).map(([path]) => quote(path, 200));
+  if (brought.length > 0) stop(`the branch holds a symbolic link that ${from} does not hold with the same target (${brought.join(', ')}), and the install or the setup command could write through it`);
+  const paths = changed().filter((path) => !isRestricted(path, restricted));
+  const behind = paths.find((path) => replaced(dirname(path)));
+  if (behind) stop(`${behind} is behind a folder that was replaced by a link or a file: put the folder back first`);
+  leftovers = paths.filter((path) => fingerprint(git, path, restricted) === baseline[path]);
+  differed = restoreLeftovers(git, differing, restricted);
+  if (differed.length > 0) restoreLeftovers(git, baseline, restricted);
+}
+
+/** Installs over the branch, and records what this install rewrote as the first one was recorded. Returns its outcome. */
+function installAgain() {
+  const loaded = loadConfig(settings);
+  if (!loaded.ok) return { status: 'stop', messages: ['relevo.yml does not validate, so nothing was installed'] };
+  const before = takeBaseline(git, restricted);
+  const capture = (cmd, args, options) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: options.cwd, maxBuffer: 64 * 1024 * 1024 });
+  let outcome = prepareDependencies({
+    issue, worktree: process.cwd(), reinstall: true, config: loaded.config,
+    pluginRoot: resolve(dirname(fileURLToPath(import.meta.url)), '..'),
+    read: (path) => text(resolve(path)),
+    issueBody: (id) => {
+      try {
+        return loadTracker().tracker.issueGet(id, 'body').body ?? '';
+      } catch {
+        return ''; // a repository with one platform needs no text to tell it
+      }
+    },
+    kind: (path) => { try { return lstatSync(path).isSymbolicLink() ? 'link' : 'present'; } catch { return 'missing'; } },
+    readFile: text,
+    capture,
+    unlink: unlinkSync,
+  });
+  // What `worktree.setup` wrote was restored with the rest, so in a linked worktree it runs again, as for a new one.
+  const [gitDir, commonDir] = git(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir']).trim().split('\n');
+  if (outcome.status !== 'stop' && gitDir !== commonDir) {
+    const mainPath = git(['worktree', 'list', '--porcelain']).split('\n')[0].replace('worktree ', '');
+    const set = setupWorktree({ config: loaded.config, worktree: process.cwd(), mainPath, runner: { capture }, exists: existsSync });
+    outcome = { status: set.status === 'stop' ? 'stop' : outcome.status, messages: [...outcome.messages, ...set.messages] };
+  }
+  const recorded = loadBaseline(state);
+  // A file this install did not touch keeps its old record, or none: what a person wrote in it stays their work.
+  saveBaseline(state, Object.fromEntries(Object.entries(takeBaseline(git, restricted)).flatMap(([path, print]) => {
+    if (before[path] !== print) return [[path, print]];
+    return recorded[path] ? [[path, recorded[path]]] : [];
+  })));
+  return outcome;
+}
 
 function start() {
   // A switch would leave commits that only a detached HEAD holds.
@@ -42,7 +132,8 @@ function start() {
   const remote = !local && issueBranches({ issue, git }).includes(branch);
   if (remote) git(['fetch', '--quiet', 'origin', branch]);
   if (!here) {
-    git(['switch', '-c', branch, remote ? theirs : from]);
+    clearLeftovers(remote ? theirsRef : fromRef);
+    git(['switch', '-c', branch, remote ? theirsRef : fromRef]);
     return `created ${branch} from ${remote ? theirs : from}`;
   }
   const folder = worktreeHolding({ branch, git });
@@ -50,19 +141,21 @@ function start() {
     stop(`the worktree ${folder} holds it: switch that folder to another branch or remove it`);
   }
   if (local || remote) {
-    if (remote && !succeeds('merge-base', '--is-ancestor', `refs/heads/${branch}`, theirs)) {
+    if (remote && !succeeds('merge-base', '--is-ancestor', mineRef, theirsRef)) {
       stop(`the branch on this machine has commits that ${theirs} does not have: push them, or rename that branch`);
     }
+    clearLeftovers(mineRef, ...(remote ? [theirsRef] : []));
     git(['switch', branch]);
-    if (remote) git(['merge', '--ff-only', theirs]);
+    if (remote) git(['merge', '--ff-only', theirsRef]);
     return `switched to ${branch}`;
   }
   // Aside is outside `feature/<n>-*`, unseen by the issue's branch lookups.
+  clearLeftovers(fromRef);
   let aside = `relevo-backup/${branch}`;
   for (let n = 2; git(['branch', '--list', aside]).trim() !== ''; n += 1) aside = `relevo-backup/${branch}-${n}`;
   git(['branch', '-m', branch, aside]);
   try {
-    git(['switch', '-c', branch, from]);
+    git(['switch', '-c', branch, fromRef]);
   } catch (error) {
     git(['branch', '-m', aside, branch]);
     throw error;
@@ -70,11 +163,38 @@ function start() {
   return `${branch} was not on the remote: it is now ${aside}, with its commits, and ${branch} starts again from ${from}`;
 }
 
+/**
+ * What a run that failed says of the files. Nothing is written back: a switch that git left half applied may have turned a
+ * folder into a link, and a write through it would reach outside the worktree.
+ */
+function aftermath() {
+  const touched = changedSince(leftovers, loadBaseline(state), git, restricted);
+  if (touched.length === 0) return 'Nothing was discarded';
+  const gone = touched.filter((path) => replaced(dirname(path)) || !lstatSync(path, { throwIfNoEntry: false }));
+  const committed = touched.filter((path) => !gone.includes(path));
+  const says = [
+    ...(committed.length > 0 ? [`${committed.join(', ')} is as committed now`] : []),
+    ...(gone.length > 0 ? [`${gone.join(', ')} is missing or behind a link now (see git status)`] : []),
+  ];
+  return `${says.join('; ')}: install the dependencies again and run the setup command (\`worktree.setup\`) again`;
+}
+
 try {
   console.log(start());
 } catch (error) {
   // git's words may hold repository names, so they are quoted.
   const why = error.stderr ? quote(String(error.stderr).trim().split('\n')[0], 200) : error.message;
-  console.error(`the run cannot switch to ${branch}: ${why}. Nothing was discarded`);
+  console.error(`the run cannot switch to ${branch}: ${why}. ${aftermath()}`);
   process.exit(1);
+}
+if (differed.length > 0) {
+  console.log(`${differed.join(', ')} was as the install left it and differs on the branch: restored, and the dependencies are installed again`);
+  let outcome;
+  try {
+    outcome = installAgain();
+  } catch (error) {
+    outcome = { status: 'stop', messages: [`the install could not run: ${String(error.message).split('\n')[0].slice(0, 200)}`] };
+  }
+  outcome.messages.forEach((message) => (outcome.status === 'stop' ? console.error : console.log)(message));
+  if (outcome.status === 'stop') process.exit(3);
 }

@@ -7,16 +7,19 @@
 //     rejects with code ENOENT when the command is missing
 // `state`, `now`, `sleep` and `print` are injected too.
 
-import { baseRef, localRefs } from './base-ref.mjs';
+import { baseRef, branchRef, localRefs } from './base-ref.mjs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { changeId } from './branch.mjs';
+import { EXIT as GUARD_EXIT } from './agent-guard.mjs';
 import { agentsFor, extractEffortSuffix } from './config.mjs';
-import { renderMessage } from './messages.mjs';
+import { recordedStall, renderMessage } from './messages.mjs';
 import { createReporter } from './build-report.mjs';
 import { subagentTurns } from './run-budget.mjs';
-import { readUsage, usageLine } from './run-usage.mjs';
+import { readUsage, runnerCut, usageLine } from './run-usage.mjs';
+import { madeNoProgress } from './stalled-marker.mjs';
+import { countTasks } from './tasks-file.mjs';
 import { runFlags } from './run-flags.mjs';
 import { WORKTREES_FOLDER, stateDir, worktreePath } from './worktree-path.mjs';
 import { abandonedBuild } from './build-state.mjs';
@@ -25,6 +28,8 @@ import { isSaved } from './local-rescue.mjs';
 import { staysPut } from './recovery.mjs';
 import { goBack, leftAsItIs, prepared, startOver, takeable, toBase } from './go-worktree.mjs';
 import { foreignBranch, isRelevoBranch, retryableBranches, unwatchedRetry } from './retry-branch.mjs';
+import { issueHash } from './issue-hash.mjs';
+import { resumeState } from './resume-check.mjs';
 import { clearMarker } from './worktree-marker.mjs';
 
 export { WORKTREES_FOLDER };
@@ -164,7 +169,7 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
  * `baseline({ worktree, dir })` records what the preparation left changed (tree-baseline.mjs), so the preflight and the
  * rescue do not take it for work; its failure never stops the build.
  * `rescue({ issue, worktree }) -> { state, commit, detail }` keeps the uncommitted work of a worktree (rescue-local.mjs); `stateTracker` moves the labels of the
- * issue. With a rescue, a failed run keeps its work, leaves the issue `build-failed` and says the line of `recovery({ abandoned }) -> { kind, line }`, which also rules a kept worktree; `--resume` saves
+ * issue. With a rescue, a failed run keeps its work, leaves the issue `build-failed` and says the line of `recovery({ abandoned, posting }) -> { kind, line }`, which also rules a kept worktree; `--resume` saves
  * a kept worktree's work. An abandoned `building` and `local` issue is marked `build-failed` before a command is named or an agent starts,
  * and no agent starts on one that is still building.
  */
@@ -385,12 +390,34 @@ export async function runLocal({
 
   // The change id, from the title as the planner derives it, to count the tasks.
   let id = null;
+  let title = null;
   try {
-    id = changeId(Number(issue), (localRefs(config)
+    title = (localRefs(config)
       ? JSON.parse(runner.capture('node', [TRACKER, 'issue-get', String(issue), '--fields', 'title'], { cwd: repoRoot })).title
-      : runner.capture('gh', ['issue', 'view', String(issue), '--json', 'title', '--jq', '.title'], { cwd: repoRoot })).trim());
+      : runner.capture('gh', ['issue', 'view', String(issue), '--json', 'title', '--jq', '.title'], { cwd: repoRoot })).trim();
+    id = changeId(Number(issue), title);
   } catch {
     id = null;
+  }
+  // The branch a resume continues and the tasks done on it before the run; false when the run does not resume, null when that cannot
+  // be told.
+  let resumed = retry ? false : null;
+  if (!retry && rescue && stateTracker && id) {
+    try {
+      const inRepo = (args) => runner.capture('git', args, { cwd: repoRoot });
+      const branch = `feature/${id}`;
+      // The remote is asked before any ref is read: a tracking ref outlives the branch that was deleted there.
+      if (!filesProject && String(inRepo(['ls-remote', '--heads', 'origin', `refs/heads/${branch}`])).trim() === '') resumed = false;
+      else {
+        if (!filesProject) inRepo(['fetch', '--quiet', 'origin', plan.base, branch]);
+        // The rule of `go`, whatever the flag and the labels: it continues what the resume check accepts.
+        const issueNow = stateTracker.issueGet(String(issue), 'title,body');
+        const check = resumeState({ git: inRepo, base: plan.base, branch, issue: Number(issue), issueHash: issueHash(issueNow), local: filesProject });
+        resumed = check.state === 'resume' && { branch, done: countTasks(inRepo(['show', `${branchRef(config, branch)}:openspec/changes/${id}/tasks.md`])).done };
+      }
+    } catch {
+      resumed = null;
+    }
   }
   // The progress folder is emptied, but a kept worktree keeps its own: its baseline tells work from leftovers.
   const stateOk = entered && exists(plan.state) ? true : state.prepare(plan.state);
@@ -450,6 +477,7 @@ export async function runLocal({
   };
 
   let status;
+  let output = '';
   let answer = { text: '', usage: null };
   try {
     if (isAntigravity && plan.settings && prepareSettings) {
@@ -468,7 +496,8 @@ export async function runLocal({
     const outcome = await running;
     if (outcome.error) throw outcome.error;
     status = outcome.result.status;
-    answer = readAnswer(outcome.result.stdout, { antigravity: isAntigravity, summary: isAntigravity && plan.summary ? state.read(plan.summary) : null });
+    output = outcome.result.stdout;
+    answer = readAnswer(output, { antigravity: isAntigravity, summary: isAntigravity && plan.summary ? state.read(plan.summary) : null });
   } catch (err) {
     status = err.code === 'ENOENT' ? 127 : 1;
     const missing = isAntigravity
@@ -506,14 +535,66 @@ export async function runLocal({
     }
   }
 
+  // Read while the worktree is there; written with the end, when a run may enter.
+  let lastSnapshot = null;
+  try {
+    if (stateOk) lastSnapshot = state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: id, now: now() });
+  } catch {
+    // the state is a report: failing to read it never fails the build
+  }
+
+  // Of Antigravity only the turns: the record holds no tokens, and the time of the guard is GUARD_TIMEOUT_MINUTES.
+  const limitCut = () => (isAntigravity ? status === GUARD_EXIT.turns : Boolean(runnerCut(output)));
+  const failureData = (reason, branch, done) => ({
+    assignee: login, local: filesProject || !login, issue: Number(issue), title, finding: reason, reason,
+    branch, branch_state: 'kept', tasks_done: done, tasks_total: lastSnapshot?.tasks?.total,
+  });
+
+  // A resume that a limit of relevo.yml cut with no task finished says so in a comment, as `go` does: the record of the stall
+  // lives there.
+  const recordStall = () => {
+    if (!limitCut() || !resumed || !lastSnapshot) return;
+    // With no tasks.md in the worktree the run never reached the branch, so it finished nothing.
+    const done = lastSnapshot.tasks?.done ?? resumed.done;
+    if (!madeNoProgress({ resumed: true, reason: 'run limit reached', doneAtStart: resumed.done, doneAtEnd: done })) return;
+    try {
+      const { run_max_turns: turns, run_max_minutes: minutes, run_max_cost: cost } = config.limits;
+      const data = { ...failureData('run limit reached', resumed.branch, done), stalled: true, limit_turns: turns ?? 'none', limit_minutes: minutes, limit_cost: cost ?? 'none' };
+      data.decided = recovery({ posting: recordedStall(data) });
+      stateTracker.commentAdd(String(issue), renderMessage('build_failed', data, language));
+    } catch (err) {
+      say(`could not record on #${issue} that the resume finished no task: ${String(err?.message ?? err).split('\n')[0].slice(0, 160)}`);
+    }
+  };
+
+  // A stall on record no longer holds once a later run finished a task or did not resume: a failure comment without the record
+  // supersedes it. A count that cannot be told is no progress.
+  const supersedeStall = () => {
+    const done = lastSnapshot?.tasks?.done;
+    if (!(resumed === false || (resumed && done > resumed.done))) return;
+    try {
+      const held = recovery({});
+      if (!held?.stalled) return;
+      // With no branch left there is nothing kept to name as such.
+      const data = { ...failureData(limitCut() ? 'run limit reached' : 'tasks left unfinished', held.branch ?? `feature/${id}`, done), ...(held.branch ? {} : { branch_state: 'not_pushed' }) };
+      data.decided = recovery({ posting: null });
+      stateTracker.commentAdd(String(issue), renderMessage('build_failed', data, language));
+    } catch (err) {
+      say(`could not record on #${issue} that resuming it can help again: ${String(err?.message ?? err).split('\n')[0].slice(0, 160)}`);
+    }
+  };
+
   // A failed run keeps its work (`wip: stopped by limit`, pushed without force), and a `building` and `local` issue becomes
-  // `build-failed` with no comment. Work that cannot be saved changes nothing.
+  // `build-failed` with no comment, but to record a stalled resume or to supersede that record. Work that cannot be saved changes
+  // nothing.
   if (status !== 0 && rescue) {
     const saved = rescueOf();
     if (isSaved(saved, { files: filesProject })) {
       if (stateTracker && isLocalBuilding(labelsOf())) {
         try {
           moveToFailed();
+          recordStall();
+          supersedeStall();
           let next = '';
           try { next = recovery({})?.line ?? ''; } catch { /* the message then names no command */ }
           say(renderMessage('local_rescued', { issue, detail: saved.detail || 'nothing was left to save', next_line: next }, language));
@@ -526,13 +607,6 @@ export async function runLocal({
     }
   }
 
-  // Read while the worktree is there; written with the end, when a run may enter.
-  let lastSnapshot = null;
-  try {
-    if (stateOk) lastSnapshot = state.snapshot({ dir: plan.state, worktree: plan.worktree, changeId: id, now: now() });
-  } catch {
-    // the state is a report: failing to read it never fails the build
-  }
   try {
     if (status === 0) {
       // A stopped build can leave uncommitted work that removing the worktree would lose.

@@ -99,3 +99,10 @@
 
 - [x] 15.1 Test: the tests of the stall record are removed, the files-project rescue with nothing to commit keeps a regression test and npm test passes
 - [x] 15.2 go-local records and supersedes no stall, as in commit c5bb630; the worktree message, the rescue-work fix and the CHANGELOG entries of both stay, and no document describes a local stall record
+
+## 16. Review corrections [Iteration 13]
+
+- [x] 16.1 Test: regression tests that fail without the fix for the corrections below
+- [x] 16.2 start-branch restores what the install rewrote, installs and sets up again, refuses a new or changed symbolic link of the branch before touching anything, and writes nothing back after a failed switch
+- [x] 16.3 go-local records and supersedes the stall of a resumed run, counting as resumed only a branch the remote has
+- [x] 16.4 The posted comment carries a quoted branch name, and the stall record is read only from a line of its own

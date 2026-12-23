@@ -135,6 +135,7 @@ _Avoid_: workaround, guessed next step
 - The main requirements that the change contradicts get a delta each, so that no opposite sentences remain after the archive.
 
 ## Corrections after iteration 8
-
-- A local resume cut at a limit with no task finished records no stall in this change: the record has to be superseded, scoped to the branch and protected from forged text, and that is left to its own issue.
-- A file the install rewrote that differs on the issue branch still stops the switch: getting past it in `start-branch` is left to its own issue, because restoring, installing and setting up again can write through a link that the branch brings in.
+- A local resume cut at a limit with no task finished is the one cut that posts a comment: the record of the stall lives there, and a later run that progresses or starts over supersedes it.
+- Restoring a file and installing again can write through a link the branch brings in, so `start-branch` refuses any new or changed symbolic link before it touches anything, instead of checking each path the install or the setup command may write.
+- A switch that fails does not put the restored files back.
+- The stall record is read only from a line of its own, so that text quoted elsewhere in a comment (the title of the issue) is not a record.

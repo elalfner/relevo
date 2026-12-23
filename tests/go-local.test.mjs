@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { NO_STATE, planLocalRun, readAnswer, resolveLocalAgent, runLocal } from '../scripts/lib/go-local.mjs';
+import { issueHash } from '../scripts/lib/issue-hash.mjs';
 import { runFlags } from '../scripts/lib/run-flags.mjs';
 import { resolveLabelNames } from '../scripts/lib/labels.mjs';
 
@@ -945,6 +946,123 @@ test('Scenario: A refused abandoned build - no agent is started on an issue that
       assert.match(r.messages.join('\n'), expected);
       assert.deepEqual(order, []);
       assert.ok(!runner.calls.some((c) => c.args?.[0] === 'worktree'), 'no worktree is made');
+    }
+  }
+});
+
+// ---------- a local resume cut at a limit with no task finished records the stall (#311)
+
+const TASKS = '## 1. Work\n\n- [x] 1.1 a\n- [ ] 1.2 b\n';
+const cutLine = (subtype) => JSON.stringify({ type: 'result', subtype });
+
+/**
+ * `go-local 42` (by default `--resume`) on a branch with one task done, whose run ends with `status` and `stdout`; `done` is what the
+ * worktree holds then. `branch` is what the branch of the issue is where the project looks for it: the remote, or here with `files`.
+ */
+async function resumedCut({ status = 1, stdout = cutLine('error_max_turns'), done = 1, resume = true, retry = false, agent = null, language = 'en', kept = false, labels = [NAMES['build-failed']], branch = 'resume', files = false, stalled = false } = {}) {
+  let now = labels;
+  const runner = fakeRunner({ streamStatus: status, stdout, whenRun: async () => { now = [NAMES.building, NAMES.local]; } });
+  const capture = runner.capture.bind(runner);
+  const at = files ? '' : 'origin/';
+  const base = config.branches.base;
+  const hash = issueHash({ title: 'Counter', body: branch === 'changed' ? 'another text' : 'text' });
+  const subject = branch === 'foreign' ? 'fix by hand' : 'wip: checkpoint 1/2 (#42)';
+  runner.capture = (cmd, args, options) => {
+    if (cmd === 'gh' && args[0] === 'issue') { capture(cmd, args, options); return 'Counter\n'; }
+    if (cmd === 'node' && args[1] === 'issue-get') return '{"title":"Counter"}';
+    // What the remote says of the branch. With `stale`, it is deleted there and the tracking ref is still here.
+    if (cmd === 'git' && args[0] === 'ls-remote') {
+      assert.deepEqual(args, ['ls-remote', '--heads', 'origin', 'refs/heads/feature/42-counter']);
+      if (branch === 'unreachable') throw new Error('could not reach the remote');
+      return ['absent', 'stale'].includes(branch) ? '' : 'abc\trefs/heads/feature/42-counter\n';
+    }
+    if (cmd === 'git' && branch === 'stale' && args.join(' ').includes('feature/42-counter') && ['fetch', 'rev-parse', 'log', 'show'].includes(args[0])) assert.fail(`a ref of a deleted branch was read: ${args.join(' ')}`);
+    // The branch is on the remote and cannot be fetched.
+    if (cmd === 'git' && branch === 'unfetched' && args[0] === 'fetch' && args.includes('feature/42-counter')) throw new Error('could not fetch');
+    // A kept worktree that a branch holds, so it can be moved to the base.
+    if (cmd === 'git' && args[0] === 'for-each-ref' && args.includes('--contains')) return 'abc\n';
+    if (cmd === 'git' && branch === 'absent' && (args[0] === 'fetch' && args.includes('feature/42-counter') || args.includes(`refs/${files ? 'heads' : 'remotes/origin'}/feature/42-counter`))) throw new Error('no such branch');
+    if (cmd === 'git' && args[0] === 'log') { assert.equal(args[2], `${at}${base}..${at}feature/42-counter`); return `abc\x1f${subject}\x1fIssue-hash: ${hash}\x1e`; }
+    if (cmd === 'git' && args[0] === 'show') { assert.equal(args[1], `${at}feature/42-counter:openspec/changes/42-counter/tasks.md`); return TASKS; }
+    return capture(cmd, args, options);
+  };
+  // The labels before the agent; `building` and `local` once the run has claimed the issue.
+  const tracker = labelTracker();
+  tracker.issueGet = () => ({ title: 'Counter', body: 'text', labels: now.map((name) => ({ name })) });
+  tracker.stateSet = (n, { add, remove }) => { now = [...now.filter((label) => !remove.includes(label)), ...add]; };
+  const comments = [];
+  tracker.commentAdd = (n, body) => comments.push({ n, body });
+  // `ended`: an issue that is still `building` and `local` when the run starts is an abandoned build.
+  const state = { ...NO_STATE, claim: () => true, snapshot: () => ({ ended: { status: 1, at: 0 }, phase: { phase: 'development' }, tasks: done === null ? null : { done, total: 2 }, lenses: [], agents: [], minutes: 1 }) };
+  const antigravity = agent === 'antigravity';
+  await runLocal({
+    issue: '42', config: { ...config, ...(files ? { tracker: 'files' } : {}), language, limits: { ...config.limits, run_max_tokens: 1000000 } }, runner, resume, retry, agent, rescue: () => ({ state: 'kept', detail: 'committed' }),
+    exists: () => kept, stateTracker: tracker, state, sleep: async () => {}, ...(stalled ? { recovery: () => ({ kind: 'none', stalled: { raise: [] }, branch: 'feature/42-counter' }) } : {}), ...(antigravity ? { prepareSettings: () => {}, removeSettings: () => {} } : {}),
+  });
+  return comments;
+}
+const MARKER = /<!-- relevo:stalled \{"turns":\d+,"minutes":\d+,"cost":(\d+|"none")\} -->/;
+
+test('Scenario: A resumed run cut at a limit with no task finished - the comment records the limits, on a turn or cost limit of Claude and a turn limit of Antigravity', async () => {
+  const cuts = [{ stdout: cutLine('error_max_turns') }, { stdout: cutLine('error_max_budget_usd') }, { agent: 'antigravity', status: 11, stdout: '' }, { done: null }];
+  for (const cut of cuts) {
+    const comments = await resumedCut(cut);
+    assert.equal(comments.length, 1, JSON.stringify(cut));
+    assert.equal(comments[0].n, '42');
+    assert.match(comments[0].body, /resuming again will not help/, JSON.stringify(cut));
+    assert.match(comments[0].body, MARKER, JSON.stringify(cut));
+  }
+  assert.match((await resumedCut({ language: 'es' }))[0].body, /reanudar de nuevo no ayudará/);
+});
+
+test('Scenario: A resumed run that ends with another error - no stall is recorded', async () => {
+  const cases = {
+    'another error': { stdout: cutLine('error_during_execution') },
+    'no result': { stdout: '' },
+    'a task finished': { done: 2 },
+    'the run ended well': { status: 0 },
+    'the guard failed': { agent: 'antigravity', status: 1, stdout: '' },
+    'the token limit, that the record cannot hold': { agent: 'antigravity', status: 12, stdout: '' },
+    'the fixed time of the guard, that is no limit of relevo.yml': { agent: 'antigravity', status: 13, stdout: '' },
+  };
+  for (const [name, cut] of Object.entries(cases)) assert.deepEqual(await resumedCut(cut), [], name);
+});
+
+test('Scenario: A later local run makes progress or starts over - only then is a stall on record superseded', async () => {
+  const left = {
+    'no task finished': { stdout: cutLine('error_during_execution') },
+    'no tasks.md': { stdout: '', done: null },
+    'the token limit': { agent: 'antigravity', status: 12, stdout: '' },
+    'the fixed time of the guard': { agent: 'antigravity', status: 13, stdout: '' },
+    'a branch that cannot be fetched': { stdout: '', branch: 'unfetched', done: 2 },
+    'a remote that cannot be asked': { stdout: '', branch: 'unreachable', done: 2 },
+  };
+  for (const [name, cut] of Object.entries(left)) assert.deepEqual(await resumedCut({ ...cut, stalled: true }), [], name);
+  const superseding = { 'a task finished': { done: 2 }, 'a retry': { resume: false, retry: true }, 'no branch': { resume: false, branch: 'absent' }, 'only a stale tracking ref': { resume: false, branch: 'stale' } };
+  for (const [name, cut] of Object.entries(superseding)) {
+    const comments = await resumedCut({ ...cut, stalled: true });
+    assert.equal(comments.length, 1, name);
+    assert.doesNotMatch(comments[0].body, /relevo:stalled|resuming again will not help/, name);
+  }
+});
+
+// The entry paths: the flag, the labels, the kept worktree and where the branch is. `go` resumes what the resume check accepts.
+test('Scenario: A ready issue that resumes from its branch - every entry path records the stall exactly when go would resume', async () => {
+  const states = { ready: [NAMES.ready], queued: [NAMES.queued], 'build-failed': [NAMES['build-failed']], abandoned: [NAMES.building, NAMES.local] };
+  for (const files of [false, true]) {
+    for (const kept of [false, true]) {
+      for (const [name, labels] of Object.entries(states)) {
+        for (const flag of ['none', 'resume', 'retry']) {
+          for (const branch of ['resume', 'absent', 'changed', 'foreign']) {
+            const comments = await resumedCut({ files, kept, labels, resume: flag === 'resume', retry: flag === 'retry', branch });
+            // `--resume` is refused on a ready or queued issue, and `--retry` builds from the beginning.
+            const records = branch === 'resume' && flag !== 'retry' && !(flag === 'resume' && ['ready', 'queued'].includes(name));
+            const path = `files: ${files}, kept: ${kept}, ${name}, flag: ${flag}, branch: ${branch}`;
+            assert.equal(comments.length, records ? 1 : 0, path);
+            if (records) assert.match(comments[0].body, MARKER, path);
+          }
+        }
+      }
     }
   }
 });
