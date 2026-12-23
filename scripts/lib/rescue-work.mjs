@@ -169,7 +169,11 @@ export function rescueWork({ git, decision, rulesFile = null, platformPaths = []
     commit = committed.commit;
   }
 
-  if (remoteless) return result('not_pushed', { files: paths.length, commit, detail: 'there is no remote: the commits are kept in this repository' });
+  if (remoteless) {
+    // With no file left to commit, what the branch holds is already kept: there is nowhere to push it.
+    if (commit === null) return result('nothing', { detail: 'the commits of the branch are kept in this repository' });
+    return result('not_pushed', { files: paths.length, commit, detail: 'there is no remote: the commits are kept in this repository' });
+  }
 
   try {
     git(['push', '-u', 'origin', decision.branch]);

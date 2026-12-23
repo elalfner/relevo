@@ -133,3 +133,8 @@ _Avoid_: workaround, guessed next step
 - A session on the web that only offers ways out shows the recovery first for a failed build.
 - What the install rewrote is a leftover of the install, not work: it is restored before a move, only while it still matches the recorded fingerprint (C2).
 - The main requirements that the change contradicts get a delta each, so that no opposite sentences remain after the archive.
+
+## Corrections after iteration 8
+
+- A local resume cut at a limit with no task finished records no stall in this change: the record has to be superseded, scoped to the branch and protected from forged text, and that is left to its own issue.
+- A file the install rewrote that differs on the issue branch still stops the switch: getting past it in `start-branch` is left to its own issue, because restoring, installing and setting up again can write through a link that the branch brings in.

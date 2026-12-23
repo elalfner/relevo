@@ -83,3 +83,19 @@
 
 - [x] 12.1 Test: the label description and the next-step commands that the deltas name stay covered by the existing tests (npm test passes)
 - [x] 12.2 Update the main requirements that contradict the change, one delta each (security, go, documentation, execution-modes, issue-lifecycle, web-sessions), and the sentences of docs/execution.md and docs/execution.es.md about the label question
+
+## 13. Review corrections [Iteration 9]
+
+- [x] 13.1 Test: regression tests that fail without the fix for the code correction below
+- [x] 13.2 For uncommitted work on an issue that no recovery applies to, go-local does not name --resume
+- [x] 13.3 Add the CHANGELOG.md entry of #311 under Unreleased
+
+## 14. Review corrections [Iteration 11]
+
+- [x] 14.1 Test: the tests of the start-branch change are removed, the other tests stay and npm test passes
+- [x] 14.2 scripts/start-branch.mjs is as in commit c5bb630, and CHANGELOG.md and both execution documents describe no change of start-branch
+
+## 15. Review corrections [Iteration 12]
+
+- [x] 15.1 Test: the tests of the stall record are removed, the files-project rescue with nothing to commit keeps a regression test and npm test passes
+- [x] 15.2 go-local records and supersedes no stall, as in commit c5bb630; the worktree message, the rescue-work fix and the CHANGELOG entries of both stay, and no document describes a local stall record

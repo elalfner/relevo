@@ -315,7 +315,12 @@ export async function runLocal({
   const git = (args, cwd) => runner.capture('git', args, { cwd });
   if (exists(plan.worktree) && !reused) {
     const saving = resume && Boolean(rescue);
-    if (rescue && !resume && (stranded ?? dirty)({ worktree: plan.worktree })) return refuse(`${renderMessage('local_worktree_has_work', { worktree: plan.worktree, issue }, language)}${retry ? startOver(plan.worktree) : ''}`);
+    if (rescue && !resume && (stranded ?? dirty)({ worktree: plan.worktree })) {
+      // `--resume` is named only where it is accepted.
+      const failedBuild = !stateTracker || abandoned || Boolean(labels?.includes(names['build-failed']));
+      const message = renderMessage(failedBuild && ['resume', 'none', undefined].includes(kind) ? 'local_worktree_has_work' : 'local_worktree_has_other_work', { worktree: plan.worktree, issue }, language);
+      return refuse(`${message}${retry && failedBuild ? startOver(plan.worktree) : ''}`);
+    }
     // A resume read the labels above.
     const mine = saving || takeable({ repoRoot, issue, config, labelsOf: stateTracker && (() => stateTracker.issueGet(String(issue), 'labels').labels) });
     if (!mine || !state.claim?.(plan.state, { issue, quiet: saving, now: now() })) return refuse(`${plan.worktree} already exists: finish or remove that run first (git worktree remove --force "${plan.worktree}")`);

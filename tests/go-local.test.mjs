@@ -948,3 +948,25 @@ test('Scenario: A refused abandoned build - no agent is started on an issue that
     }
   }
 });
+
+// ---------- --resume is named only where it is accepted (#311)
+
+test('Scenario: No recovery applies - the message says to commit or move the work, and names neither --resume nor deleting the folder', async () => {
+  for (const [language, expected] of [['en', /commit or move that work and run it again/], ['es', /commitea o mueve ese trabajo y ejecútalo de nuevo/]]) {
+    for (const retry of [false, true]) {
+      const r = await runLocal({ issue: '42', config: { ...config, language }, runner: fakeRunner({ porcelain: ' M a.js\n' }), retry, exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker([NAMES.ready]), recovery: () => ({ kind: 'none' }) });
+      const text = r.messages.join('\n');
+      assert.equal(r.status, 2);
+      assert.match(text, expected);
+      assert.match(text, /\.relevo-worktrees\/shop-42/);
+      assert.doesNotMatch(text, /--resume|git worktree remove|--retry/);
+    }
+  }
+});
+
+test('For uncommitted work on a failed build whose recovery refuses a resume, --resume is not named', async () => {
+  const r = await run(fakeRunner({ porcelain: ' M a.js\n' }), { retry: true, exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker([NAMES['build-failed']]), recovery: () => ({ kind: 'retry', line: 'retry it' }) });
+  assert.equal(r.status, 2);
+  assert.doesNotMatch(r.messages.join('\n'), /--resume/);
+  assert.match(r.messages.join('\n'), /To start over/);
+});

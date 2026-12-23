@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isSaved } from '../scripts/lib/local-rescue.mjs';
 import { changedPaths, readDecision, rescueWork } from '../scripts/lib/rescue-work.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/rescue-work.mjs', import.meta.url));
@@ -440,4 +441,16 @@ test('Scenario: No remote - the checkpoint commit is made and kept, the state is
   assert.equal(git(f.work, 'status', '--porcelain').trim(), '', 'nothing is left uncommitted');
   // A second checkpoint with nothing new changes nothing and still does not fail.
   assert.equal(rescue(f).state === 'not_pushed' || rescue(f).state === 'nothing', true);
+});
+
+test('Scenario: No remote and nothing left to commit - the commits of the branch are kept, so there is nothing to save', () => {
+  const f = fixture();
+  git(f.work, 'remote', 'remove', 'origin');
+  put(f.work, 'src/a.js', 'a\n');
+  git(f.work, 'add', '.');
+  git(f.work, 'commit', '-qm', 'wip: checkpoint 1/2 (#7)');
+  const out = rescue(f);
+  assert.equal(out.state, 'nothing');
+  assert.match(out.detail, /kept in this repository/);
+  assert.equal(isSaved(out, { files: true }), true, 'a cut local build may move on');
 });

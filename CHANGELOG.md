@@ -4,6 +4,23 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **One recovery decides what follows a failed build (#311).** `scripts/recovery.mjs` reads the labels, the branch and the review state of an issue, and `go`, `fix`, `review`, `status`, `ship` and the failure comment show the same single next command; a command run in the wrong case changes nothing and names that one. When a person's commit or an unreadable fact keeps it from deciding, it lists what it saw, asks one question and names no command. `/relevo:go <n>` with no flag resumes work that QA did not judge and builds from the beginning when there is no branch; finished work that was judged defective goes to `/relevo:fix`.
+- **`/relevo:go <n> --retry` deletes the branch itself (#311).** On an issue with a branch it asks one question that names it; yes deletes it, on the remote and on this machine, and builds from the beginning, and no changes nothing. A run nobody watches deletes nothing.
+- **A failed build whose text was edited after `ready` is not built without a new approval (#311).** On a machine a person who may approve is asked first; on no, or when nobody can be asked, the labels and the branch stay as they are.
+- **A failed build keeps its worktree, and the next `go` enters it again (#311).** It is never removed or made again, so the files git ignores stay; `go-local` reads the recovery before it touches it, and what the install step rewrote is restored before a move, only while it is still as the install left it. A local branch that the remote does not have is renamed under `relevo-backup/`.
+
+### Added
+
+- The entry Recovery in `GLOSSARY.md`; the entries Resume, Retry and Fix say what each one does now, and the commands page tells the three apart.
+
+### Fixed
+
+- **`go-local` recovers an abandoned local build with any flag or none (#311).** An issue left in `building` and `local` whose run ended, or has been quiet for more than 15 minutes, gets the recovery of a failed build, not only with `--resume`; no agent starts on one that is still building.
+- **In a files project, a cut run with nothing left to commit moves to `build-failed` (#311).** It was reported as work that was not saved and the issue stayed in `building`.
+- **`go-local` names `--resume` for uncommitted work only where it accepts it (#311).** On an issue that is not a failed build it says to commit or move that work and run it again.
+
 ## [0.26.0] - 2026-12-21
 
 ### Changed

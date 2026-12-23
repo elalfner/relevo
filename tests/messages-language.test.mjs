@@ -104,6 +104,7 @@ const SAMPLE = {
   local_rescued: { issue: 1, detail: 'committed 2 file(s)' },
   local_rescue_failed: { issue: 1, detail: 'the push failed' },
   local_worktree_has_work: { worktree: '/w/shop-1', issue: 1 },
+  local_worktree_has_other_work: { worktree: '/w/shop-1' },
   local_resume_running: { issue: 1, minutes: 3 },
   local_resume_no_state: { issue: 1 },
   local_resume_unknown: { issue: 1 },

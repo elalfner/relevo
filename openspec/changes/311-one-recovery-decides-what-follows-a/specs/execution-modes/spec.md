@@ -135,6 +135,10 @@ When `go-local <n>` finds the worktree of the issue and it has uncommitted chang
 - **WHEN** the worktree of the issue exists with no uncommitted changes, its run has ended and the recovery is to build in it
 - **THEN** the run enters that worktree again
 
+#### Scenario: No recovery applies
+- **WHEN** `go-local <n>` finds uncommitted work in the worktree of an issue that is neither `build-failed` nor an abandoned build
+- **THEN** the message names the folder, says to commit or move that work and run it again, does not name `--resume` and does not mention deleting it
+
 ### Requirement: A local run uses the same limits and tools as the cloud
 `go-local.mjs <issue>` SHALL run `/relevo:go <issue>` in a separate git worktree using the selected runner (`--agent claude|antigravity`, else auto-detected from the Antigravity runtime environment, else `agent.build` in `relevo.yml`), applying the respective turn, cost or token limits from `relevo.yml` and the tool restrictions of the workflow. When running on Antigravity, `go-local.mjs` SHALL require `limits.run_max_tokens` before creating a worktree, SHALL resolve `agents.antigravity` settings (`--model` and `--effort`, omitting `--effort` on effort-suffixed slugs), SHALL write a temporary per-session `--settings <tmp>` file outside the worktree (omitting `modelProvider` when `GEMINI_API_KEY` is unset so cached subscription login works without modifying `~/.gemini/antigravity-cli/settings.json`, and cleaning it up after the run), SHALL set `RELEVO_AGENT=antigravity` in the child environment, and SHALL pass the guard only arguments the guard accepts; a run the guard refuses to start SHALL keep the worktree and print its path. It SHALL NOT warn that the cloud can also build the issue, because a local build does not start the cloud.
 
