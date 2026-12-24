@@ -548,6 +548,9 @@ export async function runLocal({
   const failureData = (reason, branch, done) => ({
     assignee: login, local: filesProject || !login, remote: !filesProject, issue: Number(issue), title, finding: reason, reason,
     branch, branch_state: 'kept', tasks_done: done, tasks_total: lastSnapshot?.tasks?.total,
+    // The QA record is in the run of the agent, which was cut: a lens report that arrived is what tells that QA gave a verdict.
+    // A kept worktree may still hold the reports of an earlier run.
+    lens_verdict: Boolean(lastSnapshot?.lenses?.some((l) => l.event === 'end' && !(l.at < lastSnapshot.startedAt))),
   });
 
   // A resume that a limit of relevo.yml cut with no task finished says so in a comment, as `go` does: the record of the stall

@@ -204,8 +204,12 @@ When the branch has commits that are not Relevo's, or a fact cannot be read, the
 - **THEN** it says so once, lists the facts and asks one question, and names no command
 
 ### Requirement: The glossary describes resume as it behaves
-`GLOSSARY.md` SHALL describe Resume as continuing a build only while the text of the issue is the one its branch was built from.
+`GLOSSARY.md` SHALL describe Resume as continuing a build from its branch only while the text of the issue is the one the branch was built from, and SHALL say that uncommitted work kept in a worktree is continued with a changed text once that text is approved.
 
 #### Scenario: The glossary on a changed text
 - **WHEN** a person reads Resume in `GLOSSARY.md`
 - **THEN** it does not say that a build is continued after the text of the issue changed, and says that it is continued while the text is unchanged
+
+#### Scenario: The glossary on uncommitted work
+- **WHEN** a person reads Resume in `GLOSSARY.md`
+- **THEN** it says that uncommitted work kept in a worktree is continued after the text changed, once the current text is approved

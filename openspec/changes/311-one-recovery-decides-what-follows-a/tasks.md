@@ -132,3 +132,9 @@
 - [x] 20.1 GLOSSARY.md, Resume: say that a build is continued only while the text of the issue is the one its branch was built from, and remove 'even when the text of the issue changed since'
 - [x] 20.2 The build_failed message of a run that stopped at a limit says, in English and Spanish, with a remote and in a files project, that QA did not judge the work (scripts/lib/messages.mjs)
 - [x] 20.3 Test: regression tests for the limit stop message in both languages and in a files project, and for the glossary sentence
+
+## 21. Review corrections [Iteration 18]
+
+- [x] 21.1 The build_failed comment of a run stopped at a limit says that QA did not judge the work only when no lens gave a verdict in the run, and the run gives the comment what it needs to know that, in every path that takes this reason
+- [x] 21.2 GLOSSARY.md, Resume: add that uncommitted work kept in a worktree is continued with a changed text once that text is approved
+- [x] 21.3 Test: regression tests for a limit stop after a rejection and after a pass, and for the glossary sentence

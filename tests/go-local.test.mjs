@@ -959,7 +959,7 @@ const cutLine = (subtype) => JSON.stringify({ type: 'result', subtype });
  * `go-local 42` (by default `--resume`) on a branch with one task done, whose run ends with `status` and `stdout`; `done` is what the
  * worktree holds then. `branch` is what the branch of the issue is where the project looks for it: the remote, or here with `files`.
  */
-async function resumedCut({ status = 1, stdout = cutLine('error_max_turns'), done = 1, resume = true, retry = false, agent = null, language = 'en', kept = false, labels = [NAMES['build-failed']], branch = 'resume', files = false, stalled = false } = {}) {
+async function resumedCut({ status = 1, stdout = cutLine('error_max_turns'), done = 1, resume = true, retry = false, agent = null, language = 'en', kept = false, labels = [NAMES['build-failed']], branch = 'resume', files = false, stalled = false, lenses = [], startedAt = 0 } = {}) {
   let now = labels;
   const runner = fakeRunner({ streamStatus: status, stdout, whenRun: async () => { now = [NAMES.building, NAMES.local]; } });
   const capture = runner.capture.bind(runner);
@@ -993,7 +993,7 @@ async function resumedCut({ status = 1, stdout = cutLine('error_max_turns'), don
   const comments = [];
   tracker.commentAdd = (n, body) => comments.push({ n, body });
   // `ended`: an issue that is still `building` and `local` when the run starts is an abandoned build.
-  const state = { ...NO_STATE, claim: () => true, snapshot: () => ({ ended: { status: 1, at: 0 }, phase: { phase: 'development' }, tasks: done === null ? null : { done, total: 2 }, lenses: [], agents: [], minutes: 1 }) };
+  const state = { ...NO_STATE, claim: () => true, snapshot: () => ({ ended: { status: 1, at: 0 }, phase: { phase: 'development' }, tasks: done === null ? null : { done, total: 2 }, startedAt, lenses, agents: [], minutes: 1 }) };
   const antigravity = agent === 'antigravity';
   await runLocal({
     issue: '42', config: { ...config, ...(files ? { tracker: 'files' } : {}), language, limits: { ...config.limits, run_max_tokens: 1000000 } }, runner, resume, retry, agent, rescue: () => ({ state: 'kept', detail: 'committed' }),
@@ -1013,6 +1013,17 @@ test('Scenario: A resumed run cut at a limit with no task finished - the comment
     assert.match(comments[0].body, MARKER, JSON.stringify(cut));
   }
   assert.match((await resumedCut({ language: 'es' }))[0].body, /reanudar de nuevo no ayudará/);
+});
+
+test('Scenario: A stop at a limit after a verdict of QA - a local run says that QA did not judge only when no lens report arrived in it', async () => {
+  const lens = (event, at) => ({ lens: 'code', attempt: 1, at, event });
+  const body = async (lenses, stalled) => (await resumedCut({ lenses, startedAt: 10, stalled, ...(stalled ? { done: 2 } : {}) }))[0].body;
+  // Both comments a local run writes itself: the record of a stall, and the one that supersedes it.
+  for (const stalled of [false, true]) {
+    assert.doesNotMatch(await body([lens('start', 11), lens('end', 12)], stalled), /did not judge/);
+    // A lens that only started, or a report of an earlier run that a kept worktree still holds, is no verdict of this run.
+    for (const none of [[], [lens('start', 11)], [lens('end', 5)]]) assert.match(await body(none, stalled), /QA did not judge the work/);
+  }
 });
 
 test('Scenario: A resumed run that ends with another error - no stall is recorded', async () => {

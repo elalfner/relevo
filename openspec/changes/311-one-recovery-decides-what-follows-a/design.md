@@ -147,3 +147,8 @@ _Avoid_: workaround, guessed next step
 ## Corrections after iteration 16
 
 - The glossary sentence for Resume does not follow the text under "Documentation from the issue" where that says a build is continued "even when the text of the issue changed since": a build whose branch was made from another text is not continued, as the scenarios and the scope of the proposal say. Decided by the person on 2026-12-24.
+
+## Corrections after iteration 17
+
+- The comment of a stop at a limit says that QA did not judge the work only when no lens gave a verdict in the run: a budget can run out after a rejection, or after QA passed and the base branch was merged.
+- The Resume sentence of the glossary names the one case that is continued with a changed text: uncommitted work kept in a worktree, once the current text is approved.

@@ -946,3 +946,10 @@ test('Scenario: The person approves or stops - an interactive go asks one questi
   assert.match(skill, /On stop, or on no answer: run the command again without `--can-ask`/);
   assert.ok(skill.indexOf('`approve_edited`') < skill.indexOf('`unapproved` means the text was edited'));
 });
+
+test('Scenario: A stop at a limit after a verdict of QA - the failure path gives the comment what tells it, also for a report that was never added up', () => {
+  const body = readFileSync(new URL('../skills/go/SKILL.md', import.meta.url), 'utf8');
+  const failure = body.slice(body.indexOf('## Failure path'), body.indexOf('## Steps'));
+  assert.match(failure, /`qa_log` \(the path of the QA record of step 5/);
+  assert.match(failure, /`lens_verdict` \(only for the reason `run limit reached`: `true` when a lens of this run answered `QA PASSED` or `QA REJECTED`, also when `qa-aggregate\.mjs` never ran on that answer/);
+});

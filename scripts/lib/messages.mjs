@@ -800,8 +800,12 @@ function tasksInfo(values, es) {
   return es ? ` (${values.tasks_done} de ${values.tasks_total} tareas hechas)` : ` (${values.tasks_done} of ${values.tasks_total} tasks done)`;
 }
 
-// The stops whose kept work QA never judged.
+// The stops that keep work without a rejection by QA as their reason.
 const UNJUDGED = new Set(['run limit reached', 'tasks left unfinished']);
+
+// Whether a lens gave a verdict in the run. The QA record holds the rounds that were added up (a red gate never reached the lenses);
+// `lens_verdict` says that a report arrived which no round holds, or that the run has no record to read.
+const lensJudged = (values) => isTrue(values.lens_verdict) || Boolean(values.qa_record?.rounds?.some((r) => r.gate === 'green'));
 
 // The next step of a build_failed message when no recovery is given: what the branch holds decides it. When nothing was pushed
 // (`unsafe`, `not_pushed` or the older `pushed: false`) there is no branch to fix, so the issue is built again.
@@ -1291,8 +1295,10 @@ export function renderMessage(kind, data = {}, language = 'en') {
     // `pushed: false` is the older way to say that the branch was not pushed because of a credential or a marker.
     const state = values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed');
     if (!['pushed', 'unsafe', 'not_pushed', 'existing', 'kept'].includes(state)) throw new Error(`message "build_failed" has an unknown branch_state "${state}"`);
-    // A run that stopped at a limit was not judged by QA: the text says so instead of saying that QA rejected it.
+    // A stop at a limit is not a rejection, so the text does not say that QA rejected the work. It says that QA did not judge it only
+    // when no lens gave a verdict: a limit can also be reached after a rejection, or after a pass.
     const stoppedAtLimit = values.reason === 'run limit reached';
+    const unjudged = lensJudged(values) ? '' : es ? ' QA no juzgó el trabajo.' : ' QA did not judge the work.';
     values.headline = stopsNotQa(values) ? (es ? 'se detuvo ❌' : 'stopped ❌') : (es ? 'no pasó QA ❌' : 'failed QA ❌');
     const branchLines = {
       pushed: es
@@ -1346,7 +1352,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
         : 'QA passed, but the automated checks failed after the base branch was merged. The branch was left with the merge done.',
     }[values.reason];
     values.happened = (files ? filesIntegration : null) ?? integration ?? (stoppedAtLimit
-      ? (es ? `La ejecución se detuvo en un límite antes de terminar${values.reason_suffix}. QA no juzgó el trabajo.` : `The run stopped at a limit before it finished${values.reason_suffix}. QA did not judge the work.`)
+      ? (es ? `La ejecución se detuvo en un límite antes de terminar${values.reason_suffix}.${unjudged}` : `The run stopped at a limit before it finished${values.reason_suffix}.${unjudged}`)
       : policyStop(values)
       ? `${es ? 'La ejecución se detuvo' : 'The run stopped'}${values.reason_suffix}: ${((files && policyStop(values).files) || policyStop(values))[es ? 'es' : 'en']}.`
       : stopsNotQa(values)

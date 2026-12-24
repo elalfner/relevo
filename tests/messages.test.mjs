@@ -1194,9 +1194,46 @@ test('Scenario: A stop at a limit says that QA did not judge - in both languages
   assert.doesNotMatch(renderMessage('build_failed', rejected, 'es'), /no juzgó/);
 });
 
-test('GLOSSARY Resume - a build is continued only while the text of the issue is the one its branch was built from', () => {
+test('Scenario: A stop at a limit after a verdict of QA - neither after a rejection nor after a pass does it say that QA did not judge', () => {
+  const rejection = { lens: 'code', class: 'fixable', text: 'No test' };
+  const gate = { gate: 'red', advisory: 0, blocking: [] };
+  const judged = {
+    'a rejection': { qa_record: { rounds: [{ gate: 'green', advisory: 0, blocking: [rejection] }] } },
+    'a pass': { qa_record: { rounds: [{ gate: 'green', advisory: 0, blocking: [] }] } },
+    'a pass with notes only': { qa_record: { rounds: [{ gate: 'green', advisory: 2, blocking: [] }] } },
+    'a rejection and then a red gate': { qa_record: { rounds: [{ gate: 'green', advisory: 0, blocking: [rejection] }, gate] } },
+    'a report that was never added up': { lens_verdict: true },
+    'a report that was never added up, as text': { lens_verdict: 'true', qa_record: { rounds: [gate] } },
+  };
+  const unjudged = { 'red gates only': { qa_record: { rounds: [gate, gate] } }, 'no record': {}, 'no verdict': { lens_verdict: false } };
+  for (const [language, sentence, stopped] of [['en', /did not judge/, /before it finished \(run limit reached\)\.$/m], ['es', /no juzgó/, /antes de terminar \(run limit reached\)\.$/m]]) {
+    for (const [name, extra] of Object.entries(judged)) {
+      const text = renderMessage('build_failed', { ...LIMIT_STOP, ...extra }, language);
+      assert.doesNotMatch(text, sentence, `${language}: ${name}`);
+      assert.match(text, stopped, `${language}: ${name}`);
+    }
+    for (const [name, extra] of Object.entries(unjudged)) assert.match(renderMessage('build_failed', { ...LIMIT_STOP, ...extra }, language), sentence, `${language}: ${name}`);
+  }
+});
+
+test('Scenario: A stop at a limit after a verdict of QA - render-message knows it from the QA record of the run', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relevo-limit-msg-'));
+  const cli = new URL('../scripts/render-message.mjs', import.meta.url).pathname;
+  const render = (rounds) => {
+    const log = join(dir, 'qa.jsonl');
+    writeFileSync(log, rounds.map((r) => `${JSON.stringify(r)}\n`).join(''));
+    const r = spawnSync('node', [cli, 'build_failed', '--language', 'en'], { cwd: dir, encoding: 'utf8', input: JSON.stringify({ ...LIMIT_STOP, qa_log: log }) });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  assert.doesNotMatch(render(RECORD.rounds), /did not judge/);
+  assert.match(render([{ gate: 'red', advisory: 0, blocking: [] }]), /did not judge the work/);
+});
+
+test('GLOSSARY Resume - a changed text stops a build from its branch, and uncommitted work of a worktree is continued once it is approved', () => {
   const glossary = readFileSync(new URL('../GLOSSARY.md', import.meta.url), 'utf8');
   const resume = /^\*\*Resume\*\*:\n(.*)$/m.exec(glossary)[1];
-  assert.match(resume, /only while the text of the issue is the one its branch was built from\.$/);
+  assert.match(resume, /only while the text of the issue is the one its branch was built from\./);
+  assert.match(resume, /uncommitted work kept in a worktree: it is continued with a changed text once that text is approved\.$/);
   assert.doesNotMatch(resume, /even when the text of the issue changed/);
 });
