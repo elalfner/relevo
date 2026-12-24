@@ -34,7 +34,7 @@ Before the issue is claimed, `--resume` SHALL refuse the adoption, changing noth
 - **THEN** the resume is refused and the message sends the person to `/relevo:fix <n>`
 
 ### Requirement: The failure comment does not offer fix when nothing was pushed
-When `go` ends in `build-failed` with the branch not pushed (`unsafe` or `not_pushed`) and gives no explicit recovery, the comment SHALL show the next step of the `rebuild` variant and SHALL NOT suggest `/relevo:fix <n>`. A comment for a pushed branch, for kept work and for an existing branch SHALL keep its current next step. These defaults apply only when no recovery was read; with one, the next step is the command of the recovery.
+When `go` ends in `build-failed` with the branch not pushed (`unsafe` or `not_pushed`) and gives no explicit recovery, the comment SHALL show the next step of the `rebuild` variant and SHALL NOT suggest `/relevo:fix <n>`. A comment for a pushed branch, for kept work and for an existing branch SHALL keep its current next step. These defaults apply only when no recovery was read; with one, the next step is the command of the recovery. In a files project, which has no remote, the text SHALL name no push and no remote, whatever else this requirement says.
 
 #### Scenario: Commit refused by the scanner
 - **WHEN** QA rejected the build, the safe commit of the work in progress was refused because of a possible credential, and `branch_state` is `unsafe`
@@ -123,10 +123,10 @@ When `go` stops because of a limit, it SHALL commit the work in progress with th
 - **THEN** the recovery is to resume: `/relevo:go <n>` continues it, and `/relevo:fix <n>` changes nothing and says so
 
 ### Requirement: Unrecoverable problems end in build-failed
-Any problem `go` cannot recover from SHALL end in the `build-failed` exit with a stated reason, and SHALL push the branch except when the reason is a possible credential, a temporary marker, a protected path in the diff or an issue that changed after `ready`, or when the branch already exists, which `go` never touches. When the reason is that QA rejected the work after the retries or that tasks were left unfinished, `go` SHALL first commit the work in progress, through the same safe commit as a successful build and with a message that says it is not approved, so that the push keeps it; if that commit is refused, `go` SHALL push nothing. It SHALL NOT open a pull request or advance the state.
+Any problem `go` cannot recover from SHALL end in the `build-failed` exit with a stated reason, and SHALL push the branch except when the reason is a possible credential, a temporary marker, a protected path in the diff or an issue that changed after `ready`, or when the branch already exists with a commit of its own that `go` cannot resume, which `go` never touches. When the reason is that QA rejected the work after the retries or that tasks were left unfinished, `go` SHALL first commit the work in progress, through the same safe commit as a successful build and with a message that says it is not approved, so that the push keeps it; if that commit is refused, `go` SHALL push nothing. It SHALL NOT open a pull request or advance the state. In a files project, which has no remote, the text SHALL name no push and no remote, whatever else this requirement says.
 
 #### Scenario: Branch already exists
-- **WHEN** the feature branch already exists on the remote
+- **WHEN** the feature branch already exists on the remote, holds a commit over the base and cannot be resumed
 - **THEN** `go` leaves it untouched and ends in `build-failed` with the reason "branch already exists"
 
 #### Scenario: Branch already exists with implementation commits
@@ -189,7 +189,7 @@ When a resumed run stops again at a limit with no task finished, the `build-fail
 - **THEN** the comments and the next step show no number for a turn or cost limit and do not ask the person to raise one, because a limit that is `none` is never shown as a number nor asked to be raised
 
 ### Requirement: A refused checkpoint after earlier checkpoints is reported as a partial push
-When a checkpoint is refused by the commit guard (a path outside the platform, a protected path, a restricted file, a temporary marker or a possible credential) and checkpoints of the same run are already on the remote branch, the `build_failed` comment SHALL say that the groups already pushed are on the branch and that the refused group is not, SHALL give the refused path and the reason, SHALL give the line `Allow-paths: <path>` when an `Allow-paths:` line of the issue would allow that path, and SHALL recommend `/relevo:go <issue>`, which continues from the pushed groups. It SHALL NOT say that nothing was pushed and SHALL NOT recommend `/relevo:go <issue> --retry`. When no checkpoint was pushed before the refusal, the comment SHALL say that the branch was not pushed and that the work is kept in the worktree, SHALL NOT say to build again, and SHALL recommend `/relevo:go <issue>` when the refusal is for a path that an `Allow-paths:` line can allow (giving that line), or explain the step of a person when the path is hard-protected; for a restricted file, a temporary marker or a possible credential it SHALL say that such a file is never adopted. The push of each checkpoint SHALL NOT change. The files of the refused group stay uncommitted in the worktree of the run.
+When a checkpoint is refused by the commit guard (a path outside the platform, a protected path, a restricted file, a temporary marker or a possible credential) and checkpoints of the same run are already on the remote branch, the `build_failed` comment SHALL say that the groups already pushed are on the branch and that the refused group is not, SHALL give the refused path and the reason, SHALL give the line `Allow-paths: <path>` when an `Allow-paths:` line of the issue would allow that path, and SHALL recommend `/relevo:go <issue>`, which continues from the pushed groups. It SHALL NOT say that nothing was pushed and SHALL NOT recommend `/relevo:go <issue> --retry`. When no checkpoint was pushed before the refusal, the comment SHALL say that the branch was not pushed and that the work is kept in the worktree, SHALL NOT say to build again, and SHALL recommend `/relevo:go <issue>` when the refusal is for a path that an `Allow-paths:` line can allow (giving that line), or explain the step of a person when the path is hard-protected; for a restricted file, a temporary marker or a possible credential it SHALL say that such a file is never adopted. The push of each checkpoint SHALL NOT change. The files of the refused group stay uncommitted in the worktree of the run. In a files project, which has no remote, the text SHALL name no push and no remote, whatever else this requirement says.
 
 #### Scenario: Group 4 of 4 refused after three pushed
 - **WHEN** checkpoints 1 to 3 were pushed and checkpoint 4 is refused because `docs/x.md` is outside the platform
@@ -411,4 +411,27 @@ When `go` creates a worktree and `worktree.setup` is declared on the base branch
 
 #### Scenario: A switch that fails after files were restored
 - **WHEN** `go` restored files to switch to the branch of the issue and the switch or the fast-forward fails
-- **THEN** `go` writes and deletes nothing more: it says that the switch failed, names the restored files as being as committed now and says to install the dependencies and run the setup command again, and does not say that nothing was discarded
+- **THEN** `go` writes and deletes nothing more, apart from putting back from their backup the ignored files it set aside: it says that the switch failed, names the restored files as being as committed now and says to install the dependencies and run the setup command again, and does not say that nothing was discarded
+
+### Requirement: A later run resumes from the checkpoints
+When the branch of the issue exists on the remote, `go` SHALL continue from it and build only the pending tasks if every commit over the base is a specification, checkpoint or limit commit of this issue, its tip is a checkpoint or limit commit that carries the hash of the issue text, and the text has not changed. A branch with no commit over the base holds no work: `go` SHALL build from the current base on it. Otherwise it SHALL stop with the reason `branch already exists`.
+
+#### Scenario: A run resumes
+- **WHEN** a run was cut after two of three groups and the issue is made `ready` again with the same text
+- **THEN** the new run continues from the branch and builds the third group only
+
+#### Scenario: A person committed on the branch
+- **WHEN** one commit over the base is not one of Relevo's
+- **THEN** the run stops with `branch already exists`
+
+#### Scenario: The issue text changed
+- **WHEN** the hash on the tip differs from the hash of the issue
+- **THEN** the run stops with `branch already exists`
+
+#### Scenario: The work was rejected by QA
+- **WHEN** the tip is `wip: rejected by QA`
+- **THEN** the run stops with `branch already exists` and the recovery is `/relevo:fix`
+
+#### Scenario: A branch with no commit of its own
+- **WHEN** the branch of the issue has no commit over the base
+- **THEN** the run builds from the current base and does not stop with `branch already exists`

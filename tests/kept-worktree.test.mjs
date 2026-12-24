@@ -2,13 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { claimEndedRun, liveMinutes, realState, reopenRun, runIsOver, writeBuildStart } from '../scripts/lib/build-state.mjs';
 import { deleteBranch } from '../scripts/lib/retry-branch.mjs';
+import { putBack, setAside } from '../scripts/lib/set-aside.mjs';
 import { writeMarker } from '../scripts/lib/worktree-marker.mjs';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { NO_STATE, runLocal } from '../scripts/lib/go-local.mjs';
@@ -315,10 +316,316 @@ test('Scenario: The local branch is already there - a files project switches to 
   assert.equal(git(root, 'log', '-1', '--format=%s'), 'kept');
 });
 
+test('Scenario: A branch with no commit of its own does not stop the next build - a files project starts it from the current base', () => {
+  const root = repository('empty-files', { files: true });
+  assert.equal(startBranch(root).status, 0);
+  git(root, 'switch', '-q', 'main');
+  commit(root, 'the base moved on');
+  const check = run(root, 'node', [S('resume-check.mjs'), 'main', BRANCH, '1', 'a'.repeat(64)]);
+  assert.equal(JSON.parse(check.stdout).state, 'empty', check.stderr);
+  const r = startBranch(root);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(root, 'symbolic-ref', '--short', 'HEAD'), BRANCH);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), git(root, 'rev-parse', 'main'));
+  assert.equal(git(root, 'branch', '--list', 'relevo-backup/*'), '');
+});
+
+test('Scenario: A branch with no commit of its own does not stop the next build - with a remote, wherever the empty branch is', () => {
+  for (const [name, here, there] of [['empty-here', true, false], ['empty-there', false, true], ['empty-both', true, true]]) {
+    const root = repository(name);
+    if (there) git(root, 'push', '-q', 'origin', `main:refs/heads/${BRANCH}`);
+    if (here) git(root, 'branch', '-q', BRANCH, 'main');
+    commit(root, 'the base moved on');
+    git(root, 'push', '-q', 'origin', 'main');
+    const r = startBranch(root);
+    assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+    assert.equal(git(root, 'symbolic-ref', '--short', 'HEAD'), BRANCH, name);
+    assert.equal(git(root, 'rev-parse', 'HEAD'), git(root, 'rev-parse', 'origin/main'), name);
+    assert.equal(git(root, 'branch', '--list', 'relevo-backup/*'), '', name);
+    // The push of the run is a fast-forward of whatever was there.
+    commit(root, 'docs: specification for #1');
+    git(root, 'push', '-q', 'origin', BRANCH);
+  }
+});
+
+test('Scenario: An empty remote branch beside local commits - they are kept under relevo-backup/ and the run starts from the base', () => {
+  const root = repository('empty-there-work-here');
+  git(root, 'push', '-q', 'origin', `main:refs/heads/${BRANCH}`);
+  git(root, 'switch', '-q', '-c', BRANCH);
+  commit(root, 'mine');
+  const tip = git(root, 'rev-parse', 'HEAD');
+  git(root, 'switch', '-q', 'main');
+  commit(root, 'the base moved on');
+  git(root, 'push', '-q', 'origin', 'main');
+  const r = startBranch(root);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.includes(`is now relevo-backup/${BRANCH},`), r.stdout);
+  assert.equal(git(root, 'rev-parse', `relevo-backup/${BRANCH}`), tip);
+  assert.equal(git(root, 'symbolic-ref', '--short', 'HEAD'), BRANCH);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), git(root, 'rev-parse', 'origin/main'));
+  // The push of the run is a fast-forward of the empty branch.
+  commit(root, 'docs: specification for #1');
+  git(root, 'push', '-q', 'origin', BRANCH);
+});
+
+test('Scenario: Moving an empty branch destroys no file - the old commit is never checked out', () => {
+  const root = repository('empty-ignored', { files: true });
+  writeFileSync(join(root, 'config.txt'), 'committed\n');
+  git(root, 'add', 'config.txt');
+  git(root, 'commit', '-q', '-m', 'track it');
+  git(root, 'branch', '-q', BRANCH);
+  git(root, 'rm', '-q', '--cached', 'config.txt');
+  appendFileSync(join(root, '.gitignore'), 'config.txt\n');
+  git(root, 'commit', '-q', '-am', 'ignore it');
+  writeFileSync(join(root, 'config.txt'), 'mine\n');
+  const r = startBranch(root);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(join(root, 'config.txt'), 'utf8'), 'mine\n');
+  assert.equal(git(root, 'symbolic-ref', '--short', 'HEAD'), BRANCH);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), git(root, 'rev-parse', 'main'));
+});
+
+/** Writes each file, with its folders. */
+function put(root, files) {
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+}
+/** Commits those files, ignored ones too. */
+function tracked(root, files) {
+  put(root, files);
+  git(root, 'add', '-f', ...Object.keys(files));
+  git(root, 'commit', '-q', '-m', 'wip: checkpoint 1/3 (#1)');
+}
+const textsOf = (root, ...paths) => paths.map((path) => readFileSync(join(root, path), 'utf8'));
+/** The backup folders of the run, oldest first. */
+const backupsOf = (root) => {
+  const folder = join(root, '.git', 'relevo', 'set-aside');
+  return existsSync(folder) ? readdirSync(folder).sort().map((name) => join(folder, name)) : [];
+};
+
+test('Scenario: An ignored file in the way of the branch is set aside - a branch created from the remote one and one fast-forwarded to it', () => {
+  const root = repository('tracks-ignored');
+  git(root, 'switch', '-q', '-c', BRANCH);
+  tracked(root, { 'settings.local': 'theirs\n' });
+  git(root, 'push', '-q', 'origin', BRANCH);
+  git(root, 'switch', '-q', 'main');
+  git(root, 'branch', '-q', '-D', BRANCH);
+  for (const [here, mine] of [[false, 'mine\n'], [true, 'mine again\n']]) {
+    if (here) {
+      git(root, 'switch', '-q', 'main');
+      git(root, 'branch', '-q', '-f', BRANCH, 'main');
+    }
+    writeFileSync(join(root, 'settings.local'), mine);
+    const before = backupsOf(root);
+    const r = startBranch(root);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(textsOf(root, 'settings.local'), ['theirs\n']);
+    const [backup] = backupsOf(root).filter((folder) => !before.includes(folder));
+    assert.deepEqual(textsOf(backup, 'settings.local'), [mine]);
+    assert.ok(r.stdout.includes('settings.local') && r.stdout.includes(backup), r.stdout);
+  }
+  assert.deepEqual(backupsOf(root).map((folder) => textsOf(folder, 'settings.local')[0]).sort(), ['mine\n', 'mine again\n'].sort(), 'no backup is overwritten');
+});
+
+test('Scenario: An ignored file in the way of the branch is set aside - files, folders and links, and no link is followed', () => {
+  const root = repository('in-the-way', { files: true });
+  tracked(root, { 'mix/kept': 'main\n' });
+  git(root, 'switch', '-q', '-c', BRANCH);
+  git(root, 'rm', '-q', '-r', 'mix');
+  const theirs = { 'file.local': 'branch\n', 'folder.local': 'branch\n', 'parent.local/inner': 'branch\n', 'link.local': 'branch\n', 'linked.local/inner': 'branch\n', mix: 'branch\n' };
+  tracked(root, theirs);
+  git(root, 'switch', '-q', 'main');
+  const outside = join(scratch, 'outside');
+  put(outside, { target: 'outside\n' });
+  put(root, { 'file.local': 'file\n', 'folder.local/deep/x': 'deep\n', 'parent.local': 'parent\n', 'mix/own.local': 'own\n' });
+  symlinkSync(join(outside, 'target'), join(root, 'link.local'));
+  symlinkSync(outside, join(root, 'linked.local'));
+
+  const r = startBranch(root);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(textsOf(root, ...Object.keys(theirs)), Object.values(theirs));
+  const [backup] = backupsOf(root);
+  assert.deepEqual(textsOf(backup, 'file.local', 'folder.local/deep/x', 'parent.local', 'mix/own.local'), ['file\n', 'deep\n', 'parent\n', 'own\n']);
+  assert.deepEqual(['link.local', 'linked.local'].map((path) => readlinkSync(join(backup, path))), [join(outside, 'target'), outside]);
+  assert.deepEqual(readdirSync(outside), ['target']);
+  assert.deepEqual(textsOf(outside, 'target'), ['outside\n']);
+});
+
+test('Scenario: An ignored file in the way of the branch is set aside - an empty branch moved to the base, and one renamed aside', () => {
+  const moved = repository('room-empty', { files: true });
+  git(moved, 'branch', '-q', BRANCH);
+  tracked(moved, { 'settings.local': 'base\n' });
+  git(moved, 'switch', '-q', '--detach', 'HEAD~1');
+  const renamed = repository('room-renamed');
+  git(renamed, 'branch', '-q', BRANCH);
+  tracked(renamed, { 'settings.local': 'base\n' });
+  git(renamed, 'push', '-q', 'origin', 'main');
+  git(renamed, 'switch', '-q', BRANCH);
+  commit(renamed, 'mine');
+  for (const root of [moved, renamed]) {
+    writeFileSync(join(root, 'settings.local'), 'mine\n');
+    const r = startBranch(root);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(textsOf(root, 'settings.local'), ['base\n']);
+    assert.deepEqual(textsOf(backupsOf(root)[0], 'settings.local'), ['mine\n']);
+  }
+  assert.equal(git(renamed, 'log', '-1', '--format=%s', `relevo-backup/${BRANCH}`), 'mine');
+});
+
+test('Scenario: A switch that is refused names the files - and what was set aside is back in its place', () => {
+  const root = repository('refused', { files: true });
+  tracked(root, { notes: 'main\n' });
+  git(root, 'switch', '-q', '-c', BRANCH);
+  tracked(root, { notes: 'branch\n', plain: 'branch\n', 'settings.local': 'branch\n' });
+  git(root, 'switch', '-q', 'main');
+  for (const [files, listed] of [[{ notes: 'edited\n' }, /overwritten by checkout: notes\./], [{ notes: 'main\n', plain: 'untracked\n' }, /overwritten by checkout: plain\./]]) {
+    put(root, { ...files, 'settings.local': 'mine\n' });
+    const r = startBranch(root);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, listed);
+    assert.doesNotMatch(r.stderr, /Not put back/);
+    assert.deepEqual(textsOf(root, 'settings.local', ...Object.keys(files)), ['mine\n', ...Object.values(files)]);
+  }
+  const renamed = repository('refused-renamed');
+  tracked(renamed, { notes: 'main\n' });
+  git(renamed, 'branch', '-q', BRANCH);
+  tracked(renamed, { notes: 'base\n', 'settings.local': 'base\n' });
+  git(renamed, 'push', '-q', 'origin', 'main');
+  git(renamed, 'switch', '-q', BRANCH);
+  commit(renamed, 'mine');
+  put(renamed, { notes: 'edited\n', 'settings.local': 'mine\n' });
+  const r = startBranch(renamed);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /overwritten by checkout: notes\./);
+  assert.deepEqual(textsOf(renamed, 'settings.local', 'notes'), ['mine\n', 'edited\n']);
+  assert.equal(git(renamed, 'symbolic-ref', '--short', 'HEAD'), BRANCH);
+  assert.equal(git(renamed, 'branch', '--list', 'relevo-backup/*'), '');
+});
+
+test('Scenario: An ignored file in the way of the branch is set aside - after a switch that fails late, nothing is put back over a file or through a link', () => {
+  const root = repository('late-failure');
+  const outside = join(scratch, 'late-outside');
+  mkdirSync(outside);
+  git(root, 'switch', '-q', '-c', BRANCH);
+  symlinkSync(outside, join(root, 'link.local'));
+  git(root, 'add', '-f', 'link.local');
+  tracked(root, { 'held.local': 'branch\n' });
+  git(root, 'push', '-q', 'origin', BRANCH);
+  git(root, 'switch', '-q', 'main');
+  put(root, { 'held.local': 'held\n', 'link.local/inner': 'inner\n' });
+  // git checks the branch out and then answers with an error.
+  writeFileSync(join(root, '.git', 'hooks', 'post-checkout'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+
+  const r = startBranch(root);
+  assert.equal(r.status, 1, r.stdout);
+  assert.deepEqual(textsOf(root, 'held.local'), ['branch\n']);
+  assert.deepEqual(readdirSync(outside), []);
+  const [backup] = backupsOf(root);
+  assert.deepEqual(textsOf(backup, 'held.local', 'link.local/inner'), ['held\n', 'inner\n']);
+  const said = r.stderr.slice(r.stderr.indexOf('Not put back'));
+  assert.ok(['held.local', 'link.local/inner', backup].every((part) => said.includes(part)), r.stderr);
+});
+
+test('Scenario: The local branch is already there - one behind the remote goes to its tip without checking out the old commit', () => {
+  const root = repository('behind');
+  git(root, 'switch', '-q', '-c', BRANCH);
+  tracked(root, { 'stale.local': 'old\n' });
+  const old = git(root, 'rev-parse', 'HEAD');
+  git(root, 'rm', '-q', 'stale.local');
+  git(root, 'commit', '-q', '-m', 'wip: checkpoint 2/3 (#1)');
+  git(root, 'push', '-q', 'origin', BRANCH);
+  git(root, 'reset', '-q', '--hard', old);
+  git(root, 'switch', '-q', 'main');
+  put(root, { 'stale.local': 'mine\n' });
+
+  const r = startBranch(root);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(root, 'symbolic-ref', '--short', 'HEAD'), BRANCH);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), git(root, 'rev-parse', `origin/${BRANCH}`));
+  assert.deepEqual(textsOf(root, 'stale.local'), ['mine\n']);
+  assert.deepEqual(backupsOf(root), []);
+});
+
+test('Scenario: A restricted file is not set aside - nothing is moved and the run stops naming it', () => {
+  const root = repository('held-restricted');
+  appendFileSync(join(root, 'relevo.yml'), 'restricted_paths:\n  - private/token.local\n');
+  git(root, 'commit', '-q', '-am', 'restrict');
+  git(root, 'push', '-q', 'origin', 'main');
+  git(root, 'switch', '-q', '-c', BRANCH);
+  tracked(root, { 'private/token.local': 'branch\n', 'plain.local': 'branch\n' });
+  git(root, 'push', '-q', 'origin', BRANCH);
+  git(root, 'switch', '-q', 'main');
+  const mine = { 'private/token.local': 'secret\n', 'plain.local': 'mine\n' };
+  put(root, mine);
+  const stopped = (path) => {
+    const r = startBranch(root);
+    assert.equal(r.status, 1, r.stdout);
+    assert.ok(r.stderr.includes(path) && r.stderr.includes('restricted'), r.stderr);
+    assert.equal(git(root, 'symbolic-ref', '--short', 'HEAD'), 'main');
+    assert.deepEqual(backupsOf(root), []);
+  };
+  stopped('private/token.local');
+  assert.deepEqual(textsOf(root, ...Object.keys(mine)), Object.values(mine));
+
+  // A folder that moves whole, a repository nested in the way, with a restricted file inside.
+  rmSync(join(root, 'private'), { recursive: true });
+  rmSync(join(root, 'plain.local'));
+  put(root, { 'plain.local/.env': 'KEY=1\n' });
+  git(join(root, 'plain.local'), 'init', '-q');
+  stopped('plain.local/.env');
+  assert.deepEqual(textsOf(root, 'plain.local/.env'), ['KEY=1\n']);
+});
+
+test('Scenario: An ignored file in the way of the branch is set aside - from a linked worktree the backup is in the common git folder', () => {
+  const root = repository('linked');
+  tracked(root, { 'settings.local': 'base\n' });
+  const linked = join(scratch, 'linked-worktree');
+  git(root, 'worktree', 'add', '-q', '--detach', linked, 'HEAD~1');
+  git(root, 'push', '-q', 'origin', 'main');
+  put(linked, { 'settings.local': 'mine\n' });
+  const r = startBranch(linked);
+  assert.equal(r.status, 0, r.stderr);
+  const [backup] = backupsOf(root);
+  assert.deepEqual(textsOf(backup, 'settings.local'), ['mine\n']);
+  assert.ok(r.stdout.includes(backup), r.stdout);
+});
+
+test('Scenario: An ignored file in the way of the branch is set aside - a backup on another file system is copied, with its mode and its links', () => {
+  const root = repository('other-device');
+  tracked(root, { 'run.local': 'base\n', 'link.local': 'base\n', 'nested.local': 'base\n' });
+  const base = git(root, 'rev-parse', 'HEAD');
+  git(root, 'switch', '-q', '--detach', 'HEAD~1');
+  // A repository nested in the way moves as one folder.
+  put(root, { 'run.local': 'mine\n', 'nested.local/deep/x': 'deep\n' });
+  git(join(root, 'nested.local'), 'init', '-q');
+  chmodSync(join(root, 'run.local'), 0o751);
+  symlinkSync('nowhere/target', join(root, 'link.local'));
+  const crossing = () => {
+    throw Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
+  };
+  const kept = (folder) => {
+    assert.equal(lstatSync(join(folder, 'run.local')).mode & 0o777, 0o751);
+    assert.deepEqual(textsOf(folder, 'run.local'), ['mine\n']);
+    assert.equal(readlinkSync(join(folder, 'link.local')), 'nowhere/target');
+    assert.deepEqual(textsOf(folder, 'nested.local/deep/x'), ['deep\n']);
+    assert.ok(existsSync(join(folder, 'nested.local/.git/HEAD')));
+  };
+  const moved = [];
+  setAside({ git: (args) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8' }), ref: base, moved, rename: crossing });
+  assert.deepEqual(['run.local', 'link.local', 'nested.local'].map((path) => lstatSync(join(root, path), { throwIfNoEntry: false })), [undefined, undefined, undefined]);
+  const [backup] = backupsOf(root);
+  kept(backup);
+  assert.deepEqual(putBack(moved, crossing), []);
+  kept(root);
+  assert.deepEqual(readdirSync(backup), []);
+});
+
 test('Scenario: The local branch is already there - step 2 of go creates the branch only through the script, and keeps a re-entered worktree', () => {
   const skill = read('skills/go/SKILL.md');
   const step2 = skill.slice(skill.indexOf('### 2. Branch'), skill.indexOf('### 3. Specification'));
-  for (const state of ['absent', 'resume']) {
+  for (const state of ['absent', 'empty', 'resume']) {
     const bullet = step2.split('\n').find((l) => l.startsWith(`- **\`${state}\`**`));
     assert.match(bullet, /scripts\/start-branch\.mjs <base> <branch>/, state);
   }
@@ -1203,7 +1510,7 @@ function restoredAndFailed(r, names) {
   assert.doesNotMatch(r.stderr, /Nothing was discarded/);
 }
 
-test('Scenario: A switch that fails after files were restored - the fast-forward fails, and nothing is written back', () => {
+test('Scenario: A switch that fails after files were restored - a branch behind the remote is not moved, and nothing is written back', () => {
   const { root, kept, file } = switching('switch-behind', { remoteOnly: true });
   // The branch on this machine differs from the base, and is one commit behind the remote on a file a person changed.
   git(kept, 'branch', '-q', BRANCH, `origin/${BRANCH}`);
@@ -1214,10 +1521,12 @@ test('Scenario: A switch that fails after files were restored - the fast-forward
   git(root, 'reset', '-q', '--hard', 'HEAD~1');
   git(root, 'switch', '-q', 'main');
   writeFileSync(join(kept, 'notes.txt'), 'mine\n');
+  const tip = git(kept, 'rev-parse', BRANCH);
   restoredAndFailed(startBranch(kept), 'pubspec\\.lock, registrant\\.txt');
-  // The switch had happened, and it stays: what is committed there is what the files hold.
-  assert.deepEqual([file('registrant.txt'), file('pubspec.lock'), file('notes.txt')], ['v2\n', 'v1\n', 'mine\n']);
-  assert.equal(git(kept, 'symbolic-ref', '--short', 'HEAD'), BRANCH);
+  // Nothing was checked out: the files are as committed where the folder was, and the branch is where it was.
+  assert.deepEqual([file('registrant.txt'), file('pubspec.lock'), file('notes.txt')], ['v1\n', 'v1\n', 'mine\n']);
+  assert.equal(git(kept, 'rev-parse', BRANCH), tip);
+  assert.equal(succeeds(kept, 'symbolic-ref', '-q', 'HEAD'), false);
 });
 
 test('Scenario: A switch that fails after files were restored - a folder that became a symbolic link stops the switch before anything is restored', () => {

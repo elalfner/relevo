@@ -223,6 +223,10 @@ const TABLE = {
         en: 'the pushed groups are on the branch and the refused one is not: it continues the build from them and builds only the pending tasks',
         es: 'los grupos subidos están en la rama y el rechazado no: continúa el build desde ellos y construye solo las tareas pendientes',
       },
+      filesHint: {
+        en: 'the committed groups are on the branch and the refused one is not: it continues the build from them and builds only the pending tasks',
+        es: 'los grupos confirmados están en la rama y el rechazado no: continúa el build desde ellos y construye solo las tareas pendientes',
+      },
     },
     // The first checkpoint of a local build was refused and nothing was pushed: the work is kept in the worktree of the run (stranded work),
     // and `--resume` adopts it once the cause is fixed. Three steps, by what was refused.
@@ -232,6 +236,10 @@ const TABLE = {
       hint: {
         en: 'the work is kept in the worktree of the run: add the line named above to the issue with /relevo:issue {n} if the path is right, then it commits that work, pushes the branch and builds only the pending tasks',
         es: 'el trabajo se guardó en el worktree de la ejecución: añade al issue la línea indicada arriba con /relevo:issue {n} si la ruta es correcta, y luego confirma ese trabajo, sube la rama y construye solo las tareas pendientes',
+      },
+      filesHint: {
+        en: 'the work is kept in the worktree of the run: add the line named above to the issue with /relevo:issue {n} if the path is right, then it commits that work and builds only the pending tasks',
+        es: 'el trabajo se guardó en el worktree de la ejecución: añade al issue la línea indicada arriba con /relevo:issue {n} si la ruta es correcta, y luego confirma ese trabajo y construye solo las tareas pendientes',
       },
     },
     'stranded-protected': {
@@ -257,6 +265,10 @@ const TABLE = {
       hint: {
         en: 'nothing was pushed, so there is no branch to fix: resolve the cause named above, then build it again on your machine with /relevo:go {n}, or apply relevo:go so that the cloud builds it again',
         es: 'no se subió nada, así que no hay rama que corregir: resuelve la causa indicada arriba, luego constrúyelo de nuevo en tu máquina con /relevo:go {n}, o ponle relevo:go para que la nube lo construya de nuevo',
+      },
+      filesHint: {
+        en: 'the run left no work on the branch to fix: resolve the cause named above, then build it again with /relevo:go {n}',
+        es: 'la ejecución no dejó en la rama trabajo que corregir: resuelve la causa indicada arriba y luego constrúyelo de nuevo con /relevo:go {n}',
       },
     },
     // Nothing was built: the base branch versions a file on the restricted list, which no command of Relevo can fix.
@@ -330,7 +342,7 @@ const RECOVERY = {
   rebuild: {
     command: '/relevo:go {n}',
     who: 'assignee',
-    hint: { en: 'there is no branch, so it builds from the beginning (in the cloud, apply relevo:go)', es: 'no hay rama, así que construye desde el principio (en la nube, ponle relevo:go)' },
+    hint: { en: 'no branch holds work of it, so it builds from the beginning (in the cloud, apply relevo:go)', es: 'ninguna rama tiene trabajo suyo, así que construye desde el principio (en la nube, ponle relevo:go)' },
   },
   fix: {
     command: '/relevo:fix {n}',
@@ -448,9 +460,10 @@ const fill = (text, issue) => String(text).replaceAll('{n}', String(issue ?? '')
  * `reason` picks the variant of `building` (`agent` by default, or `lost-runner`), of `in-review` (`continue` by default, or `local`
  * for a files project whose review passed), of `needs-spec` (`missing` by default, `ambiguous`, `inputs`, `policy` or `conflict`) and of `build-failed`
  * (`choose` by default; the others are in `NEXT_STEP_REASONS`).
+ * `files` picks the wording of a files project, which has no remote, where an entry has one.
  * Returns { state, reason, command, who, hint, line }; `command` is null when nobody has to act yet.
  */
-export function nextStep({ state, reason = null, issue = null, language = 'en', limits = null } = {}) {
+export function nextStep({ state, reason = null, issue = null, language = 'en', limits = null, files = false } = {}) {
   const entry = TABLE[state];
   if (!entry) throw new Error(`unknown state "${state}": expected one of ${NEXT_STEP_STATES.join(', ')}`);
   const variants = NEXT_STEP_REASONS[state];
@@ -466,7 +479,7 @@ export function nextStep({ state, reason = null, issue = null, language = 'en', 
   if (needsIssue && (issue === null || issue === undefined || issue === '')) throw new Error(`the next step of "${state}" needs the issue number`);
 
   const command = chosen.command === null ? null : fill(chosen.command, issue);
-  const hint = fill(chosen.hint[lang], issue).replace('{limits}', joinLimits(limits, lang));
+  const hint = fill((files && chosen.filesHint ? chosen.filesHint : chosen.hint)[lang], issue).replace('{limits}', joinLimits(limits, lang));
   const who = WHO[lang][chosen.who];
   const person = who ? ` (${who})` : '';
   const line = command === null

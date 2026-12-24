@@ -82,6 +82,42 @@ A command run in the wrong case SHALL change nothing and SHALL say once which ca
 - **WHEN** `/relevo:fix <n>` runs on an issue whose recovery is to resume or to build again, with or without a branch on the remote
 - **THEN** it says the recovery's line right after the state check, before it looks for the branch, chooses a folder or switches, and changes nothing
 
+#### Scenario: fix with no description, on a build that is not to be fixed
+- **WHEN** `/relevo:fix <n>` runs with nothing after the issue number
+- **THEN** it does not ask what is wrong before it has asked the recovery: on a recovery other than `fix` or none it says the line and stops, and it asks for the description only after that
+
+#### Scenario: A branch with no commit of its own does not stop the next build
+- **WHEN** a build made the branch of the issue and sent the issue back to `needs-spec` before any commit, the text is approved again and `/relevo:go <n>` runs with no flag, in a files project or with a remote
+- **THEN** it builds from the current base instead of failing because the branch already exists, asks for no `--retry`, and no commit is lost: a branch on the remote with a commit of its own is never taken as empty
+
+#### Scenario: An empty remote branch beside local commits
+- **WHEN** the branch on the remote has no commit over the base, the branch of this machine holds commits that the remote does not have, and the person runs the command the recovery gave
+- **THEN** the run starts from the base, keeps those commits on a branch under `relevo-backup/` and says its name
+
+#### Scenario: Moving an empty branch destroys no file
+- **WHEN** the empty branch is at an older base commit that tracks a file, the base no longer tracks it and ignores it, and the person holds their own copy
+- **THEN** the run leaves that copy as it is, because it never checks out the old commit
+
+#### Scenario: An ignored file in the way of the branch is set aside
+- **WHEN** the branch that the run switches to tracks a path where the worktree holds an ignored file that git does not track, written by the install step, by `worktree.setup` or by the person
+- **THEN** the switch goes on, that file is first moved to a backup inside the git folder, not deleted or overwritten, and the message names the file and where it is; when the switch then fails, the file is back in its place, unless something else is there by then, and then the message names the file and its backup
+
+#### Scenario: A restricted file is not set aside
+- **WHEN** a file that would have to be set aside is on the restricted list, or a folder that holds one
+- **THEN** nothing is moved, the run stops and the message names the path
+
+#### Scenario: A switch that is refused names the files
+- **WHEN** git refuses the switch because files are in the way
+- **THEN** the message names those files
+
+#### Scenario: A files project names no remote
+- **WHEN** a failure comment of a files project reports a branch that already existed or that was not pushed
+- **THEN** neither the English nor the Spanish text says that the branch is, was or existed on a remote, or that it was or was not pushed; this holds over any other requirement that asks a comment to say that nothing was pushed, which speaks of a project with a remote
+
+#### Scenario: An empty branch in a session on the web
+- **WHEN** the recovery of a `build-failed` issue whose branch has no commit over the base is asked in a session on the web
+- **THEN** it does not ask the person to delete that branch
+
 
 ### Requirement: Retry asks once and deletes the branch
 `/relevo:go <n> --retry` on an issue with a branch SHALL ask one confirmation that names the branch, SHALL delete it and build from the beginning on a yes, and SHALL change nothing on a no. Nothing SHALL be deleted without that yes. A run nobody watches SHALL never delete a branch and SHALL say that a person runs it on a machine.

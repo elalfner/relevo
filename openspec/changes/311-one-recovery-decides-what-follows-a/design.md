@@ -139,3 +139,7 @@ _Avoid_: workaround, guessed next step
 - Restoring a file and installing again can write through a link the branch brings in, so `start-branch` refuses any new or changed symbolic link before it touches anything, instead of checking each path the install or the setup command may write.
 - A switch that fails does not put the restored files back.
 - The stall record is read only from a line of its own, so that text quoted elsewhere in a comment (the title of the issue) is not a record.
+
+## Corrections after iteration 14
+
+- An ignored file that sits where the target branch tracks a path is moved to a backup under the git folder before the switch. Discarded: `--no-overwrite-ignore`, which refused the switch for ever when the install step writes that file again; and git's default, which overwrites it (C2).

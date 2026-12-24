@@ -49,6 +49,8 @@ try {
   delete data.qa_record;
   const rounds = data.qa_log ? readLog(String(data.qa_log)) : null;
   delete data.qa_log;
+  // Whatever the caller passed, a files project has no remote and nobody to mention.
+  if (config?.tracker === 'files') Object.assign(data, { local: true, remote: false });
   // With no readable configuration the trust is not known, so no text of a finding is published.
   if (rounds) data.qa_record = { rounds, withText: config?.trust === 'private-team' };
   const language = arg('language') ?? config?.language ?? 'en';

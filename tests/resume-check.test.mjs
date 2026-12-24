@@ -87,10 +87,12 @@ test('Scenario: The issue text changed - existing', () => {
   assert.equal(check(remoteWith([SPEC, CP1, CP2]), '').state, 'existing', 'the decision has no hash');
 });
 
-test('a tip with no hash, a tip that is only the specification, and a branch with no commit are not resumed', () => {
+test('a tip with no hash and a tip that is only the specification are not resumed, and a branch with no commit is empty', () => {
   assert.match(check(remoteWith([SPEC, CP1, ['wip: checkpoint 2/3 (#7)', null]])).reason, /carries no hash/);
   assert.match(check(remoteWith([SPEC])).reason, /tip of the branch is not a checkpoint/);
-  assert.match(check(remoteWith([])).reason, /no commit over the base/);
+  const none = check(remoteWith([]));
+  assert.equal(none.state, 'empty');
+  assert.match(none.reason, /no commit over the base/);
 });
 
 test('Scenario: The work was rejected by QA - existing, the recovery is fix', () => {

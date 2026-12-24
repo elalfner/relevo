@@ -234,3 +234,11 @@ test('Scenario: the local instance - fix prepares before the developer and offer
   assert.match(body, /The notice does not change the retries/);
   assert.match(body, /Offer it even if the person had said no/);
 });
+
+test('Scenario: fix with no description, on a build that is not to be fixed - nothing is asked before the recovery', () => {
+  assert.doesNotMatch(body, /before doing anything else/);
+  const intro = body.slice(0, body.indexOf('## Files project'));
+  assert.match(intro, /Ask nothing about the defect before step 0 has asked the recovery: on a recovery other than `fix` or `none`, say its line and stop\./);
+  assert.match(intro, /Only when the fix goes on with no description, ask the person what is wrong in step 1/);
+  assert.ok(body.indexOf('scripts/recovery.mjs') < body.indexOf('### 1. Understand the defect'));
+});

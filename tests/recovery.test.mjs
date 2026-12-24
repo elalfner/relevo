@@ -46,6 +46,19 @@ test('Scenario: No branch is built from the beginning without a flag', () => {
   assert.deepEqual(given(failed(null)), ['rebuild', '/relevo:go 7']);
 });
 
+test('Scenario: A branch with no commit of its own does not stop the next build - built again with no flag, not a retry', () => {
+  const empty = failed([], { resume: { state: 'empty', reason: 'the branch has no commit over the base' } });
+  assert.deepEqual(given(empty), ['rebuild', '/relevo:go 7']);
+  assert.doesNotMatch(decideRecovery(empty).line, /--retry|there is no branch/);
+});
+
+test('Scenario: An empty branch in a session on the web - it does not ask the person to delete that branch', () => {
+  const found = decideRecovery(failed([], { web: true, repo: 'o/r' }));
+  assert.deepEqual([found.kind, found.command], ['retry', null]);
+  assert.match(found.line, /apply ready again on #7 .*\/relevo:go 7 without --retry/);
+  assert.doesNotMatch(found.line, /delete|feature\/7-x/);
+});
+
 test('stranded work in the kept worktree is resumed, with a branch or without one, but not over rejected work', () => {
   assert.deepEqual(given(failed(null, { stranded: true })), ['resume', '/relevo:go 7']);
   assert.deepEqual(given(failed([SPEC], { stranded: true, ...unresumable('the tip of the branch is not a checkpoint') })), ['resume', '/relevo:go 7']);
@@ -62,7 +75,6 @@ test('judged work is a fix: rejected by QA, finished, or changes requested by a 
 
 test('a branch with only the specification, or built for an older text of the issue, is a retry', () => {
   assert.deepEqual(given(failed([SPEC], unresumable('the tip of the branch is not a checkpoint'))), ['retry', '/relevo:go 7 --retry']);
-  assert.deepEqual(given(failed([], unresumable('the branch has no commit over the base'))), ['retry', '/relevo:go 7 --retry']);
   assert.deepEqual(given(failed([CHECKPOINT, SPEC], unresumable(STALE_TEXT.changed))), ['retry', '/relevo:go 7 --retry']);
   assert.deepEqual(given(failed([LIMIT, SPEC], unresumable(STALE_TEXT.noHash))), ['retry', '/relevo:go 7 --retry']);
 });

@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Relevo fix
 
-Correct a defect in the issue named at the start of `$ARGUMENTS`. The first word is the issue number; everything after it is the description of what is wrong. If there is no description, ask the person what is wrong before doing anything else.
+Correct a defect in the issue named at the start of `$ARGUMENTS`. The first word is the issue number; everything after it is the description of what is wrong. The description may be missing. Ask nothing about the defect before step 0 has asked the recovery: on a recovery other than `fix` or `none`, say its line and stop. Only when the fix goes on with no description, ask the person what is wrong in step 1, unless step 0 took the defect from what QA found.
 
 The order matters and is checked by a script: **the specification is updated first, the code second.** In this session you never write application code yourself; the `relevo:dev` agent does.
 

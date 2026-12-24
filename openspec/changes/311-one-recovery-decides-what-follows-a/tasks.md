@@ -106,3 +106,16 @@
 - [x] 16.2 start-branch restores what the install rewrote, installs and sets up again, refuses a new or changed symbolic link of the branch before touching anything, and writes nothing back after a failed switch
 - [x] 16.3 go-local records and supersedes the stall of a resumed run, counting as resumed only a branch the remote has
 - [x] 16.4 The posted comment carries a quoted branch name, and the stall record is read only from a line of its own
+
+## 17. Review corrections [Iteration 14]
+
+- [x] 17.1 Test: regression tests that fail without the fix for the three corrections below
+- [x] 17.2 skills/fix/SKILL.md asks for a missing description only after the recovery, so that no instruction of it says to ask before anything else
+- [x] 17.3 A branch that holds no commit of its own does not make the next build fail with 'branch already exists'
+- [x] 17.4 The failure comment of a files project says nothing about a remote, in English and in Spanish
+
+## 18. Review corrections [Iteration 15]
+
+- [x] 18.1 Test: regression tests that fail without the fix for the two corrections below
+- [x] 18.2 start-branch moves aside, and names, an ignored file where the target branch tracks a path, instead of refusing the switch, and restores it when the switch fails
+- [x] 18.3 A refused switch names the files git listed, and docs/execution*.md say what happens to a local branch with no commit of its own

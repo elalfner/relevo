@@ -148,7 +148,7 @@ When `/relevo:go <issue>` runs in a Claude Code session without `--local` and wi
 
 #### Scenario: The local branch is already there
 - **WHEN** the branch that the run is about to create already exists on the machine
-- **THEN** the run switches to it when it can be brought to the remote branch by a fast-forward; when the remote has no such branch and the run builds from the beginning, the local branch is renamed aside, keeping its commits, and the message names the new name; otherwise the run stops and says why
+- **THEN** a remote branch with no commit over the base counts as none; when the remote has no branch with commits, a local branch with no commit of its own is moved to the base and nothing is renamed; the run switches to a local branch that a fast-forward brings to the remote branch; a local branch with commits is renamed aside, keeping them, when the remote has no such branch or only an empty one and the run builds from the beginning, and the message names the new name; otherwise the run stops and says why
 
 #### Scenario: No worktree where one exists or is not needed
 - **WHEN** `go` runs with `--decision`, or inside the worktree that `go-local.mjs` made, or in any linked worktree

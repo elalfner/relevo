@@ -132,7 +132,7 @@ A build that ends without a hand-off SHALL leave the issue with the `build-faile
 - **THEN** its description names `/relevo:go <n>` and `/relevo:fix <n>`, says that the comment says which, and does not say that QA rejected the work
 
 ### Requirement: A build-failed issue with no branch is rebuilt, not fixed
-The next-step table SHALL give `build-failed` a variant for an issue whose build left no branch on the remote. It SHALL have no command, SHALL be owned by the assignee, and its hint SHALL say that nothing was pushed, that the cause named in the comment has to be resolved first, and that the assignee then builds it again with `/relevo:go <n>` or by applying `relevo:go`. It SHALL exist in every supported language.
+The next-step table SHALL give `build-failed` a variant for an issue whose build left no branch on the remote. It SHALL have no command, SHALL be owned by the assignee, and its hint SHALL say that nothing was pushed, that the cause named in the comment has to be resolved first, and that the assignee then builds it again with `/relevo:go <n>` or by applying `relevo:go`. It SHALL exist in every supported language. In a files project, which has no remote, the text SHALL name no push and no remote, whatever else this requirement says.
 
 #### Scenario: Rebuild variant
 - **WHEN** the next step is asked for `build-failed` with the reason `rebuild`
@@ -141,3 +141,18 @@ The next-step table SHALL give `build-failed` a variant for an issue whose build
 #### Scenario: Spanish repository
 - **WHEN** `language` is `es` and the reason is `rebuild`
 - **THEN** the hint is written in Spanish and the label names stay unchanged
+
+### Requirement: A protected path that the commit guard refused is reported as a policy
+When a run ends because the safe commit refused a protected path (`protected path in the diff`), the `build-failed` comment SHALL say that an unattended run cannot edit that path, that QA did not reject the work, and that nothing was pushed, and SHALL NOT say that QA rejected it after the retries. Its next step SHALL be the command that rewrites the issue, with a hint that a person makes the edit or the issue changes. A run that QA rejected keeps its wording. In a files project, which has no remote, the text SHALL name no push and no remote, whatever else this requirement says.
+
+#### Scenario: The commit guard refuses the rules file
+- **WHEN** a `qa_failed` message has the reason `protected path in the diff`
+- **THEN** it says that an unattended run cannot edit that path and that QA did not reject it, names the file, and the next step is `/relevo:issue <n>`
+
+#### Scenario: QA rejected the work
+- **WHEN** a `qa_failed` message has the reason `QA rejected after the retries`
+- **THEN** it says that QA still rejected it after the retries, as before
+
+#### Scenario: Both languages
+- **WHEN** the language is Spanish
+- **THEN** the same content is written in Spanish

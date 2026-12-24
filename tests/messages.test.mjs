@@ -1131,3 +1131,40 @@ test('Scenario: An approved issue is edited - approval_withdrawn_on_edit names t
   assert.throws(() => renderMessage('approval_withdrawn_on_edit', { issue: 42, edited: 'labels', editor: 'eva' }, 'en'), /unknown edit/);
   assert.throws(() => renderMessage('approval_withdrawn_on_edit', { issue: 42, edited: 'body' }, 'en'), /needs "editor"/);
 });
+
+test('Scenario: A files project names no remote - in English and in Spanish, whatever the branch and the stop', () => {
+  const base = { local: true, issue: 4, title: 'Counter', finding: 'f', branch: 'feature/4-counter' };
+  const stops = [
+    { branch_state: 'existing', reason: 'branch already exists' },
+    { branch_state: 'not_pushed', reason: 'profile not resolved' },
+    { branch_state: 'unsafe', reason: 'possible credential or temporary marker in the diff' },
+    { branch_state: 'unsafe', reason: 'protected path in the diff' },
+    { branch_state: 'unsafe', reason: 'outside the platform', pushed_groups: '1-2', of_groups: 3, refused_group: 3 },
+    { branch_state: 'unsafe', reason: 'protected path in the diff', stranded: true, refused_path: 'CLAUDE.md' },
+    { branch_state: 'unsafe', reason: 'outside the platform', stranded: true, allow_line: 'Allow-paths: a.txt' },
+    { branch_state: 'pushed', reason: 'conflict with the base branch' },
+    { branch_state: 'pushed', reason: 'automated validation failed after merging the base branch' },
+  ];
+  for (const stop of stops) {
+    for (const language of ['en', 'es']) {
+      const text = renderMessage('build_failed', { ...base, ...stop }, language);
+      assert.doesNotMatch(text, /remote|remoto|push|subi|subió|sube\b/i, `${language} ${JSON.stringify(stop)}`);
+      assert.match(text, /feature\/4-counter/);
+    }
+  }
+  assert.match(renderMessage('build_failed', { ...base, ...stops[0] }), /The branch feature\/4-counter already existed, so it was not touched; the state did not advance\./);
+  assert.match(renderMessage('build_failed', { ...base, ...stops[0] }, 'es'), /La rama feature\/4-counter ya existía, así que no se tocó; el estado no avanzó\./);
+  // A run on GitHub with no login mentions nobody and still has a remote.
+  assert.match(renderMessage('build_failed', { ...base, ...stops[1], remote: true }), /was not pushed/);
+});
+
+test('Scenario: A files project names no remote - render-message knows it from relevo.yml, with no `local` from the caller', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relevo-files-msg-'));
+  const config = join(dir, 'relevo.yml');
+  writeFileSync(config, 'tracker: files\ngit_provider: local\nplatforms:\n  app:\n    stack: node\n    path: .\nlimits:\n  run_max_cost: 5\n');
+  const data = { issue: 4, title: 'Counter', finding: 'f', branch: 'feature/4-counter', branch_state: 'existing' };
+  const r = spawnSync('node', [new URL('../scripts/render-message.mjs', import.meta.url).pathname, 'build_failed', '--config', config], { cwd: dir, encoding: 'utf8', input: JSON.stringify(data) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /already existed, so it was not touched/);
+  assert.doesNotMatch(r.stdout, /remote|push|@/);
+});

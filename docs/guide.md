@@ -37,7 +37,7 @@ An issue is always in one state, shown by a label (a `draft` and a `closed` issu
 | `in-review` | `/relevo:review <n>` to continue; if something fails, `/relevo:fix <n>`; in a project with `tracker: files`, `/relevo:ship <n>` once the review passed | the assignee |
 | `pr-open` | `/relevo:ship <n>`, after someone other than the author approves on GitHub; or apply `relevo:ship` to the issue | the approver |
 | `needs-spec` | `/relevo:issue <n>`; if the question needs exploring, `/relevo:think #<n>` first | the spec writer |
-| `build-failed` | `/relevo:go <n>`, which chooses: it continues a build that stopped before QA judged it, or builds from the beginning when there is no branch; `/relevo:fix <n>` when the finished work was judged defective; `/relevo:go <n> --retry` when the branch has nothing to continue (it asks once and deletes the branch); if QA found something that only a person can supply or decide, `/relevo:issue <n>` first. `/relevo:status` shows which one | the assignee |
+| `build-failed` | `/relevo:go <n>`, which chooses: it continues a build that stopped before QA judged it, or builds from the beginning when there is no branch, or one with no commit of its own; `/relevo:fix <n>` when the finished work was judged defective; `/relevo:go <n> --retry` when the branch has nothing to continue (it asks once and deletes the branch); if QA found something that only a person can supply or decide, `/relevo:issue <n>` first. `/relevo:status` shows which one | the assignee |
 | `changes-requested` | `/relevo:fix <n>` | the author |
 | `needs-reviewer` | none: assign a reviewer, or ask someone to take it | the spec writer |
 | `ship` | none: the ship workflow is merging it; if it stops, its comment says why and the label is removed | nobody |

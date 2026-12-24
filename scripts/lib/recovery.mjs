@@ -38,7 +38,11 @@ export function decideRecovery({ issue, state = null, base = null, branch = null
 
   const answer = (kind) => {
     if (kind === 'none') return { kind, command: null, line: null, facts, branch };
-    if (web && (kind === 'retry' || kind === 'rebuild')) return { kind: 'retry', command: null, line: webRetry({ issue, branch, repo, language }), facts, branch };
+    if (web && (kind === 'retry' || kind === 'rebuild')) {
+      // A branch with no commit of its own holds nothing: the next build starts it from the base, so none is to be deleted.
+      const toDelete = subjects?.length === 0 ? null : branch;
+      return { kind: 'retry', command: null, line: webRetry({ issue, branch: toDelete, repo, language }), facts, branch };
+    }
     const { command, line } = recoveryStep({ kind, issue, language, limits: stalled?.raise ?? null, facts });
     return { kind, command, line, facts, branch };
   };
@@ -64,7 +68,9 @@ export function decideRecovery({ issue, state = null, base = null, branch = null
   }
   if (subjects.some((s) => s === rejected || isFinished(s, issue))) return answer('fix');
   if (stranded) return answer(stalled ? 'raise-limit' : 'resume');
-  // Only the specification, or nothing, on the branch: nothing to continue.
+  // Nothing of its own on the branch: the next build starts it from the base, so there is nothing to delete.
+  if (subjects.length === 0) return answer('rebuild');
+  // Only the specification on the branch: nothing to continue.
   if (subjects.every((s) => s === `docs: specification for #${issue}`)) return answer('retry');
   if (resume?.state === 'resume') return answer(stalled ? 'raise-limit' : 'resume');
   if (Object.values(STALE_TEXT).includes(resume?.reason)) return answer('retry');

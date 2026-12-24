@@ -837,7 +837,16 @@ function decidedLine({ decided, step, line, issue }) {
 // The failures that the commit guard ends, not QA: the comment must not say that QA rejected the work. Only the protected path
 // is covered (issue #119); another refusal of the guard is one more entry here.
 const POLICY_STOPS = {
-  'protected path in the diff': { next: 'protected', en: 'an unattended run cannot edit a protected path, so the commit was refused and nothing was pushed; QA did not reject the work', es: 'una corrida sin supervisión no puede editar una ruta protegida, así que se rechazó el commit y no se subió nada; QA no rechazó el trabajo' },
+  'protected path in the diff': {
+    next: 'protected',
+    en: 'an unattended run cannot edit a protected path, so the commit was refused and nothing was pushed; QA did not reject the work',
+    es: 'una corrida sin supervisión no puede editar una ruta protegida, así que se rechazó el commit y no se subió nada; QA no rechazó el trabajo',
+    // A files project has no remote to push to.
+    files: {
+      en: 'an unattended run cannot edit a protected path, so the commit was refused; QA did not reject the work',
+      es: 'una corrida sin supervisión no puede editar una ruta protegida, así que se rechazó el commit; QA no rechazó el trabajo',
+    },
+  },
 };
 // A refused checkpoint after earlier checkpoints were pushed: the branch holds code, so "nothing was pushed" would be false.
 const partialPush = (values) => (values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed')) === 'unsafe' && present(values.pushed_groups);
@@ -850,10 +859,13 @@ const strandedPush = (values) => isTrue(values.stranded) && (values.branch_state
 const strandedReason = (values) => (present(values.allow_line) ? 'stranded' : /protected path/.test(String(values.refused_reason ?? values.reason ?? '')) ? 'stranded-protected' : 'stranded-never');
 
 // The branch line of a first refused checkpoint with the work kept: the branch was not pushed, the files stay in the worktree, and the path and its line.
-function strandedLine(values, es) {
+function strandedLine(values, es, files) {
+  const refusal = files
+    ? (es ? `El primer checkpoint de la rama ${values.branch} fue rechazado` : `The first checkpoint of the branch ${values.branch} was refused`)
+    : (es ? `La rama ${values.branch} NO se subió: el primer checkpoint fue rechazado` : `The branch ${values.branch} was NOT pushed: the first checkpoint was refused`);
   const head = es
-    ? `La rama ${values.branch} NO se subió: el primer checkpoint fue rechazado y su trabajo sigue sin commit en el worktree de la ejecución, donde se conserva. El estado no avanzó y no se abrió ningún pull request.`
-    : `The branch ${values.branch} was NOT pushed: the first checkpoint was refused and its work stays uncommitted in the worktree of the run, where it is kept. The state did not advance and no pull request was opened.`;
+    ? `${refusal} y su trabajo sigue sin commit en el worktree de la ejecución, donde se conserva. El estado no avanzó y no se abrió ningún pull request.`
+    : `${refusal} and its work stays uncommitted in the worktree of the run, where it is kept. The state did not advance and no pull request was opened.`;
   const path = present(values.refused_path)
     ? (es ? `\nRuta rechazada: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.` : `\nRefused path: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.`)
     : '';
@@ -863,13 +875,14 @@ function strandedLine(values, es) {
   return `${head}${path}${allow}`;
 }
 
-// The branch line of a partial push: which groups are on the remote and which one was refused, with the path and the line that allows it.
-function partialLine(values, es) {
+// The branch line of a partial push: which groups are on the branch and which one was refused, with the path and the line that allows it.
+function partialLine(values, es, files) {
   const of = present(values.of_groups) ? (es ? ` de ${values.of_groups}` : ` of ${values.of_groups}`) : '';
   const refused = present(values.refused_group) ? (es ? `el grupo ${values.refused_group}` : `group ${values.refused_group}`) : (es ? 'el grupo siguiente' : 'the next group');
+  const [saved, notSaved] = es ? (files ? ['confirmados', 'confirmó'] : ['subidos', 'subió']) : (files ? ['committed', 'committed'] : ['pushed', 'pushed']);
   const head = es
-    ? `La rama ${values.branch} tiene subidos como checkpoints los grupos ${values.pushed_groups}${of}; ${refused} NO se subió, y sus archivos siguen sin commit en el worktree de la ejecución. El estado no avanzó y no se abrió ningún pull request.`
-    : `The branch ${values.branch} has groups ${values.pushed_groups}${of} pushed as checkpoints; ${refused} was NOT pushed, and its files stay uncommitted in the worktree of the run. The state did not advance and no pull request was opened.`;
+    ? `La rama ${values.branch} tiene ${saved} como checkpoints los grupos ${values.pushed_groups}${of}; ${refused} NO se ${notSaved}, y sus archivos siguen sin commit en el worktree de la ejecución. El estado no avanzó y no se abrió ningún pull request.`
+    : `The branch ${values.branch} has groups ${values.pushed_groups}${of} ${saved} as checkpoints; ${refused} was NOT ${notSaved}, and its files stay uncommitted in the worktree of the run. The state did not advance and no pull request was opened.`;
   const path = present(values.refused_path)
     ? (es ? `\nRuta rechazada: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.` : `\nRefused path: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.`)
     : '';
@@ -1107,8 +1120,11 @@ export function renderMessage(kind, data = {}, language = 'en') {
   if (!REQUIRED[kind]) throw new Error(`unknown message kind "${kind}"`);
   const values = { ...data };
   // A files project has one person and no GitHub account to mention: `local: true` makes the mentions optional and leaves them out.
+  // It has no remote either; a run on GitHub that only lacks a login says `remote: true` too.
   const local = values.local === true;
+  const files = local && values.remote !== true;
   delete values.local;
+  delete values.remote;
   if (local) MENTIONS.forEach((field) => { if (!present(values[field])) values[field] = NOBODY; });
   REQUIRED[kind].forEach((field) => {
     if (!present(values[field])) throw new Error(`message "${kind}" needs "${field}"`);
@@ -1240,7 +1256,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
   // The next step comes from one table. needs-spec depends on why the issue came back, build-failed on what the branch holds.
   if (STATE_OF[kind]) {
     const reason = kind === 'needs_spec' ? values.reason ?? 'missing' : kind === 'build_failed' ? values.recovery ?? (partialPush(values) ? 'partial' : null) ?? (strandedPush(values) ? strandedReason(values) : null) ?? classReason(values) ?? policyStop(values)?.next ?? buildFailedReason(values) : kind === 'toolchain_missing' ? 'toolchain' : kind === 'installed_missing' ? 'installed' : null;
-    const step = nextStep({ state: STATE_OF[kind], reason, issue: values.issue, language: language_, limits: kind === 'build_failed' ? stalledRaisable(values) : null });
+    const step = nextStep({ state: STATE_OF[kind], reason, issue: values.issue, language: language_, limits: kind === 'build_failed' ? stalledRaisable(values) : null, files });
     if (!present(values.command) && step.command) values.command = step.command;
     if (kind === 'toolchain_missing' || kind === 'installed_missing') values.next_line = `${nextStepPrefix(language_)}: ${step.hint}.`;
     if (kind === 'needs_spec') values.next_line = `${nextStepPrefix(language_)}: ${step.command}: ${step.hint}.`;
@@ -1299,7 +1315,17 @@ export function renderMessage(kind, data = {}, language = 'en') {
         ? `La rama ${values.branch} ya existía en el remoto, así que no se tocó; el estado no avanzó y no se abrió ningún pull request.`
         : `The branch ${values.branch} already existed on the remote, so it was not touched; the state did not advance and no pull request was opened.`,
     };
-    values.branch_line = partialPush(values) ? partialLine(values, es) : strandedPush(values) ? strandedLine(values, es) : branchLines[state];
+    // With no remote there is nothing to say of a push: `kept` names none already.
+    const filesLines = {
+      pushed: es ? `La rama ${values.branch} está en esta máquina` : `The branch ${values.branch} is on this machine`,
+      unsafe: es
+        ? `Se encontró una posible credencial, un marcador temporal, una ruta protegida o un archivo restringido, así que no se confirmó en la rama ${values.branch}`
+        : `A possible credential, a temporary marker, a protected path or a restricted file was found, so it was not committed to the branch ${values.branch}`,
+      not_pushed: es ? `Lo que se haya confirmado en la rama ${values.branch} está en esta máquina` : `Anything committed to the branch ${values.branch} is on this machine`,
+      existing: es ? `La rama ${values.branch} ya existía, así que no se tocó` : `The branch ${values.branch} already existed, so it was not touched`,
+    };
+    const filesLine = filesLines[state] && `${filesLines[state]}; ${es ? 'el estado no avanzó.' : 'the state did not advance.'}`;
+    values.branch_line = partialPush(values) ? partialLine(values, es, files) : strandedPush(values) ? strandedLine(values, es, files) : (files && filesLine) || branchLines[state];
     values.reason_suffix = present(values.reason) ? ` (${values.reason})` : '';
     // When no finding could be corrected by the developer agent the retries were never run, so the line says that.
     // QA passed, but the base branch could not be integrated before the hand-off, or the checks failed once it was.
@@ -1311,10 +1337,18 @@ export function renderMessage(kind, data = {}, language = 'en') {
         ? 'QA aprobó, pero tras fusionar la rama base las comprobaciones automáticas fallaron. La rama se subió con la fusión hecha.'
         : 'QA passed, but the automated checks failed after the base branch was merged. The branch was pushed with the merge done.',
     }[values.reason];
-    values.happened = integration ?? (stoppedAtLimit
+    const filesIntegration = {
+      'conflict with the base branch': es
+        ? 'QA aprobó, pero no se pudo fusionar la rama base en esta rama sin conflictos (el detalle está en el hallazgo). La rama quedó sin la fusión.'
+        : 'QA passed, but the base branch could not be merged into this branch cleanly (the details are in the finding). The branch was left without the merge.',
+      'automated validation failed after merging the base branch': es
+        ? 'QA aprobó, pero tras fusionar la rama base las comprobaciones automáticas fallaron. La rama quedó con la fusión hecha.'
+        : 'QA passed, but the automated checks failed after the base branch was merged. The branch was left with the merge done.',
+    }[values.reason];
+    values.happened = (files ? filesIntegration : null) ?? integration ?? (stoppedAtLimit
       ? (es ? `La ejecución se detuvo en un límite antes de terminar${values.reason_suffix}.` : `The run stopped at a limit before it finished${values.reason_suffix}.`)
       : policyStop(values)
-      ? `${es ? 'La ejecución se detuvo' : 'The run stopped'}${values.reason_suffix}: ${policyStop(values)[es ? 'es' : 'en']}.`
+      ? `${es ? 'La ejecución se detuvo' : 'The run stopped'}${values.reason_suffix}: ${((files && policyStop(values).files) || policyStop(values))[es ? 'es' : 'en']}.`
       : stopsNotQa(values)
       ? (es ? `La ejecución se detuvo${values.reason_suffix}. QA no rechazó el trabajo.` : `The run stopped${values.reason_suffix}. QA did not reject the work.`)
       : contradicted(values)

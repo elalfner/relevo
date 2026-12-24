@@ -258,6 +258,7 @@ The second command lists the files the base branch versions, by name, and never 
 The third command says whether this run can continue from the branch, as JSON with a `state`:
 
 - **`absent`**: there is no branch on the remote. Create it with `node ${CLAUDE_PLUGIN_ROOT}/scripts/start-branch.mjs <base> <branch>` (it does `git switch -c <branch> origin/<base>`).
+- **`empty`**: the branch has no commit over the base, as one left by a run that stopped before its first commit (sent back to `needs-spec`, say). Nothing on it is anyone's work, so it never stops the run: `node ${CLAUDE_PLUGIN_ROOT}/scripts/start-branch.mjs <base> <branch>` starts it from the current base; a branch of this machine with commits of its own is kept under `relevo-backup/` (say the new name).
 - **`resume`**: every commit of the branch over the base is one that Relevo made for this issue (the specification, a checkpoint, or the work kept at a limit), its tip is a checkpoint or a limit commit that carries the hash of the issue text, and the text has not changed. Continue from it: `node ${CLAUDE_PLUGIN_ROOT}/scripts/start-branch.mjs <base> <branch>` (it does `git switch -c <branch> origin/<branch>`; not after adopting stranded work: you are already on the branch, with the adopted commit as its tip), and remember that the run is **resumed**: step 3 writes no specification, and step 4 builds only the tasks that are still pending.
 - **`existing`**: anything else (a commit of a person, a different hash, work that QA rejected, only the specification). Do not touch the branch.
 

@@ -546,7 +546,7 @@ export async function runLocal({
   // Of Antigravity only the turns: the record holds no tokens, and the time of the guard is GUARD_TIMEOUT_MINUTES.
   const limitCut = () => (isAntigravity ? status === GUARD_EXIT.turns : Boolean(runnerCut(output)));
   const failureData = (reason, branch, done) => ({
-    assignee: login, local: filesProject || !login, issue: Number(issue), title, finding: reason, reason,
+    assignee: login, local: filesProject || !login, remote: !filesProject, issue: Number(issue), title, finding: reason, reason,
     branch, branch_state: 'kept', tasks_done: done, tasks_total: lastSnapshot?.tasks?.total,
   });
 

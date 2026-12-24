@@ -41,6 +41,7 @@ export function branchCommits({ git, base, branch, local = false }) {
 /**
  * { state, reason, commits, checkpoints, tip }:
  *   absent    no such branch on the remote
+ *   empty     the branch holds no commit over the base: nothing to continue and nothing to lose
  *   resume    the run may continue from it
  *   existing  it may not: `reason` says why
  */
@@ -57,7 +58,7 @@ export function resumeState({ git, base, branch, issue, issueHash, local = false
   } catch (error) {
     return { state: 'existing', reason: `git could not read the branch: ${String(error.message).split('\n')[0].slice(0, 160)}` };
   }
-  if (commits.length === 0) return { state: 'existing', reason: 'the branch has no commit over the base' };
+  if (commits.length === 0) return { state: 'empty', reason: 'the branch has no commit over the base' };
   const foreign = commits.find((c) => !isOwnCommit(c.subject, issue));
   if (foreign) return { state: 'existing', reason: `a commit that is not one of Relevo's for this issue: "${quote(foreign.subject)}"` };
   const tip = commits[0];

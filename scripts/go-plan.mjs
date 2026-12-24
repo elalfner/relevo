@@ -249,7 +249,7 @@ if (arg('input')) {
   }
   const resuming = resume !== null || (place === 'local' && recovery?.kind === 'resume');
   const wantsBranch = failed && ((place === 'cloud' && target.labels.includes(names.go)) || resuming);
-  // Stranded work comes first: after a refused first checkpoint the resume check would say `absent` or `existing`.
+  // Stranded work comes first: after a refused first checkpoint the resume check would say `absent`, `empty` or `existing`.
   // It is assessed once the planner has the decision (below).
   if (wantsBranch && resuming) strandedGithub = strandedOf(onlyArg, true);
   // The last edit of the body. A resume on the web compares the hash on the branch instead.
