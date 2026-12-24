@@ -202,3 +202,10 @@ When the branch has commits that are not Relevo's, or a fact cannot be read, the
 #### Scenario: Foreign commits or unreadable facts
 - **WHEN** the recovery cannot decide
 - **THEN** it says so once, lists the facts and asks one question, and names no command
+
+### Requirement: The glossary describes resume as it behaves
+`GLOSSARY.md` SHALL describe Resume as continuing a build only while the text of the issue is the one its branch was built from.
+
+#### Scenario: The glossary on a changed text
+- **WHEN** a person reads Resume in `GLOSSARY.md`
+- **THEN** it does not say that a build is continued after the text of the issue changed, and says that it is continued while the text is unchanged

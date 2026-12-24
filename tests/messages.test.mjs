@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pickLanguage, renderMessage } from '../scripts/lib/messages.mjs';
@@ -1167,4 +1167,36 @@ test('Scenario: A files project names no remote - render-message knows it from r
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /already existed, so it was not touched/);
   assert.doesNotMatch(r.stdout, /remote|push|@/);
+});
+
+test('Scenario: A stop at a limit says that QA did not judge - in both languages, with a remote and in a files project, whatever became of the branch', () => {
+  const states = [
+    {},
+    { branch_state: 'pushed' },
+    { branch_state: 'unsafe' },
+    { branch_state: 'not_pushed' },
+    { branch_state: 'existing' },
+    { branch_state: 'unsafe', pushed_groups: '1', refused_group: 2 },
+    { branch_state: 'unsafe', stranded: true },
+    { stalled: true, limit_turns: 'none', limit_minutes: 50, limit_cost: 'none' },
+  ];
+  for (const extra of states) {
+    for (const where of [{}, { local: true }]) {
+      const values = { ...LIMIT_STOP, ...extra, ...where };
+      const label = JSON.stringify({ ...extra, ...where });
+      assert.match(renderMessage('build_failed', values, 'en'), /^What happened: .*QA did not judge the work\.$/m, label);
+      assert.match(renderMessage('build_failed', values, 'es'), /^Qué pasó: .*QA no juzgó el trabajo\.$/m, label);
+    }
+  }
+  // Only a stop at a limit says it: QA did judge the work it rejected.
+  const rejected = { ...LIMIT_STOP, reason: 'QA rejected after the retries' };
+  assert.doesNotMatch(renderMessage('build_failed', rejected, 'en'), /did not judge/);
+  assert.doesNotMatch(renderMessage('build_failed', rejected, 'es'), /no juzgó/);
+});
+
+test('GLOSSARY Resume - a build is continued only while the text of the issue is the one its branch was built from', () => {
+  const glossary = readFileSync(new URL('../GLOSSARY.md', import.meta.url), 'utf8');
+  const resume = /^\*\*Resume\*\*:\n(.*)$/m.exec(glossary)[1];
+  assert.match(resume, /only while the text of the issue is the one its branch was built from\.$/);
+  assert.doesNotMatch(resume, /even when the text of the issue changed/);
 });

@@ -97,6 +97,10 @@ The `build_failed` comment of a build that stopped at a limit with its work kept
 - **WHEN** a run stops at the turns limit with four of nine tasks checked
 - **THEN** the comment says that four of nine tasks are done, names `/relevo:go <n>` and the `go` label, and says that QA did not judge the work
 
+#### Scenario: A stop at a limit says that QA did not judge
+- **WHEN** the comment of a run that stopped at a limit is written, in English or in Spanish, with a remote or in a files project
+- **THEN** it says that QA did not judge the work
+
 #### Scenario: The tasks cannot be read
 - **WHEN** the number of tasks done or the total is not known
 - **THEN** the comment names the next step without the figure and does not invent one

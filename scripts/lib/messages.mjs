@@ -1346,7 +1346,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
         : 'QA passed, but the automated checks failed after the base branch was merged. The branch was left with the merge done.',
     }[values.reason];
     values.happened = (files ? filesIntegration : null) ?? integration ?? (stoppedAtLimit
-      ? (es ? `La ejecución se detuvo en un límite antes de terminar${values.reason_suffix}.` : `The run stopped at a limit before it finished${values.reason_suffix}.`)
+      ? (es ? `La ejecución se detuvo en un límite antes de terminar${values.reason_suffix}. QA no juzgó el trabajo.` : `The run stopped at a limit before it finished${values.reason_suffix}. QA did not judge the work.`)
       : policyStop(values)
       ? `${es ? 'La ejecución se detuvo' : 'The run stopped'}${values.reason_suffix}: ${((files && policyStop(values).files) || policyStop(values))[es ? 'es' : 'en']}.`
       : stopsNotQa(values)

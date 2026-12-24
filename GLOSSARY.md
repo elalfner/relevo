@@ -49,7 +49,7 @@ The commit that keeps the work of a group, so that a run that is cut loses at mo
 _Avoid_: save point, partial commit, snapshot
 
 **Resume**:
-To continue, from its branch, a build that stopped before QA judged it, building only the tasks that are still open, even when the text of the issue changed since.
+To continue, from its branch, a build that stopped before QA judged it, building only the tasks that are still open, only while the text of the issue is the one its branch was built from.
 _Avoid_: retry, fix, restart
 
 **Retry**:

@@ -126,3 +126,9 @@
 - [x] 19.2 Test: regression tests in the files planner for --resume on built, in-review, ready and needs-spec issues, and that changes-requested still shows the line of the recovery
 - [x] 19.3 With a remote, --resume on such an issue (built, in-review, ready, needs-spec) claims and builds nothing and gives the same message (scripts/lib/plan.mjs)
 - [x] 19.4 Test: regression tests with the GitHub planner, with `only` set, asserting the message and that a ready issue is not started
+
+## 20. Review corrections [Iteration 17]
+
+- [x] 20.1 GLOSSARY.md, Resume: say that a build is continued only while the text of the issue is the one its branch was built from, and remove 'even when the text of the issue changed since'
+- [x] 20.2 The build_failed message of a run that stopped at a limit says, in English and Spanish, with a remote and in a files project, that QA did not judge the work (scripts/lib/messages.mjs)
+- [x] 20.3 Test: regression tests for the limit stop message in both languages and in a files project, and for the glossary sentence

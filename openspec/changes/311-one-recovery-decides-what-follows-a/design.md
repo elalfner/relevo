@@ -143,3 +143,7 @@ _Avoid_: workaround, guessed next step
 ## Corrections after iteration 14
 
 - An ignored file that sits where the target branch tracks a path is moved to a backup under the git folder before the switch. Discarded: `--no-overwrite-ignore`, which refused the switch for ever when the install step writes that file again; and git's default, which overwrites it (C2).
+
+## Corrections after iteration 16
+
+- The glossary sentence for Resume does not follow the text under "Documentation from the issue" where that says a build is continued "even when the text of the issue changed since": a build whose branch was made from another text is not continued, as the scenarios and the scope of the proposal say. Decided by the person on 2026-12-24.
