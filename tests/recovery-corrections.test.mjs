@@ -408,8 +408,8 @@ else out([]);
   assert.deepEqual(run(['--can-ask'], { RELEVO_UNATTENDED: '1' }), ['report', 'retry_edited']);
   assert.deepEqual(run([]), ['report', 'retry_edited']);
 
-  // `--resume` on an issue that did not fail has no branch check: on the web the last change is read, as for any approved issue.
-  assert.deepEqual(run(['--resume'], { CLAUDE_CODE_REMOTE: 'true', LABEL: 'relevo:ready' }), ['unapproved', null]);
+  // `--resume` on an issue that did not fail is answered before the gates: the edited text withdraws no approval.
+  assert.deepEqual(run(['--resume'], { CLAUDE_CODE_REMOTE: 'true', LABEL: 'relevo:ready' }), ['skip', null]);
 
   // Stranded work has no hash on a branch, so on the web too the last change is read.
   const kept = worktreePath(root, 7);

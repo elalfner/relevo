@@ -153,3 +153,21 @@ test('--resume after a stall needs a limit higher than the recorded one', () => 
   assert.equal(raised.action, 'start');
   rmSync(p.dir, { recursive: true });
 });
+
+test('Scenario: Resume in a files project on an issue that is not build-failed', () => {
+  const p = project();
+  const resume = { resume: true, hasBranch: () => true, resumeCheck: () => ({ state: 'resume', reason: null }) };
+  for (const label of ['built', 'in-review', 'ready', 'needs-spec']) {
+    const n = issue(p, label, BODY, false);
+    p.tracker.stateSet(n, { add: [`relevo:${label}`] });
+    const d = one(p, n, resume);
+    assert.deepEqual([d.action, d.reason], ['skip', 'only an open issue labelled build-failed can be resumed'], label);
+    assert.deepEqual(d.labels, { add: [], remove: [] }, label);
+  }
+  const n = issue(p, 'Corrections', BODY, false);
+  p.tracker.stateSet(n, { add: ['relevo:changes-requested'] });
+  const recovery = { issue: n, kind: 'fix', command: `/relevo:fix ${n}`, line: `run /relevo:fix ${n}` };
+  const d = one(p, n, { ...resume, recovery });
+  assert.deepEqual([d.action, d.reason, d.command], ['skip', recovery.line, recovery.command]);
+  rmSync(p.dir, { recursive: true });
+});

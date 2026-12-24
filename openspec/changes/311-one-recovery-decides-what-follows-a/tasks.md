@@ -119,3 +119,10 @@
 - [x] 18.1 Test: regression tests that fail without the fix for the two corrections below
 - [x] 18.2 start-branch moves aside, and names, an ignored file where the target branch tracks a path, instead of refusing the switch, and restores it when the switch fails
 - [x] 18.3 A refused switch names the files git listed, and docs/execution*.md say what happens to a local branch with no commit of its own
+
+## 19. Review corrections [Iteration 16]
+
+- [x] 19.1 In a files project, --resume on an open issue that is not being built and is neither build-failed nor changes-requested says that only an open issue labelled build-failed can be resumed, with the same text as the GitHub planner (scripts/lib/plan-files.mjs)
+- [x] 19.2 Test: regression tests in the files planner for --resume on built, in-review, ready and needs-spec issues, and that changes-requested still shows the line of the recovery
+- [x] 19.3 With a remote, --resume on such an issue (built, in-review, ready, needs-spec) claims and builds nothing and gives the same message (scripts/lib/plan.mjs)
+- [x] 19.4 Test: regression tests with the GitHub planner, with `only` set, asserting the message and that a ready issue is not started

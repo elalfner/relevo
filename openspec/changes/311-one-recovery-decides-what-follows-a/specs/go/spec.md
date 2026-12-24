@@ -313,6 +313,14 @@ When the planner is asked to retry an issue (`--retry`, together with `--only <n
 - **WHEN** `--resume` is requested for an issue that is `built`
 - **THEN** nothing changes and the message says that only a `build-failed` issue can be resumed
 
+#### Scenario: Resume with a remote on an issue that is not build-failed
+- **WHEN** `--resume` is requested, with a remote, for an open issue that is not being built and is neither `build-failed` nor `changes-requested`, such as one that is `built`, `in-review`, `ready` or `needs-spec`
+- **THEN** nothing is claimed or built and the message says that only an open issue labelled `build-failed` can be resumed
+
+#### Scenario: Resume in a files project on an issue that is not build-failed
+- **WHEN** `--resume` is requested in a files project for an open issue that is not being built and is neither `build-failed` nor `changes-requested`, such as one that is `built`, `in-review`, `ready` or `needs-spec`
+- **THEN** nothing changes and the message says that only an open issue labelled `build-failed` can be resumed, as with a remote
+
 #### Scenario: Resume on an issue with no branch
 - **WHEN** `--resume` is requested for a `build-failed` issue that has no branch on the remote and no kept worktree with stranded work
 - **THEN** nothing changes and the message says that there is nothing to continue and gives the command of the recovery, `/relevo:go 42`

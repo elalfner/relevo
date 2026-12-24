@@ -1123,11 +1123,21 @@ test('--resume by a person without write access is denied and the issue stays bu
   assert.deepEqual(d.labels, { add: [], remove: [] });
 });
 
-test('--resume on an issue that is not build-failed builds nothing and changes nothing', () => {
-  const i = issue({ number: 42, labels: ['relevo:built'], has_branch: true, resume_check: RESUMABLE });
-  const r = plan([i], { input: { place: 'local', person: 'persona-a', only: 42, resume: { issue: 42, by: 'persona-a' } } }).decisions[0];
-  assert.equal(r.action, 'report');
-  assert.deepEqual(r.labels, { add: [], remove: [] });
+test('Scenario: Resume with a remote on an issue that is not build-failed', () => {
+  const resume = { issue: 42, by: 'persona-a' };
+  const local = { input: { place: 'local', person: 'persona-a', only: 42, resume } };
+  for (const label of ['built', 'in-review', 'ready', 'needs-spec']) {
+    const i = issue({ number: 42, labels: [`relevo:${label}`], has_branch: true, resume_check: RESUMABLE });
+    for (const options of [local, resumeOf(i)]) {
+      const { decisions } = plan([i], options);
+      assert.deepEqual(decisions, [{ issue: 42, action: 'skip', reason: 'only an open issue labelled build-failed can be resumed', labels: { add: [], remove: [] }, comment: null, assign: null }], label);
+    }
+  }
+  const building = one([issue({ number: 42, labels: ['relevo:building', 'relevo:local'] })], local);
+  assert.equal(building.reason, 'the issue is being built already');
+  const recovery = { issue: 42, kind: 'fix', command: '/relevo:fix 42', line: 'run /relevo:fix 42' };
+  const corrections = one([issue({ number: 42, labels: ['relevo:changes-requested'] })], { input: { ...local.input, recovery } });
+  assert.deepEqual([corrections.reason, corrections.command], [recovery.line, recovery.command]);
 });
 
 test('--resume with an answer of the check that is not resume builds nothing and changes nothing', () => {

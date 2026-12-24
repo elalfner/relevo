@@ -173,6 +173,9 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
 
   const candidates = open
     .filter((i) => !(retry?.issue === i.number && !has(i, 'build-failed')))
+    // `--resume` never builds an issue that is not `build-failed`: it gets the answer below. `changes-requested` keeps the line of its
+    // recovery, and `building` what is said of a run in progress.
+    .filter((i) => !(resume?.issue === i.number && !['build-failed', 'changes-requested', 'building'].some((k) => has(i, k))))
     .filter((i) => (!cloud && only !== null
       ? i.number === only
       : (cloud ? isRequest(i) : has(i, 'ready')) || has(i, 'queued') || has(i, 'blocked') || isRetry(i) || isRefusal(i)))

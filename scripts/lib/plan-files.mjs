@@ -39,6 +39,8 @@ export function planFiles({ config, tracker, only = null, retry = false, resume 
 
     const failed = has(issue, 'build-failed');
     if (retry && !failed) { out(issue, 'skip', 'only an open issue labelled build-failed can be retried'); continue; }
+    // `changes-requested` is left to the line of its recovery, below.
+    if (resume && !failed && !has(issue, 'changes-requested')) { out(issue, 'skip', 'only an open issue labelled build-failed can be resumed'); continue; }
     const found = recovery && recovery.issue === issue.number && recovery.kind !== 'none' ? recovery : null;
     // The wrong command changes nothing and says the recovery once.
     const wrongCase = found && !retry && (resume ? found.kind !== 'resume' : !['resume', 'rebuild'].includes(found.kind));
