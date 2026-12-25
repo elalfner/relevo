@@ -19,8 +19,9 @@ import { localRefs } from './lib/base-ref.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
 import { limitTasks, readDecision } from './lib/rescue-work.mjs';
 import { runRescue } from './lib/rescue-run.mjs';
-import { mainRoot } from './lib/stranded-work.mjs';
+import { mainRoot, rootOfWorktree } from './lib/stranded-work.mjs';
 import { checkpointSubject } from './lib/wip-commit.mjs';
+import { isWorktreeOf } from './lib/worktree-guard.mjs';
 import { worktreePath } from './lib/worktree-path.mjs';
 
 const arg = (name) => {
@@ -36,10 +37,12 @@ const decision = readDecision(arg('decision'));
 if (!decision) fail('usage: adopt-stranded.mjs --decision <base64>');
 
 const git = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+const gitIn = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 try {
   const here = resolve(git(['rev-parse', '--show-toplevel']).trim());
-  const kept = resolve(worktreePath(mainRoot(git), decision.issue));
-  if (here !== kept) fail(`the current folder is not the kept worktree of #${decision.issue} (${kept}): the work is not adopted`);
+  // A linked worktree named as the one of the issue, whichever folder of the repository it was made from. A copy of one shares
+  // its head and index with it, so it is not committed through.
+  if (!rootOfWorktree(here, decision.issue) || !isWorktreeOf({ git: gitIn, worktree: here, repoRoot: here })) fail(`the current folder is not the kept worktree of #${decision.issue} (${worktreePath(mainRoot(git), decision.issue)}): the work is not adopted`);
 } catch (error) {
   fail(`the worktree could not be read: ${String(error?.message ?? error).split('\n')[0].slice(0, 160)}`);
 }

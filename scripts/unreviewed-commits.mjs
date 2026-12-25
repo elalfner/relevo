@@ -9,11 +9,13 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig } from './lib/config.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 import { baseRef } from './lib/base-ref.mjs';
 import { lastApprovedCommit } from './lib/qa-commit.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { unreviewedCommits } from './lib/unreviewed-commits.mjs';
+
+neverFails();
 
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i === -1 ? undefined : process.argv[i + 1]; };
 const fail = (message) => { console.error(message); process.exit(2); };

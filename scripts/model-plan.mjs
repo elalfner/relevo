@@ -18,7 +18,9 @@ import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { QA_LENSES, loadConfig } from './lib/config.mjs';
 import { configPlan, escalateDev, planModels } from './lib/model-plan.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
+
+neverFails();
 
 const escalating = process.argv[2] === 'escalate';
 

@@ -8,8 +8,10 @@
 //   exit 0: printed   exit 2: bad arguments
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 import { sharedFiles, sharedLine } from './lib/shared-code.mjs';
+
+neverFails();
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);

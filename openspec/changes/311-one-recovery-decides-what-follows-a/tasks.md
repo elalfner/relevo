@@ -149,3 +149,37 @@
 
 - [x] 23.1 go-worktree.mjs abandon never removes a worktree: it records the run as ended, unless review or fix made the worktree or its run is still going; remove the code that only served the removal (the made flag, the prepared-tree record and their tests); the skill text and the CHANGELOG say the worktree stays; keep the CHANGELOG sentence about --resume
 - [x] 23.2 Test: regression tests that abandon leaves the worktree and what it holds and that the next go can enter it
+
+## 24. Review corrections [Iteration 21]
+
+- [x] 24.1 A local build records in its baseline what worktree.setup left too, in go-local.mjs and in go-worktree.mjs, with or without an install, and records only paths whose content can be read or that were deleted
+- [x] 24.2 docs/execution.md and docs/execution.es.md: say that when the session cannot enter the worktree go builds and removes nothing, ends its own run with go-worktree.mjs abandon and the next go enters it; and that what worktree.setup wrote is not taken for uncommitted work
+- [x] 24.3 Test: regression tests for a setup that writes a non-ignored file in both local modes, for an edited setup file and for a nested repository
+
+## 25. Review corrections [Iteration 22]
+
+- [x] 25.1 go-local.mjs decides whether to remove its worktree from the status of that worktree and its recorded baseline, keeps it on any doubt, and looks for stranded work in the folder it really uses, also from a linked worktree
+- [x] 25.2 start-branch.mjs refuses for a symbolic link only when a tracked file has to be restored
+- [x] 25.3 Going back to the branch of a kept worktree sets aside an untracked file of the preparation that the branch tracks, and puts it back when that fails
+- [x] 25.4 Test: regression tests for a linked worktree, a separate git folder, an unreadable worktree, a tracked node_modules file, a new link with a setup file on the branch, and a setup that fails on re-entry
+
+## 26. Review corrections [Iteration 23]
+
+- [x] 26.1 The preparation records only what it changed, plus what an earlier record already held unchanged, in go and go-local, on success and on failure
+- [x] 26.2 The worktree guard keeps a worktree with an initialised submodule, refuses a copied folder, and works when the linked worktree it came from is gone
+- [x] 26.3 go-local status and /relevo:status find the build in the worktree that go and go-local use
+- [x] 26.4 The preflight uses the configured restricted list; fingerprints hash from the top of the tree; docs and CHANGELOG say that only files git does not ignore and still as the preparation left them are set aside
+- [x] 26.5 Test: a regression test for each of the above that fails without its fix
+
+## 27. Review corrections [Iteration 24]
+
+- [x] 27.1 go-worktree and go-local write the restricted list they use to the state folder on every start, and every later step of the run joins it with the list of the worktree
+- [x] 27.2 The rescue and the stranded-work checks also use the list of the worktree's relevo.yml
+- [x] 27.3 The patterns of restricted and protected paths match names with line breaks; fix-guard skips names that are not on disk; file names go to git as literal paths where a check depends on it
+- [x] 27.4 The changelog says names are checked only in the scripts that do so
+- [x] 27.5 Test: a regression test for each of the above that fails without its fix
+
+## 28. Review corrections [Iteration 25]
+
+- [x] 28.1 time-guard.mjs reads its own files without the restricted-path guard, so no error of it ends the process or denies a tool call; the changelog names that a .relevo-worktrees folder that is a link to another name does not carry the list to later steps
+- [x] 28.2 Test: the hook exits 0 with a damaged record, in a worktree and with RELEVO_PROGRESS_DIR set

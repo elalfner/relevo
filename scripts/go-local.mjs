@@ -50,7 +50,7 @@ if (!existsSync(configPath)) fail(`relevo.yml not found at ${configPath}. Run /r
 const loaded = loadConfig(readFileSync(configPath, 'utf8'));
 if (!loaded.ok) fail(loaded.errors.map((e) => `error: ${e.message}`).join('\n'));
 
-const capture = (cmd, cmdArgs, options) => execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: options.cwd });
+const capture = (cmd, cmdArgs, options) => execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: options.cwd, maxBuffer: 64 * 1024 * 1024 });
 
 if (statusMode) {
   const result = localStatus({ issue, config: loaded.config, capture, state: realState, exists: existsSync });
@@ -113,8 +113,8 @@ const result = await runLocal({
   baseline: recordTreeBaseline,
   removeSettings: (p) => rmSync(p, { force: true }),
   exists: existsSync,
-  stranded: () => findStranded({ issue: Number(issue), configPath }),
-  recovery: ({ abandoned, posting }) => keptRecovery({ issue, config: loaded.config, configPath, abandoned, posting }),
+  stranded: ({ worktree }) => findStranded({ issue: Number(issue), configPath, worktree }),
+  recovery: ({ abandoned, posting, worktree }) => keptRecovery({ issue, config: loaded.config, configPath, abandoned, posting, worktree }),
   // Keeps the work of a worktree (rescue-local.mjs runs inside it); labels go through the project's tracker.
   rescue: ({ issue: n, worktree }) => {
     try {

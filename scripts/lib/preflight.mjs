@@ -4,9 +4,10 @@
 // Everything outside the process is injected, so the checks can be tested without OpenSpec, git or GitHub:
 //   readConfig() -> the text of relevo.yml (throws when it cannot be read)
 //   run(command, args) -> { status, stdout, stderr }
-//   installed(path) -> true when the file is still as the install step of the job left it before the agent started
-//                      (see tree-baseline.mjs); optional, and without it every change counts
+//   installed(path) -> true when the file is still as the preparation (the install step of the job, `worktree.setup`, a local
+//                      build) left it before the agent started (see tree-baseline.mjs); optional, and without it every change counts
 
+import { parseStatus } from './checkout-check.mjs';
 import { loadConfig } from './config.mjs';
 import { githubAccess, isRemote } from './gh-web.mjs';
 import { OPENSPEC_MINIMUM, OPENSPEC_UPGRADE, openspecTooOld } from './openspec-version.mjs';
@@ -50,19 +51,17 @@ function checkOpenspecRoot({ run }) {
   return root && typeof root === 'object' ? pass('openspec-root') : fail('openspec-root', 'OpenSpec finds no root for this repository', 'run /relevo:doctor (and openspec init if the project is not set up)');
 }
 
-/** The path of a line of `git status --porcelain`: the new name of a rename, without the quotes git adds. */
-export function porcelainPath(line) {
-  const rest = line.slice(3);
-  const name = rest.includes(' -> ') ? rest.slice(rest.lastIndexOf(' -> ') + 4) : rest;
-  return name.replace(/^"(.*)"$/, '$1');
-}
-
 function checkCleanTree({ run, installed }) {
-  const r = run('git', ['status', '--porcelain']);
+  // `-z`: each name as it is, as it was recorded (git quotes some otherwise). Each new file by name: a new folder listed as one
+  // line could not be matched with what was recorded.
+  const r = run('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
   if (r.status !== 0) return fail('clean-tree', 'git could not read the working tree', 'run it inside the repository');
   // A file that the install step of the job rewrote before the agent started (a lockfile, `analysis_options.yaml`) is not
   // somebody's uncommitted work, so it does not stop the run; a file changed after that still does.
-  const lines = r.stdout.split('\n').filter(Boolean).filter((line) => !(installed && installed(porcelainPath(line))));
+  const lines = parseStatus(r.stdout)
+    .filter(({ path }) => !(installed && installed(path)))
+    // A name with a line break would pass for a line of its own.
+    .map(({ code, path }) => `${code} ${/[\u0000-\u001f\u007f]/.test(path) ? JSON.stringify(path) : path}`);
   if (lines.length === 0) return pass('clean-tree');
   const shown = lines.slice(0, 5).map((l) => `  ${l}`).join('\n');
   return fail('clean-tree', `the working tree has uncommitted changes:\n${shown}${lines.length > 5 ? `\n  ... and ${lines.length - 5} more` : ''}`, 'commit or stash them first');

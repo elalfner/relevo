@@ -13,6 +13,13 @@ import { resolveLabelNames } from '../scripts/lib/labels.mjs';
 const root = new URL('../', import.meta.url).pathname;
 const { config } = loadConfig(readFileSync(`${root}templates/relevo.yml`, 'utf8'));
 const REPO = '/home/me/code/shop';
+// The folder of the git files of a worktree names the worktree it was made for.
+const GIT_DIR = mkdtempSync(join(tmpdir(), 'relevo-gl-git-'));
+test.after(() => rmSync(GIT_DIR, { recursive: true, force: true }));
+const gitDirOf = (worktree) => {
+  writeFileSync(join(GIT_DIR, 'gitdir'), `${worktree}/.git\n`);
+  return GIT_DIR;
+};
 
 /** A fake runner: records every call; `fail` maps "cmd arg0 arg1" prefixes to errors, `streamStatus` is the run's exit status. */
 function fakeRunner({ login = 'ana', fail = {}, streamStatus = 0, variable = null, stdout = '', whenRun = null, porcelain = '' } = {}) {
@@ -23,7 +30,12 @@ function fakeRunner({ login = 'ana', fail = {}, streamStatus = 0, variable = nul
       calls.push({ kind: 'capture', cmd, args, cwd: options.cwd });
       const key = `${cmd} ${args.slice(0, 2).join(' ')}`;
       if (key in fail) throw Object.assign(new Error(fail[key].message ?? 'failed'), fail[key]);
-      if (cmd === 'git' && args[0] === 'rev-parse') return `${REPO}\n`;
+      // As git answers: asked inside a worktree for itself, and for the folder of its git files.
+      if (cmd === 'git' && args[0] === 'rev-parse') {
+        if (!args.includes('--git-common-dir')) return `${REPO}\n`;
+        return args.includes('--show-toplevel') ? `${options.cwd}\n${gitDirOf(options.cwd)}\n${REPO}/.git\n` : `${REPO}/.git\n`;
+      }
+      if (cmd === 'git' && args[0] === 'for-each-ref') return 'refs/heads/dev\n';
       if (cmd === 'git' && args[0] === 'status') return porcelain;
       if (cmd === 'gh' && args[0] === 'api' && args[1] === 'user') return `${login}\n`;
       if (cmd === 'gh' && args[0] === 'variable') {
@@ -162,7 +174,8 @@ test('--dry-run prints the plan and runs nothing', async () => {
   const runner = fakeRunner();
   const r = await run(runner, { dryRun: true });
   assert.equal(r.status, 0);
-  assert.ok(!runner.calls.some((c) => c.kind === 'stream' || (c.cmd === 'git' && c.args[0] !== 'rev-parse')));
+  // Git is only asked where the repository and its worktrees are.
+  assert.ok(!runner.calls.some((c) => c.kind === 'stream' || (c.cmd === 'git' && c.args[0] !== 'rev-parse' && c.args.join(' ') !== 'worktree list --porcelain')));
   assert.match(r.messages.join('\n'), /worktree: .*shop-42 \(from origin\/dev\)/);
   assert.match(r.messages.join('\n'), /command: claude -p "\/relevo:go 42" --output-format stream-json --verbose --max-turns 100 --max-budget-usd 5 --allowedTools/);
 });
@@ -901,6 +914,15 @@ test('Scenario: Nothing was installed - no baseline is recorded', async () => {
   assert.deepEqual(calls, []);
 });
 
+test('Scenario: The setup command wrote a file - the baseline is recorded with nothing to install, and not when the setup failed', async () => {
+  const calls = [];
+  const setup = (status) => () => ({ status, messages: [] });
+  await run(fakeRunner(), { setup: setup('stop'), baseline: (a) => calls.push(a) });
+  assert.deepEqual(calls, []);
+  await run(fakeRunner(), { setup: setup('ok'), baseline: (a) => calls.push(a) });
+  assert.equal(calls.length, 1);
+});
+
 test('Scenario: The baseline cannot be recorded - the build goes on', async () => {
   const runner = fakeRunner();
   const r = await run(runner, { dependencies: () => ({ status: 'installed', messages: [] }), baseline: () => { throw new Error('boom'); } });
@@ -945,7 +967,7 @@ test('Scenario: A refused abandoned build - no agent is started on an issue that
       assert.equal(r.status, 2, r.messages.join('\n'));
       assert.match(r.messages.join('\n'), expected);
       assert.deepEqual(order, []);
-      assert.ok(!runner.calls.some((c) => c.args?.[0] === 'worktree'), 'no worktree is made');
+      assert.ok(!runner.calls.some((c) => c.args?.[0] === 'worktree' && c.args[1] !== 'list'), 'no worktree is made');
     }
   }
 });

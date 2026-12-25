@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { changedSince, fingerprint, loadBaseline, recordTreeBaseline, saveBaseline, takeBaseline } from '../scripts/lib/tree-baseline.mjs';
+import { changedSince, fingerprints, leftoverPaths, loadBaseline, recordTreeBaseline, restoreLeftovers, saveBaseline, takeBaseline } from '../scripts/lib/tree-baseline.mjs';
 import { readDecision, rescueWork } from '../scripts/lib/rescue-work.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/tree-baseline.mjs', import.meta.url));
@@ -17,6 +17,7 @@ const put = (dir, path, text) => {
 };
 const b64 = (d) => Buffer.from(JSON.stringify(d)).toString('base64');
 const DECISION = { issue: 7, branch: 'feature/7-x', base: 'dev', change_id: '7-x', path: '.', allow_paths: [] };
+const fingerprint = (git, path) => fingerprints(git, [path]).get(path);
 
 /** A clone on the branch of the issue whose lockfile was rewritten by an install step before the agent started. */
 function fixture() {
@@ -54,6 +55,87 @@ test('a restricted file is never opened and has no fingerprint', () => {
   assert.equal(fingerprint(f.git, '.env'), null);
   assert.equal('.env' in takeBaseline(f.git), false);
   assert.deepEqual(changedSince(['.env'], { '.env': 'abc' }, f.git), ['.env'], 'it is never left out');
+});
+
+test('Scenario: A path that cannot be read - a nested repository is not recorded, a deleted file is', () => {
+  const f = fixture();
+  rmSync(join(f.work, 'README.md'));
+  mkdirSync(join(f.work, 'nested'));
+  sh(join(f.work, 'nested'), 'init', '-q');
+  const baseline = takeBaseline(f.git);
+  assert.deepEqual(Object.keys(baseline).sort(), ['README.md', 'pubspec.lock']);
+  assert.equal(baseline['README.md'], 'gone');
+  put(f.work, 'nested/work.js', 'work\n');
+  assert.deepEqual(changedSince(['README.md', 'nested/'], baseline, f.git), ['nested/']);
+});
+
+test('Scenario: The preparation made a link - it is left out while it names the same target, and never followed', () => {
+  const f = fixture();
+  put(f.root, 'deps/pkg/index.js', 'x\n');
+  put(f.root, 'secrets/.env', 'SECRET=1\n');
+  symlinkSync(join(f.root, 'deps'), join(f.work, 'node_modules'));
+  symlinkSync('nowhere', join(f.work, 'dangling'));
+  symlinkSync(join(f.root, 'secrets/.env'), join(f.work, 'settings'));
+  const baseline = takeBaseline(f.git);
+  const links = ['node_modules', 'dangling', 'settings'];
+  assert.deepEqual(links.filter((path) => baseline[path]?.startsWith('link:')), links);
+  put(f.root, 'deps/pkg/index.js', 'changed behind the link\n');
+  put(f.root, 'secrets/.env', 'SECRET=2\n');
+  assert.deepEqual(changedSince(links, baseline, f.git), [], 'what is behind a link is not read');
+  for (const path of links) {
+    rmSync(join(f.work, path));
+    symlinkSync('README.md', join(f.work, path));
+  }
+  assert.deepEqual(changedSince(links, baseline, f.git), links, 'another target is a change');
+});
+
+test('a link replaced by a file of the text of its target, or the other way round, is a change', () => {
+  const f = fixture();
+  symlinkSync('README.md', join(f.work, 'alias'));
+  put(f.work, 'plain', 'README.md');
+  const baseline = takeBaseline(f.git);
+  rmSync(join(f.work, 'alias'));
+  put(f.work, 'alias', 'README.md');
+  rmSync(join(f.work, 'plain'));
+  symlinkSync('README.md', join(f.work, 'plain'));
+  assert.deepEqual(changedSince(['alias', 'plain'], baseline, f.git), ['alias', 'plain']);
+});
+
+test('restoreLeftovers puts back a link the install retargeted, and leaves the one a person retargeted, writing through neither', () => {
+  const f = fixture();
+  sh(f.work, 'checkout', '-q', '--', 'pubspec.lock');
+  symlinkSync('README.md', join(f.work, 'installed'));
+  symlinkSync('README.md', join(f.work, 'edited'));
+  sh(f.work, 'add', 'installed', 'edited');
+  sh(f.work, 'commit', '-qm', 'links');
+  for (const path of ['installed', 'edited']) {
+    rmSync(join(f.work, path));
+    symlinkSync('pubspec.lock', join(f.work, path));
+  }
+  const baseline = takeBaseline(f.git);
+  rmSync(join(f.work, 'edited'));
+  symlinkSync('mine', join(f.work, 'edited'));
+  assert.deepEqual(restoreLeftovers(f.git, baseline), ['installed']);
+  assert.equal(readlinkSync(join(f.work, 'installed')), 'README.md');
+  assert.equal(readlinkSync(join(f.work, 'edited')), 'mine');
+  assert.equal(readFileSync(join(f.work, 'pubspec.lock'), 'utf8'), 'locked: 1\n');
+});
+
+test('restoreLeftovers does not remove a link that now stands where a folder was, to write a file the install deleted', () => {
+  const f = fixture();
+  put(f.work, 'gen/a.txt', 'a\n');
+  sh(f.work, 'add', 'gen');
+  sh(f.work, 'commit', '-qm', 'gen');
+  rmSync(join(f.work, 'gen/a.txt'));
+  const baseline = takeBaseline(f.git);
+  assert.equal(baseline['gen/a.txt'], 'gone');
+  const elsewhere = join(f.root, 'elsewhere');
+  put(f.root, 'elsewhere/a.txt', 'mine\n');
+  rmSync(join(f.work, 'gen'), { recursive: true, force: true });
+  symlinkSync(elsewhere, join(f.work, 'gen'));
+  assert.equal(restoreLeftovers(f.git, baseline).includes('gen/a.txt'), false);
+  assert.equal(readlinkSync(join(f.work, 'gen')), elsewhere);
+  assert.equal(readFileSync(join(elsewhere, 'a.txt'), 'utf8'), 'mine\n');
 });
 
 test('changedSince leaves out a file whose content is still the recorded one, and keeps the others', () => {
@@ -182,4 +264,69 @@ test('recordTreeBaseline records what the install changed in a worktree, never o
   assert.deepEqual(Object.keys(loadBaseline(dir)), ['pubspec.lock']);
   assert.equal(recordTreeBaseline({ worktree: join(f.root, 'nowhere'), dir }), null);
   assert.equal(recordTreeBaseline({ worktree: f.work, dir: null }), null);
+});
+
+test('Scenario: A file made executable - only the mode differs, and it counts and is not restored', () => {
+  const f = fixture();
+  put(f.work, 'made.sh', 'echo\n');
+  const baseline = takeBaseline(f.git);
+  chmodSync(join(f.work, 'made.sh'), 0o755);
+  chmodSync(join(f.work, 'pubspec.lock'), 0o755);
+  assert.deepEqual(changedSince(['made.sh', 'pubspec.lock'], baseline, f.git), ['made.sh', 'pubspec.lock']);
+  assert.deepEqual(restoreLeftovers(f.git, baseline), []);
+  assert.match(readFileSync(join(f.work, 'pubspec.lock'), 'utf8'), /rewritten/);
+  assert.deepEqual(changedSince(['made.sh', 'pubspec.lock'], takeBaseline(f.git), f.git), [], 'as recorded, it is left out');
+});
+
+test('Scenario: A file marked to be added - restoreLeftovers does not empty it', () => {
+  const f = fixture();
+  put(f.work, 'made.txt', 'made by setup\n');
+  const baseline = takeBaseline(f.git);
+  sh(f.work, 'add', '--intent-to-add', 'made.txt');
+  assert.deepEqual(restoreLeftovers(f.git, baseline), ['pubspec.lock']);
+  assert.equal(readFileSync(join(f.work, 'made.txt'), 'utf8'), 'made by setup\n');
+});
+
+test('Scenario: A path that cannot be read - a name that is not UTF-8 is not recorded as deleted', (t) => {
+  const f = fixture();
+  try {
+    writeFileSync(Buffer.concat([Buffer.from(`${f.work}/caf`), Buffer.from([0xe9]), Buffer.from('.txt')]), 'x\n');
+  } catch {
+    return t.skip('this file system takes no such name');
+  }
+  assert.deepEqual(Object.keys(takeBaseline(f.git)), ['pubspec.lock']);
+  assert.equal(fingerprint(f.git, 'caf\uFFFD.txt'), null);
+});
+
+test('a top of the working tree that cannot be seen gives no fingerprint, never a deleted file', () => {
+  const f = fixture();
+  const git = (args) => (args.includes('--show-toplevel') ? `${join(f.root, 'not-here')}\n` : f.git(args));
+  assert.equal(fingerprint(git, 'pubspec.lock'), null);
+  assert.deepEqual(takeBaseline(git), {});
+});
+
+test('a fingerprint and a restore are of the file at the top of the tree, not of one with the same name in the folder of the process', () => {
+  const f = fixture();
+  put(f.work, 'sub/pubspec.lock', 'another\n');
+  sh(f.work, 'add', 'sub');
+  sh(f.work, 'commit', '-qm', 'sub');
+  const sub = (args) => sh(join(f.work, 'sub'), ...args);
+  const baseline = takeBaseline(f.git);
+  assert.equal(fingerprint(sub, 'pubspec.lock'), baseline['pubspec.lock']);
+  put(f.work, 'sub/pubspec.lock', 'mine\n');
+  assert.deepEqual(restoreLeftovers(sub, baseline), ['pubspec.lock']);
+  assert.deepEqual(['pubspec.lock', 'sub/pubspec.lock'].map((path) => readFileSync(join(f.work, path), 'utf8')), ['locked: 1\n', 'mine\n']);
+});
+
+test('one git process per group, not per file - the top is asked once for all the leftovers', () => {
+  const f = fixture();
+  put(f.work, 'README.md', 'rewritten\n');
+  const baseline = takeBaseline(f.git);
+  let tops = 0;
+  const git = (args) => {
+    if (args.includes('--show-toplevel')) tops += 1;
+    return f.git(args);
+  };
+  assert.deepEqual(leftoverPaths(git, baseline), ['README.md', 'pubspec.lock']);
+  assert.equal(tops, 2, 'once for the fingerprints and once for the folders on the way');
 });

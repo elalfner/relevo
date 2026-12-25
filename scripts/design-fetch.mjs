@@ -16,6 +16,7 @@ import { loadConfig } from './lib/config.mjs';
 import { fetchReferences } from './lib/design-fetch.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { restrictedList } from './lib/restricted-paths.mjs';
+import { withRunList } from './lib/run-list.mjs';
 import { parseCodePointers, parseDesign, parseExternalInputs } from './lib/issue-parse.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
 
@@ -76,7 +77,7 @@ const result = await fetchReferences({
     ...linkInputs.map((r) => ({ ...r, section: 'external-input' })),
   ],
   images: config.design.images === true,
-  restricted: restrictedList(config),
+  restricted: withRunList(restrictedList(config)),
   links: config.links,
   exists: (path) => existsSync(join(repoRoot, path)),
   fetch: globalThis.fetch,

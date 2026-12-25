@@ -31,11 +31,12 @@ const fail = (m) => { console.error(m); process.exit(2); };
 const cwd = resolve(arg('cwd') ?? '.');
 const git = (args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 const ok = (args) => { try { git(args); return true; } catch { return false; } };
+/** The paths of a `-z` list, as they are: a quoted name would be read as a file that is not there. */
+const names = (args) => git(args).split('\0').filter(Boolean);
 
 /** What the work tree and the index hold: the hash of every file that differs from HEAD or is not tracked yet, and of the index. */
 function snapshot() {
-  const lines = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean);
-  const paths = [...new Set([...lines(git(['diff', '--name-only', 'HEAD'])), ...lines(git(['ls-files', '--others', '--exclude-standard']))])].sort();
+  const paths = [...new Set([...names(['diff', '--name-only', '--no-renames', '-z', 'HEAD']), ...names(['ls-files', '--others', '--exclude-standard', '-z'])])].sort();
   const files = Object.fromEntries(paths.map((p) => [p, existsSync(resolve(cwd, p)) ? git(['hash-object', '--', p]).trim() : 'deleted']));
   const index = createHash('sha256').update(git(['ls-files', '-s'])).digest('hex');
   return { files, index };
@@ -76,9 +77,8 @@ try {
   const wanted = refOf({ tracker: readLocal(resolve(cwd, arg('config') ?? 'relevo.yml')) ? 'files' : 'github' }, base);
   const baseRef = ok(['rev-parse', '--verify', '--quiet', wanted]) ? wanted : base;
   if (!ok(['rev-parse', '--verify', '--quiet', baseRef])) fail(`the base branch ${base} was not found, locally or on the remote`);
-  const lines = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean);
-  const changed = lines(git(['diff', '--name-only', baseRef]));
-  const untracked = lines(git(['ls-files', '--others', '--exclude-standard']));
+  const changed = names(['diff', '--name-only', '--no-renames', '-z', baseRef]);
+  const untracked = names(['ls-files', '--others', '--exclude-standard', '-z']);
   console.log(JSON.stringify({ branch, base, baseRef, onBase: branch === base, empty: changed.length === 0 && untracked.length === 0, changed, untracked }, null, 2));
 } catch (err) {
   fail(String(err.stderr ?? err.message).trim());

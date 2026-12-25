@@ -15,7 +15,8 @@ export function intentToAdd({ git, exists, paths, list = BASE_PATTERNS }) {
   explicitStageArgs(paths); // refuses "." and "-A", and an empty list
   const ignoredByGit = (path) => {
     try {
-      git(['check-ignore', '-q', '--', path]);
+      // By the name alone: against the index git reads it as a pattern, and a tracked file that matches hides the answer.
+      git(['check-ignore', '--no-index', '-q', '--', path]);
       return true;
     } catch {
       return false; // exit 1 means "not ignored"
@@ -31,6 +32,7 @@ export function intentToAdd({ git, exists, paths, list = BASE_PATTERNS }) {
     else if (ignoredByGit(path)) ignored.push(path);
     else marked.push(path);
   });
-  if (marked.length > 0) git(['add', '--intent-to-add', '--', ...marked]);
+  // Literal: a name such as `[id].js` must not bring in the files that it matches as a pattern, unchecked.
+  if (marked.length > 0) git(['add', '--intent-to-add', '--', ...marked.map((path) => `:(literal)${path}`)]);
   return { marked, ignored, missing, restricted };
 }

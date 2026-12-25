@@ -10,6 +10,9 @@ import { join, posix } from 'node:path';
 import { matchesGlob, platformFolders } from './protected-paths.mjs';
 import { parse } from './yaml-lite.mjs';
 import { loadConfig } from './config.mjs';
+import { unquoteGit } from './scan.mjs';
+
+export { unquoteGit };
 
 /** The reason a run ends with when a restricted file reaches its output. */
 export const RESTRICTED_REASON = 'restricted file in the diff';
@@ -136,24 +139,6 @@ export function checkRestricted(paths, list = BASE_PATTERNS) {
   return { ok: violations.length === 0, violations };
 }
 
-/** The name inside a quoted path of git: C-style escapes, octal bytes (UTF-8) included. */
-export function unquoteGit(text) {
-  const simple = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11, '"': 34, '\\': 92 };
-  const bytes = [];
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text[i];
-    const octal = c === '\\' ? /^[0-7]{3}/.exec(text.slice(i + 1)) : null;
-    if (octal) {
-      bytes.push(parseInt(octal[0], 8));
-      i += 3;
-    } else if (c === '\\' && text[i + 1] in simple) {
-      bytes.push(simple[text[i + 1]]);
-      i += 1;
-    } else bytes.push(...Buffer.from(c));
-  }
-  return Buffer.from(bytes).toString('utf8');
-}
-
 /** The paths of a unified diff that are restricted: [{ path, rule }]. Only the headers are read, never the added lines. */
 export function restrictedInDiff(diffText, list = BASE_PATTERNS) {
   const paths = [];
@@ -165,6 +150,9 @@ export function restrictedInDiff(diffText, list = BASE_PATTERNS) {
     const plus = previous.startsWith('--- ') ? /^\+\+\+ (?:"b\/((?:[^"\\]|\\.)*)"|b\/(.+))$/.exec(line) : null;
     const found = header ?? plus;
     if (found) paths.push(found[1] !== undefined ? unquoteGit(found[1]) : found[2].trim());
+    // A rename or a copy: the header above gives the new name, and the old one may be the restricted one. No line of content starts so.
+    const origin = /^(?:rename|copy) from (?:"((?:[^"\\]|\\.)*)"|(.+))$/.exec(line);
+    if (origin) paths.push(origin[1] !== undefined ? unquoteGit(origin[1]) : origin[2]);
     previous = line;
   });
   return checkRestricted(paths, list).violations;

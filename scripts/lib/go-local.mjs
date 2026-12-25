@@ -26,11 +26,16 @@ import { abandonedBuild } from './build-state.mjs';
 import { resolveLabelNames } from './labels.mjs';
 import { isSaved } from './local-rescue.mjs';
 import { staysPut } from './recovery.mjs';
-import { goBack, leftAsItIs, prepared, startOver, takeable, toBase } from './go-worktree.mjs';
+import { goBack, leftAsItIs, prepared, startOver, takeable, toBase, heldBefore, unrecorded, notRecorded } from './go-worktree.mjs';
+import { keptWorktree } from './stranded-work.mjs';
+import { isWorktreeOf, keptBecause, notAWorktree, removal } from './worktree-guard.mjs';
 import { foreignBranch, isRelevoBranch, retryableBranches, unwatchedRetry } from './retry-branch.mjs';
 import { issueHash } from './issue-hash.mjs';
 import { resumeState } from './resume-check.mjs';
 import { clearMarker } from './worktree-marker.mjs';
+import { restrictedList } from './restricted-paths.mjs';
+import { recordProblem } from './run-list.mjs';
+import { loadBaseline } from './tree-baseline.mjs';
 
 export { WORKTREES_FOLDER };
 // The guard is part of the plugin, not of the built project: found next to this file.
@@ -109,11 +114,11 @@ export function resolveLocalAgent({ agent = null, config = null, env = {} } = {}
   return { ok: true, agent: config?.agent?.build ?? 'claude' };
 }
 
-/** What a local run will do, without doing it: the worktree and the `claude` or `agy` command. Pure. */
-export function planLocalRun({ issue, repoRoot, config, retry = false, resume = false, agent = null, env = {} }) {
+/** What a local run will do, without doing it: the worktree and the `claude` or `agy` command. Pure. `home` names the worktree. */
+export function planLocalRun({ issue, repoRoot, config, retry = false, resume = false, agent = null, env = {}, home = repoRoot }) {
   const base = config.branches.base;
-  const worktree = worktreePath(repoRoot, issue);
-  const state = stateDir(repoRoot, issue);
+  const worktree = worktreePath(home, issue);
+  const state = stateDir(home, issue);
   const resolved = resolveLocalAgent({ agent, config, env });
   const activeAgent = resolved.ok ? resolved.agent : (config.agent?.build ?? 'claude');
   const isAntigravity = activeAgent === 'antigravity';
@@ -200,7 +205,14 @@ export async function runLocal({
   } catch {
     return { status: 2, worktree: null, removed: false, messages: ['not inside a git repository'] };
   }
-  const plan = planLocalRun({ issue: String(issue), repoRoot, config, retry, resume, agent: activeAgent, env: runtimeEnv });
+  // A kept worktree that another folder of the repository made is the one of the issue: every check looks at it.
+  let home = repoRoot;
+  try {
+    if (!exists(worktreePath(repoRoot, issue))) home = keptWorktree({ git: (args) => runner.capture('git', args, { cwd: repoRoot }), issue, exists })?.root ?? repoRoot;
+  } catch {
+    // git cannot list: the one of this folder
+  }
+  const plan = planLocalRun({ issue: String(issue), repoRoot, home, config, retry, resume, agent: activeAgent, env: runtimeEnv });
   const language = config.language ?? 'en';
 
   if (dryRun) {
@@ -208,6 +220,14 @@ export async function runLocal({
     say(`command: ${plan.claude[0]} ${plan.claude[1].map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')}`);
     return { status: 0, worktree: plan.worktree, removed: false, messages };
   }
+  const git = (args, cwd) => runner.capture('git', args, { cwd });
+  // Before anything reads through it: git would answer with the repository around a folder that lost its link.
+  if (exists(plan.worktree) && !isWorktreeOf({ git, worktree: plan.worktree, repoRoot })) {
+    return { status: 2, worktree: plan.worktree, removed: false, messages: [notAWorktree(plan.worktree)] };
+  }
+  // Before anything is judged by the list: without its record it would be judged by less.
+  const damaged = exists(plan.worktree) ? recordProblem(plan.state) : null;
+  if (damaged) return { status: 2, worktree: plan.worktree, removed: false, messages: [`${plan.worktree} is left as it is: ${damaged}`] };
   const names = resolveLabelNames(config.labels);
   const filesProject = localRefs(config);
   const labelsOf = () => {
@@ -263,7 +283,7 @@ export async function runLocal({
 
   const refuse = (message) => ({ status: 2, worktree: plan.worktree, removed: false, messages: [...messages, message] });
   // A kept worktree is saved, moved or built in only if the recovery says so.
-  const next = exists(plan.worktree) ? recovery({ abandoned }) : null;
+  const next = exists(plan.worktree) ? recovery({ abandoned, worktree: plan.worktree }) : null;
   const kind = next?.kind;
   // Nobody can confirm here: with a branch, `--retry` moves nothing.
   let branch;
@@ -283,7 +303,7 @@ export async function runLocal({
   if (!line && resume && rescue && exists(plan.worktree)) {
     const minutes = state.live?.(plan.state, now()) ?? null;
     if (minutes !== null) return refuse(renderMessage('local_resume_running', { issue, minutes }, language));
-    if (!takeable({ repoRoot, issue, config })) return refuse(`${plan.worktree} was left as it is: review or fix made it`);
+    if (!takeable({ repoRoot: home, issue, config })) return refuse(`${plan.worktree} was left as it is: review or fix made it`);
     // What the install rewrote is not work to save.
     if ((stranded ?? dirty)({ worktree: plan.worktree })) {
       const saved = rescueOf();
@@ -317,7 +337,8 @@ export async function runLocal({
   // An ended run's worktree is entered again; `moved` while unprepared.
   let entered = reused;
   let moved = null;
-  const git = (args, cwd) => runner.capture('git', args, { cwd });
+  // What the person holds in an entered worktree before it is prepared; nothing in a new one.
+  let held = [];
   if (exists(plan.worktree) && !reused) {
     const saving = resume && Boolean(rescue);
     if (rescue && !resume && (stranded ?? dirty)({ worktree: plan.worktree })) {
@@ -327,10 +348,14 @@ export async function runLocal({
       return refuse(`${message}${retry && failedBuild ? startOver(plan.worktree) : ''}`);
     }
     // A resume read the labels above.
-    const mine = saving || takeable({ repoRoot, issue, config, labelsOf: stateTracker && (() => stateTracker.issueGet(String(issue), 'labels').labels) });
-    if (!mine || !state.claim?.(plan.state, { issue, quiet: saving, now: now() })) return refuse(`${plan.worktree} already exists: finish or remove that run first (git worktree remove --force "${plan.worktree}")`);
+    const mine = saving || takeable({ repoRoot: home, issue, config, labelsOf: stateTracker && (() => stateTracker.issueGet(String(issue), 'labels').labels) });
+    if (!mine || !state.claim?.(plan.state, { issue, quiet: saving, now: now() })) {
+      const blocked = keptBecause({ git, worktree: plan.worktree, repoRoot: home, here: repoRoot, issue, restricted: restrictedList(config) });
+      return refuse(`${plan.worktree} already exists: finish or remove that run first (${removal(plan.worktree, blocked)})`);
+    }
     try {
-      moved = toBase({ config, git, repoRoot, worktree: plan.worktree, issue });
+      held = heldBefore({ config, git, home, worktree: plan.worktree, issue });
+      moved = toBase({ config, git, repoRoot, home, worktree: plan.worktree, issue });
     } catch (err) {
       state.end(plan.state, { status: 2, now: now() });
       return refuse(leftAsItIs(plan.worktree, err));
@@ -342,11 +367,13 @@ export async function runLocal({
 
   // So that an interactive run cannot take this worktree while it is prepared.
   state.reopen?.(plan.state);
+  // Before anything slow, so that a run cut while it is prepared leaves it too; whether it holds is judged below.
+  state.restrict?.(plan.state, restrictedList(config));
 
   try {
     if (!entered) {
       plan.git.forEach((args) => runner.capture('git', args, { cwd: repoRoot }));
-      clearMarker({ repoRoot, issue });
+      clearMarker({ repoRoot: home, issue });
     }
   } catch (err) {
     return { status: 1, worktree: null, removed: false, messages: [...messages, `could not prepare the worktree: ${String(err.stderr ?? err.message).trim().split('\n')[0]}`] };
@@ -355,7 +382,7 @@ export async function runLocal({
 
   const keep = () => {
     try {
-      baseline?.({ worktree: plan.worktree, dir: plan.state });
+      baseline?.({ worktree: plan.worktree, dir: plan.state, restricted: restrictedList(config), held });
     } catch {
       // best effort
     }
@@ -364,7 +391,7 @@ export async function runLocal({
   const stop = () => {
     if (entered) {
       keep();
-      say(goBack({ config, git, repoRoot, worktree: plan.worktree, issue, back: moved.back }));
+      say(goBack({ config, git, repoRoot, home, worktree: plan.worktree, issue, back: moved.back }));
       state.end(plan.state, { status: 1, now: now() });
       return { status: 1, worktree: plan.worktree, removed: false, messages };
     }
@@ -379,6 +406,7 @@ export async function runLocal({
   };
   const prepare = !entered || moved;
   const none = { status: 'none', messages: [] };
+  moved?.notes.forEach(say);
   // Before the agent: without dependencies the checks cannot run.
   const deps = prepare ? dependencies({ issue: String(issue), worktree: plan.worktree, since: moved?.since, reinstall: moved?.reinstall }) : none;
   deps.messages.forEach(say);
@@ -421,6 +449,12 @@ export async function runLocal({
   }
   // The progress folder is emptied, but a kept worktree keeps its own: its baseline tells work from leftovers.
   const stateOk = entered && exists(plan.state) ? true : state.prepare(plan.state);
+  if (unrecorded(state.restrict, plan.state, restrictedList(config), plan.worktree)) {
+    say(notRecorded(plan.state));
+    if (!entered || moved) return stop();
+    state.end(plan.state, { status: 1, now: now() });
+    return { status: 1, worktree: plan.worktree, removed: false, messages };
+  }
   // Who runs the build, from `gh`: left out when unreadable (and in a files project).
   let login = null;
   if (!localRefs(config)) {
@@ -430,7 +464,7 @@ export async function runLocal({
       login = null;
     }
   }
-  if (stateOk && (moved || deps.status === 'installed')) keep();
+  if (stateOk && (moved || deps.status === 'installed' || set.status === 'ok')) keep();
   if (moved) prepared(git, plan.worktree);
   if (stateOk) state.start(plan.state, { issue: Number(issue), changeId: id, login, process: true, now: now() });
   else say(renderMessage('local_progress_off', {}, language));
@@ -563,7 +597,7 @@ export async function runLocal({
     try {
       const { run_max_turns: turns, run_max_minutes: minutes, run_max_cost: cost } = config.limits;
       const data = { ...failureData('run limit reached', resumed.branch, done), stalled: true, limit_turns: turns ?? 'none', limit_minutes: minutes, limit_cost: cost ?? 'none' };
-      data.decided = recovery({ posting: recordedStall(data) });
+      data.decided = recovery({ posting: recordedStall(data), worktree: plan.worktree });
       stateTracker.commentAdd(String(issue), renderMessage('build_failed', data, language));
     } catch (err) {
       say(`could not record on #${issue} that the resume finished no task: ${String(err?.message ?? err).split('\n')[0].slice(0, 160)}`);
@@ -576,11 +610,11 @@ export async function runLocal({
     const done = lastSnapshot?.tasks?.done;
     if (!(resumed === false || (resumed && done > resumed.done))) return;
     try {
-      const held = recovery({});
+      const held = recovery({ worktree: plan.worktree });
       if (!held?.stalled) return;
       // With no branch left there is nothing kept to name as such.
       const data = { ...failureData(limitCut() ? 'run limit reached' : 'tasks left unfinished', held.branch ?? `feature/${id}`, done), ...(held.branch ? {} : { branch_state: 'not_pushed' }) };
-      data.decided = recovery({ posting: null });
+      data.decided = recovery({ posting: null, worktree: plan.worktree });
       stateTracker.commentAdd(String(issue), renderMessage('build_failed', data, language));
     } catch (err) {
       say(`could not record on #${issue} that resuming it can help again: ${String(err?.message ?? err).split('\n')[0].slice(0, 160)}`);
@@ -599,7 +633,7 @@ export async function runLocal({
           recordStall();
           supersedeStall();
           let next = '';
-          try { next = recovery({})?.line ?? ''; } catch { /* the message then names no command */ }
+          try { next = recovery({ worktree: plan.worktree })?.line ?? ''; } catch { /* the message then names no command */ }
           say(renderMessage('local_rescued', { issue, detail: saved.detail || 'nothing was left to save', next_line: next }, language));
         } catch (err) {
           say(`the work was saved but #${issue} could not be moved to build-failed: ${String(err?.message ?? err).split('\n')[0].slice(0, 160)}`);
@@ -612,12 +646,13 @@ export async function runLocal({
 
   try {
     if (status === 0) {
-      // A stopped build can leave uncommitted work that removing the worktree would lose.
-      let unsaved = false;
-      try { unsaved = String(runner.capture('git', ['status', '--porcelain'], { cwd: plan.worktree })).trim() !== ''; } catch { unsaved = true; }
+      // A stopped build can leave work that removing the worktree would lose. The worktree this run built in is read, with its own
+      // record: what is still as the preparation left it is not work. What cannot be told keeps it.
+      const blocked = keptBecause({ git, worktree: plan.worktree, repoRoot: home, here: repoRoot, issue, restricted: restrictedList(config), baseline: stateOk ? loadBaseline(plan.state) : {} });
       // An entered worktree stays: git does not show the ignored files that it may hold.
-      if (unsaved || entered) {
-        say(`done, but the worktree is kept because ${unsaved ? 'it has changes that are not committed' : 'this run entered it again'}: ${plan.worktree}`);
+      const why = blocked && blocked.code !== 'reused' ? blocked.reason : (entered ? 'this run entered it again' : blocked?.reason);
+      if (why) {
+        say(`done, but the worktree is kept because ${why}: ${plan.worktree}`);
         return { status: 0, worktree: plan.worktree, removed: false, messages };
       }
       try {

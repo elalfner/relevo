@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { planLocalRun } from '../scripts/lib/go-local.mjs';
 import { createWorktree, EXIT, removeWorktree } from '../scripts/lib/go-worktree.mjs';
@@ -11,6 +13,14 @@ const { config } = loadConfig(readFileSync(`${root}templates/relevo.yml`, 'utf8'
 const REPO = '/home/me/code/shop';
 const WORKTREE = '/home/me/code/.relevo-worktrees/shop-42';
 
+// The folder of the git files of a worktree names the worktree it was made for.
+const GIT_DIR = mkdtempSync(join(tmpdir(), 'relevo-gw-git-'));
+test.after(() => rmSync(GIT_DIR, { recursive: true, force: true }));
+const gitDirOf = (worktree) => {
+  writeFileSync(join(GIT_DIR, 'gitdir'), `${worktree}/.git\n`);
+  return GIT_DIR;
+};
+
 /** A fake runner: records every call; `linked` makes the git dir differ from the common one; `fail` maps "cmd arg0 arg1" to an error. */
 function fakeRunner({ linked = false, fail = {} } = {}) {
   const calls = [];
@@ -20,7 +30,11 @@ function fakeRunner({ linked = false, fail = {} } = {}) {
       calls.push({ cmd, args, cwd: options.cwd });
       const key = `${cmd} ${args.slice(0, 2).join(' ')}`;
       if (key in fail) throw Object.assign(new Error(fail[key].message ?? 'failed'), fail[key]);
+      // Asked inside the worktree, git answers for it.
+      if (cmd === 'git' && args.includes('--show-toplevel') && options.cwd === WORKTREE) return `${WORKTREE}\n${gitDirOf(WORKTREE)}\n${REPO}/.git\n`;
       if (cmd === 'git' && args.includes('--show-toplevel')) return `${REPO}\n`;
+      if (cmd === 'git' && args[0] === 'for-each-ref') return 'refs/heads/dev\n';
+      if (cmd === 'git' && args.includes('--git-common-dir') && !args.includes('--git-dir')) return `${REPO}/.git\n`;
       if (cmd === 'git' && args.includes('--git-dir')) {
         return linked ? `${REPO}/.git/worktrees/shop-42\n${REPO}/.git\n` : `${REPO}/.git\n${REPO}/.git\n`;
       }
@@ -154,9 +168,7 @@ test('go-local and go-worktree name the worktree the same way', () => {
 // ---------- restricted files stay out of the tree that is built
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 
 test('Scenario: A restricted file is not in the tree - an ignored .env in the main folder is not in the worktree, and nothing copies or links it', () => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'relevo-wt-restricted-')));
@@ -314,6 +326,12 @@ test('Scenario: The install rewrote a lock file - the baseline is recorded in th
   });
   assert.equal(r.status, EXIT.ok);
   assert.deepEqual(order, [`prepare ${r.state}`, `baseline ${WORKTREE} ${r.state}`]);
+});
+
+test('Scenario: The setup command wrote a file - the baseline is recorded with nothing to install', () => {
+  const calls = [];
+  createWorktree({ issue: '42', config, runner: fakeRunner(), setup: () => ({ status: 'ok', messages: [] }), baseline: (a) => calls.push(a) });
+  assert.equal(calls.length, 1);
 });
 
 test('Scenario: Nothing was installed or the state folder is missing - no baseline, and a failing one does not stop the build', () => {

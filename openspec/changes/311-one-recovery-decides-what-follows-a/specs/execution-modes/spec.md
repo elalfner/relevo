@@ -49,7 +49,7 @@ When the runner of a local build ends with an error, `go-local` SHALL commit wha
 - **THEN** the branch name is posted with what would make it work removed or broken, and only the record that Relevo writes on a line of its own is read
 
 ### Requirement: A local build does not take its own install for uncommitted work
-When the install of a local build left tracked files changed (a lock file, `analysis_options.yaml`), Relevo SHALL record the state of the working tree before the agent starts, as the cloud build does, so that the clean-tree preflight, the rescue and the checkpoints leave out a file still as the install left it. A failure to record SHALL NOT stop the build.
+When the preparation of a local build, its install or `worktree.setup`, left files changed (a lock file, `analysis_options.yaml`, a file the setup wrote that git does not ignore), Relevo SHALL record the state of the working tree before the agent starts, as the cloud build does, so that the clean-tree preflight, the rescue and the checkpoints leave out a file still as the preparation left it. It SHALL record a path only when its content can be read, or when it is a file that the preparation deleted. The content of a symbolic link is the target it names, whether that target is a file, a folder or nothing. A path whose content cannot be read, such as a nested repository or a name that is not valid UTF-8, counts as any change. The executable bit of a file is part of what is recorded. Every switch and every record SHALL use the restricted paths of the configuration that started the run, in every layout of the repository, together with those of the worktree. One layout is not covered: when `.relevo-worktrees` is a link to a folder with another name, a later step does not find the record from the worktree and uses the list of the worktree alone. Every reader of the working tree SHALL compare the same names, and the end of a clean build SHALL also leave the record out when it decides whether the worktree holds uncommitted work. A failure to record SHALL NOT stop the build.
 
 #### Scenario: The install rewrote a lock file
 - **WHEN** a local build of a Flutter issue installs its dependencies and `pubspec.lock` and `analysis_options.yaml` differ from the commit
@@ -64,12 +64,172 @@ When the install of a local build left tracked files changed (a lock file, `anal
 - **THEN** the clean-tree preflight still stops the build and names it
 
 #### Scenario: Nothing was installed
-- **WHEN** the worktree installed nothing, or the build resumes a kept worktree that did not move
+- **WHEN** the worktree installed nothing and ran no setup command, or the build resumes a kept worktree that did not move
 - **THEN** no baseline is recorded again and the one kept in the state folder, if any, stays
 
 #### Scenario: The baseline cannot be recorded
 - **WHEN** recording the state of the working tree fails
 - **THEN** the build goes on with an empty baseline, so every change counts as before
+
+#### Scenario: The setup command wrote a file
+- **WHEN** `worktree.setup` writes a file that git does not ignore in a new worktree, of `go-local.mjs` or of an interactive `go`, with or without something to install
+- **THEN** the clean-tree preflight of the build passes, and the file is not taken for stranded work of a kept worktree
+
+#### Scenario: A file of the setup is edited
+- **WHEN** a file that `worktree.setup` wrote differs from what it left
+- **THEN** it is judged like any other change
+
+#### Scenario: A path that cannot be read
+- **WHEN** the preparation leaves a path whose content cannot be read, such as a nested repository
+- **THEN** it is not recorded, so what is done in it is never left out
+
+#### Scenario: The preparation made a link
+- **WHEN** the preparation leaves a symbolic link that git does not ignore, also one to a folder, such as a linked `node_modules`
+- **THEN** it is left out while it names the same target, and counts as a change when it names another one
+
+#### Scenario: A clean build ends
+- **WHEN** a local build ends well and the only changes of its worktree are files still as the preparation left them
+- **THEN** the worktree is removed; with any other change it is kept
+
+#### Scenario: A name with accents
+- **WHEN** the preparation writes a file whose name has non-ASCII characters, or a folder with more names than fit in one megabyte
+- **THEN** the preflight compares each of them with the record, and reports uncommitted changes, not an unreadable tree, for any other
+
+#### Scenario: A file made executable
+- **WHEN** only the executable bit of a recorded file differs from what was recorded
+- **THEN** it counts as a change, and the move of a kept worktree does not discard it
+
+#### Scenario: A file marked to be added
+- **WHEN** a kept worktree holds a file that is only marked with `git add --intent-to-add` and moves to the base
+- **THEN** its content is not overwritten
+
+#### Scenario: The branch tracks a file the setup writes again
+- **WHEN** the switch to the branch of the issue finds, where the branch tracks a path, an untracked file still as the preparation left it
+- **THEN** it is set aside like an ignored file in the way, and the switch goes on; a file that differs from the record still stops the switch
+
+#### Scenario: The end of the build looks at the worktree it built in
+- **WHEN** `go-local.mjs` runs from a linked worktree, or in a repository whose git folder is elsewhere, and the build ends with work not committed
+- **THEN** the worktree it built in is kept, and every check of stranded work looks at that same folder
+
+#### Scenario: The worktree cannot be read at the end
+- **WHEN** the state of the worktree cannot be read when the build ends
+- **THEN** the worktree is kept
+
+#### Scenario: Changes under a folder that a rescue leaves out
+- **WHEN** a clean build ends with a change under `node_modules/`, `.relevo-receipt/`, `.relevo-plugin/` or `.relevo-design/` that git does not ignore and the record does not hold
+- **THEN** the worktree is kept
+
+#### Scenario: Only a link comes with the branch
+- **WHEN** the branch of the issue holds a new symbolic link and no tracked file left by the preparation has to be restored
+- **THEN** the switch is not refused for the link, and an untracked file of the preparation that the branch tracks is set aside
+
+#### Scenario: The preparation fails after writing a file the branch tracks
+- **WHEN** a kept worktree is entered again, the preparation writes a file that the branch of the worktree tracks and then fails
+- **THEN** the file is set aside and the worktree goes back to its branch; when it cannot go back, the file is put back where it was
+
+#### Scenario: A kept folder that is no longer a worktree of the repository
+- **WHEN** the folder of a kept worktree has lost its link to the repository, so that git there answers for another one
+- **THEN** nothing is read, moved or written in any repository through it, and the run stops and says so
+
+#### Scenario: Work left by a build started in a linked worktree
+- **WHEN** a kept worktree of the issue was made from a linked worktree and the command is run from the main checkout
+- **THEN** every check of stranded work finds that worktree and gives the same answer as from the linked one
+
+#### Scenario: A file renamed and marked to be added
+- **WHEN** a run is cut after a file was renamed and marked with `git add --intent-to-add`
+- **THEN** its work is saved and a later resume accepts it
+
+#### Scenario: The preparation writes under a folder that a rescue leaves out
+- **WHEN** the install or `worktree.setup` changes a file under `node_modules/` or a `.relevo-*` folder that git does not ignore
+- **THEN** it is recorded like any other file of the preparation
+
+#### Scenario: The base now tracks a file the preparation had written
+- **WHEN** a kept worktree moves to a base that tracks a path where an untracked file still as the preparation left it sits
+- **THEN** the file is set aside and the worktree moves; when the move fails, the file is put back
+
+#### Scenario: A refusal keeps the work it protects
+- **WHEN** a kept worktree is not moved because it holds changes or commits that would be lost
+- **THEN** the message does not tell the person to run `git worktree remove --force`
+
+#### Scenario: A file that only the person's configuration restricts
+- **WHEN** `restricted_paths` of the configuration in use names a file that the `relevo.yml` of the worktree does not
+- **THEN** the file is not opened to record it
+
+#### Scenario: An edit that was there before the preparation
+- **WHEN** a kept worktree already holds a change when it is entered and prepared again
+- **THEN** that change is not recorded as the preparation's and is never restored away, also under `node_modules/`, and also when the preparation fails
+
+#### Scenario: A worktree with a submodule that was initialised
+- **WHEN** a build would remove a worktree that holds an initialised submodule
+- **THEN** the worktree is kept, because commits made inside it would be removed with it
+
+#### Scenario: A copied folder
+- **WHEN** a folder of a kept worktree is a copy of another one, so that both share one head
+- **THEN** it is not taken for a worktree, and nothing is moved or written through it
+
+#### Scenario: The linked worktree it was made from is gone
+- **WHEN** a kept worktree was made from a linked worktree that has since been removed
+- **THEN** it is still recognised as a worktree of the repository, and the message gives the real reason it is kept
+
+#### Scenario: The progress of a build that continues in another folder's worktree
+- **WHEN** a build runs in a kept worktree made from another folder of the repository
+- **THEN** `go-local.mjs status` and `/relevo:status` show its progress from the folder that started it
+
+#### Scenario: A restricted file that the configuration allows
+- **WHEN** `restricted_paths_allow` names a file that the preparation changed
+- **THEN** the preflight compares it with the record using the same list as the one that recorded it
+
+#### Scenario: A name with accents in the safe commit
+- **WHEN** the work to commit holds a restricted or protected file under a folder with a non-ASCII name, or an accented file of the platform
+- **THEN** the first is refused and the second is committed
+
+#### Scenario: A renamed file in the safe commit
+- **WHEN** a staged rename moves a file from outside the platform, or renames a dependency file that the issue does not allow
+- **THEN** the old name is checked like the new one and the commit is refused
+
+#### Scenario: A file named like a property of the language
+- **WHEN** an uncommitted file is called `constructor` or `toString` and the record does not hold it
+- **THEN** it counts as uncommitted work
+
+#### Scenario: A copied folder given to a script
+- **WHEN** `adopt-stranded.mjs` is run in a copy of the folder of a worktree
+- **THEN** it commits nothing
+
+#### Scenario: The list of the folder that started the run
+- **WHEN** `.relevo-worktrees` is not a link to a folder with another name, a run continues a kept worktree that another folder of the repository made, and only the configuration it was started with restricts a file
+- **THEN** every step of that run uses that list: the file is neither moved, opened nor committed
+
+#### Scenario: The rescue reads the list of the worktree too
+- **WHEN** the `relevo.yml` of the worktree restricts a file that the configuration passed with `--config` does not
+- **THEN** the rescue of a cut run and the check of stranded work refuse it, and nothing is pushed
+
+#### Scenario: A line break in a folder name
+- **WHEN** a restricted or protected file sits under a folder whose name has a line break
+- **THEN** the safe commit and the gate find it
+
+#### Scenario: A specification file renamed during a fix
+- **WHEN** `fix-guard.mjs` runs after a file of the change was renamed or removed with git
+- **THEN** it answers with its reasons or that the specification is ready, without failing
+
+#### Scenario: A later run keeps the earlier restrictions
+- **WHEN** a kept worktree is entered again from a folder whose configuration does not restrict a file that the run that left the work restricted
+- **THEN** the file stays restricted for every step of the new run: the plan refuses it and nothing commits it
+
+#### Scenario: The record of the list cannot be read
+- **WHEN** the record exists and cannot be read or is damaged
+- **THEN** the step stops and says so, rather than going on without its restrictions
+
+#### Scenario: A task that names a restricted file
+- **WHEN** only the recorded list restricts a file that a task names
+- **THEN** the check before the developer refuses it
+
+#### Scenario: A new file whose name is a pattern
+- **WHEN** a new file with brackets in its name is marked for review, once or twice
+- **THEN** only that file is marked
+
+#### Scenario: A damaged record and the tool hook
+- **WHEN** the record of the list cannot be read and a tool is used in that worktree
+- **THEN** the hook of Relevo lets the call through, as on any error of its own
 
 #### Scenario: A kept worktree moved
 - **WHEN** a kept worktree moved to the base and installed again, even when that preparation failed
@@ -156,7 +316,7 @@ When `/relevo:go <issue>` runs in a Claude Code session without `--local` and wi
 
 #### Scenario: Clean end and failure
 - **WHEN** the issue ends `built`, or a gate decision stops the run before anything is built
-- **THEN** the session returns to the original folder, and the worktree is removed when this run created it; a re-entered one is kept
+- **THEN** the session returns to the original folder, and the worktree is removed when this run created it; a re-entered one is kept, and so is one that a `review` or `fix` holds, that holds a change the preparation did not leave, that holds a commit no branch holds, or whose state cannot be read. `go-worktree.mjs remove` SHALL check this itself, and `go-local.mjs` SHALL check the same before it removes its worktree
 - **WHEN** the run ends on the failure path or stops for any other reason
 - **THEN** the session returns to the original folder, the worktree is kept and its path is printed
 

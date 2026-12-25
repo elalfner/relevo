@@ -54,8 +54,8 @@ import { assessKept, findStranded } from './lib/stranded-run.mjs';
 import { leftAsItIs, toBase } from './lib/go-worktree.mjs';
 import { readMarker } from './lib/worktree-marker.mjs';
 import { runIsOver } from './lib/build-state.mjs';
-import { mainRoot } from './lib/stranded-work.mjs';
-import { stateDir, worktreePath } from './lib/worktree-path.mjs';
+import { keptWorktree } from './lib/stranded-work.mjs';
+import { stateDir } from './lib/worktree-path.mjs';
 import { isRemote } from './lib/gh-web.mjs';
 import { ghClient } from './lib/gh-client.mjs';
 
@@ -100,9 +100,10 @@ const recoveryFor = (issue, { gh = null, repo = null } = {}) => {
 const plainGit = (a, cwd) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 // An ended run's kept worktree with nothing to adopt or keep: a retry moves it to the base, to free the branch.
 const parkable = (issue) => {
-  const main = mainRoot(plainGit);
-  const folder = worktreePath(main, issue);
-  return existsSync(folder) && runIsOver(stateDir(main, issue)) && !readMarker({ repoRoot: main, issue }) && !findStranded({ issue, configPath }) ? { main, folder } : null;
+  const found = keptWorktree({ git: plainGit, issue, exists: existsSync });
+  if (!found) return null;
+  const { worktree: folder, root: main } = found;
+  return runIsOver(stateDir(main, issue)) && !readMarker({ repoRoot: main, issue }) && !findStranded({ issue, configPath, worktree: folder }) ? { main, folder } : null;
 };
 // A retry asks first and deletes only the branch the yes names.
 const canAskRetry = place === 'local' && flag('can-ask') && !isUnattended(process.env);
@@ -134,7 +135,8 @@ const settleBranch = (result, { issue, local }) => {
   if (confirmed === undefined) return askToDelete(result, { issue, branch: branches[0] });
   const kept = parkable(issue);
   try {
-    if (kept) toBase({ config, git: plainGit, repoRoot: kept.main, worktree: kept.folder, issue });
+    // Standard output is the JSON of the plan.
+    if (kept) toBase({ config, git: plainGit, repoRoot: process.cwd(), home: kept.main, worktree: kept.folder, issue })?.notes.forEach((note) => console.error(note));
   } catch (error) {
     fail(`nothing was deleted or claimed: ${leftAsItIs(kept.folder, error)}`);
   }

@@ -6,7 +6,9 @@
 // It never fails: exit 0 always, so that a step that calls it inside `$(...)` cannot stop under `bash -e`.
 
 import { runnerCut } from './lib/run-usage.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
+
+neverFails();
 
 const i = process.argv.indexOf('--file');
 let text = '';

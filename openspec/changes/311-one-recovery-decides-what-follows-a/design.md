@@ -159,3 +159,12 @@ _Avoid_: workaround, guessed next step
 - It never removes the worktree. A first version removed one that the run had just made; telling whether it holds work is not reliable (a nested repository, a link, the index), and the person decided that nothing is deleted.
 - Whether another session is using a worktree cannot be read from the state folder (a run that is planning records nothing yet), so `abandon` asks for the identifier that `create` gave to the run.
 - The CHANGELOG entry also says that `--resume` no longer starts a normal build of a `ready` issue.
+
+## Corrections after iteration 20
+
+- A `worktree.setup` that writes files git does not ignore stopped a local build at the clean-tree preflight, and those files counted as stranded work of a kept worktree. The baseline of the preparation now records them too, as it records what the install rewrote. This was also so on the base branch; the person asked for it to be fixed in this change.
+- A path whose content cannot be read is left out of the baseline, so nothing done in it is ever taken for a leftover.
+- `docs/execution.md` says what happens when the session cannot enter the worktree.
+- The first round of QA on the setup fix showed that the end of a build must not ask the stranded-work search whether the worktree may be removed: that search finds its own path and leaves folders out. The removal reads the worktree it built in, and anything it cannot read keeps it. The person asked for all of it to be fixed in this change (2026-12-25).
+- A folder under `.relevo-worktrees/` is read or moved only when git there answers for that folder and this repository. The interactive `go` removes its worktree under the same conditions as `go-local.mjs`; two of these gaps were already on the base branch and are closed here because the person asked for all of it.
+- Iterations 23 and 24: checks read file names as they are and both sides of a rename. The list of restricted paths of a run is written to its state folder, so a later step uses it, except when `.relevo-worktrees` is a link to a folder with another name (the lookup by real path is older than this change); a list that outlives its restriction errs on the safe side.

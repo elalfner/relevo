@@ -14,9 +14,11 @@
 
 import { checksFromReceipt, planFromJson, readUsage, replicaReasonsFromJson, usageLine, usageMarker, withReplicaReasons } from './lib/run-usage.mjs';
 import { lensSeconds, phaseSeconds, readClass, readLensLog, readPhaseLog } from './lib/phase-log.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 import { loadConfig } from './lib/config.mjs';
 import { usagePhrase } from './lib/messages.mjs';
+
+neverFails();
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);

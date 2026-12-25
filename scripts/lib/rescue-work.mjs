@@ -19,21 +19,27 @@ import { changedSince } from './tree-baseline.mjs';
 const NOT_WORK = [/^node_modules\//, /^\.relevo-(receipt|plugin|design)\//];
 const NAME_RE = /^[A-Za-z0-9._/-]+$/;
 
-/** The paths of `git status --porcelain=v1 -z`: a renamed file gives its new path and its old one. */
-export function changedPaths(porcelainZ) {
+/**
+ * Every path of `git status --porcelain=v1 -z`: a renamed or copied file gives its new path and its old one. The mark is in either
+ * column: the second one for a file that was renamed and only marked with `git add --intent-to-add`.
+ */
+export function statusPaths(porcelainZ) {
   const parts = String(porcelainZ ?? '').split('\0');
   const paths = [];
   for (let i = 0; i < parts.length; i += 1) {
     const entry = parts[i];
     if (entry.length < 4) continue;
     paths.push(entry.slice(3));
-    if (entry[0] === 'R' || entry[0] === 'C') {
+    if (/[RC]/.test(entry.slice(0, 2))) {
       i += 1;
       if (parts[i]) paths.push(parts[i]);
     }
   }
-  return [...new Set(paths)].filter((p) => !NOT_WORK.some((re) => re.test(p)));
+  return [...new Set(paths)];
 }
+
+/** The `statusPaths` that are work: what tools and Relevo leave is out. */
+export const changedPaths = (porcelainZ) => statusPaths(porcelainZ).filter((p) => !NOT_WORK.some((re) => re.test(p)));
 
 /** The decision of the workflow is data: only what looks like a name or a number is read from it. */
 export function readDecision(b64) {

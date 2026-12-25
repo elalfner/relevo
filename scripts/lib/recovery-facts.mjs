@@ -95,12 +95,13 @@ export function recoveryOf(options) {
 
 /**
  * For a kept worktree: a recovery that cannot be read is undecided. With `posting` the line is for a comment, with no raw error.
- * `stalled` is the stall on record that is still in force, or null.
+ * `worktree` is the folder the caller uses, where stranded work is looked for. `stalled` is the stall on record that is still in
+ * force, or null.
  */
-export function keptRecovery({ issue, config, configPath, abandoned, posting }) {
+export function keptRecovery({ issue, config, configPath, abandoned, posting, worktree = null }) {
   const cwd = dirname(configPath);
   try {
-    const facts = gatherFacts({ issue: Number(issue), config, abandoned, posting, state: abandoned ? 'build-failed' : null, ...recoveryClients({ config, cwd }), cwd, configPath });
+    const facts = gatherFacts({ issue: Number(issue), config, abandoned, posting, state: abandoned ? 'build-failed' : null, ...recoveryClients({ config, cwd }), cwd, configPath, ...(worktree ? { stranded: (n) => findStranded({ issue: n, cwd, configPath, worktree }) } : {}) });
     return { ...decideRecovery(facts, { language: config.language }), stalled: facts.stalled };
   } catch (error) {
     const fixed = config.language === 'es' ? `No se pudo leer la recuperación de #${issue}.` : `The recovery of #${issue} could not be read.`;

@@ -10,12 +10,12 @@
 //
 // `git(args) -> stdout` is bound to the worktree and injected so the logic can be tested; it throws when git fails.
 
-import { dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { commitChange } from './commit-change.mjs';
 import { changedPaths } from './rescue-work.mjs';
 import { changedSince, loadBaseline } from './tree-baseline.mjs';
 import { isOwnCommit, wipSubject } from './wip-commit.mjs';
-import { stateDir, worktreePath } from './worktree-path.mjs';
+import { WORKTREES_FOLDER, stateDir, worktreePath } from './worktree-path.mjs';
 
 const REF = /^[A-Za-z0-9._/-]+$/;
 
@@ -25,10 +25,35 @@ export function mainRoot(git) {
   return dirname(common);
 }
 
-/** The kept worktree of an issue: its path, or null when there is none. */
-export function keptWorktree({ root, issue, exists }) {
-  const path = worktreePath(root, issue);
-  return exists(path) ? path : null;
+/** The folder that names `path` as the worktree of the issue (`worktreePath` of it is `path`), or null when `path` is not one. Pure. */
+export function rootOfWorktree(path, issue) {
+  const name = basename(path);
+  const suffix = `-${issue}`;
+  if (basename(dirname(path)) !== WORKTREES_FOLDER || !name.endsWith(suffix) || name === suffix) return null;
+  return join(dirname(dirname(path)), name.slice(0, -suffix.length));
+}
+
+/**
+ * The kept worktree of an issue, seen from any folder of the repository (`git` runs there): { worktree, root }, or null. `root` is
+ * the folder that names it, where `go-local` ran: not the parent of the common git folder when that was a linked worktree or a
+ * submodule, or with `--separate-git-dir`. Inside the worktree of the issue it is that one; else the one made from this folder, else
+ * the one of the main checkout, and else one that git lists, made from another linked worktree. Every caller that looks for the
+ * worktree of an issue asks here, so that they agree. Throws when git cannot be read.
+ */
+export function keptWorktree({ git, issue, exists }) {
+  const top = git(['rev-parse', '--show-toplevel']).trim();
+  const inside = rootOfWorktree(top, issue);
+  if (inside) return { worktree: worktreePath(inside, issue), root: inside };
+  for (const root of [top, mainRoot(git)]) {
+    const worktree = worktreePath(root, issue);
+    if (exists(worktree)) return { worktree, root };
+  }
+  for (const line of String(git(['worktree', 'list', '--porcelain'])).split('\n')) {
+    const path = line.startsWith('worktree ') ? line.slice('worktree '.length) : null;
+    const root = path ? rootOfWorktree(path, issue) : null;
+    if (root && exists(path)) return { worktree: worktreePath(root, issue), root };
+  }
+  return null;
 }
 
 const none = { state: 'none' };

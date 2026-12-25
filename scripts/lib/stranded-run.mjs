@@ -10,8 +10,9 @@ import { readFileSync } from './guarded-fs.mjs';
 import { platformFolders } from './protected-paths.mjs';
 import { restrictedListFromText } from './restricted-paths.mjs';
 import { changedPaths } from './rescue-work.mjs';
-import { assessStranded, baselineOf, keptWorktree, mainRoot } from './stranded-work.mjs';
-import { changedSince } from './tree-baseline.mjs';
+import { assessStranded, baselineOf, keptWorktree, rootOfWorktree } from './stranded-work.mjs';
+import { changedSince, restrictedIn } from './tree-baseline.mjs';
+import { isWorktreeOf, notAWorktree } from './worktree-guard.mjs';
 
 const real = (cwd) => (args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 
@@ -30,23 +31,26 @@ function rulesOf(configPath) {
 
 /**
  * The kept worktree of the issue when it holds uncommitted work: { worktree, root, draft }, or null (no worktree, or a clean one).
+ * `worktree` is the folder to look at, for a caller that knows which one it uses; else it is searched from `cwd` (`keptWorktree`).
  * `draft`: only an uncommitted specification, not work to resume.
- * A worktree whose state cannot be read counts as found, so the assessment refuses it with the reason instead of hiding it.
+ * A worktree whose state cannot be read counts as found, so the assessment refuses it with the reason instead of hiding it; so does
+ * a folder that is no longer a worktree of this repository (`foreign`), which is not read.
  */
-export function findStranded({ issue, cwd = process.cwd(), configPath = 'relevo.yml', exists = existsSync }) {
-  let root;
-  let worktree;
+export function findStranded({ issue, cwd = process.cwd(), configPath = 'relevo.yml', exists = existsSync, worktree: used = null }) {
+  let found;
   try {
-    root = mainRoot(real(cwd));
-    worktree = keptWorktree({ root, issue, exists });
+    if (used) found = exists(used) ? { worktree: used, root: rootOfWorktree(used, issue) } : null;
+    else found = keptWorktree({ git: real(cwd), issue, exists });
   } catch {
     return null;
   }
-  if (!worktree) return null;
+  if (!found) return null;
+  const { worktree, root } = found;
+  if (!isWorktreeOf({ git: (args, folder) => real(folder)(args), worktree, repoRoot: cwd })) return { worktree, root, foreign: true };
   try {
     const git = real(worktree);
     const { restricted, base } = rulesOf(configPath);
-    const paths = changedSince(changedPaths(git(['status', '--porcelain=v1', '-z', '--untracked-files=all'])), baselineOf(root, issue), git, restricted);
+    const paths = changedSince(changedPaths(git(['status', '--porcelain=v1', '-z', '--untracked-files=all'])), baselineOf(root, issue), git, restrictedIn(worktree, restricted));
     if (paths.length === 0) return null;
     const draft = paths.every((p) => p.startsWith(`openspec/changes/${issue}-`)) && git(['rev-list', '--count', `${base}..HEAD`]).trim() === '0';
     return { worktree, root, draft };
@@ -57,10 +61,11 @@ export function findStranded({ issue, cwd = process.cwd(), configPath = 'relevo.
 
 /** The assessment of the kept worktree with the decision of the planner (`allow_paths`, `path`, `change_id`). */
 export function assessKept({ issue, config, found, decision, configPath = 'relevo.yml' }) {
+  if (found.foreign) return { state: 'refuse', message: `#${issue} cannot be resumed: ${notAWorktree(found.worktree)}` };
   const { restricted, rulesFile, platformPaths } = rulesOf(configPath);
   return assessStranded({
     git: real(found.worktree), issue, base: config.branches.base, local: localRefs(config),
     allow: decision?.allow_paths ?? [], within: decision?.path ?? null, change: decision?.change_id ?? null,
-    rulesFile, platformPaths, restricted, baseline: baselineOf(found.root, issue),
+    rulesFile, platformPaths, restricted: restrictedIn(found.worktree, restricted), baseline: baselineOf(found.root, issue),
   });
 }

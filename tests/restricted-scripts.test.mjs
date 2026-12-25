@@ -94,7 +94,7 @@ test('Scenario: A capture of the working folder - intent-to-add leaves a restric
   const r = intentToAdd({ git, exists: () => true, paths: ['lib/a.dart', '.env', 'k/server.pem', '.env.example'] });
   assert.deepEqual(r.marked, ['lib/a.dart', '.env.example']);
   assert.deepEqual(r.restricted, ['.env', 'k/server.pem']);
-  assert.deepEqual(calls.find((c) => c[0] === 'add'), ['add', '--intent-to-add', '--', 'lib/a.dart', '.env.example']);
+  assert.deepEqual(calls.find((c) => c[0] === 'add'), ['add', '--intent-to-add', '--', ':(literal)lib/a.dart', ':(literal).env.example']);
   const dir = folder();
   execFileSync('git', ['init', '-q'], { cwd: dir });
   writeFileSync(join(dir, 'a.txt'), 'a\n');

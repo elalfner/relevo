@@ -17,6 +17,7 @@ import { commitChange, refusalText } from './lib/commit-change.mjs';
 import { formatExceptionReport } from './lib/scan-exceptions.mjs';
 import { platformFolders } from './lib/protected-paths.mjs';
 import { restrictedListFromText } from './lib/restricted-paths.mjs';
+import { withRunList } from './lib/run-list.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
 
 const argv = process.argv.slice(2);
@@ -37,7 +38,7 @@ if (!opt('message') || paths.length === 0) fail('usage: commit-change.mjs --mess
 let rulesFile = opt('rules-file') ? opt('rules-file').split(',').map((f) => f.trim()).filter(Boolean) : null;
 let platformPaths = [];
 // The list is read from the text, so a relevo.yml that does not validate still restricts what it lists.
-const restricted = restrictedListFromText(existsSync('relevo.yml') ? readFileSync('relevo.yml', 'utf8') : '');
+const restricted = withRunList(restrictedListFromText(existsSync('relevo.yml') ? readFileSync('relevo.yml', 'utf8') : ''));
 if (existsSync('relevo.yml')) {
   const loaded = loadConfig(readFileSync('relevo.yml', 'utf8'));
   if (loaded.ok) {

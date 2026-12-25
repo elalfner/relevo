@@ -10,7 +10,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { DEFAULT_CHECKS, formatPreflight, runPreflight } from './lib/preflight.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
-import { fingerprint, loadBaseline } from './lib/tree-baseline.mjs';
+import { restrictedListFromText } from './lib/restricted-paths.mjs';
+import { withRunList } from './lib/run-list.mjs';
+import { changedSince, loadBaseline } from './lib/tree-baseline.mjs';
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -18,18 +20,36 @@ const arg = (name) => {
 };
 const checks = arg('checks') ? arg('checks').split(',').map((c) => c.trim()).filter(Boolean) : DEFAULT_CHECKS;
 const run = (command, args) => {
-  const r = spawnSync(command, args, { encoding: 'utf8' });
+  // Every untracked file is a line of its own: the default of 1 MiB would read a large folder as a git that failed.
+  const r = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return { status: r.error ? 127 : r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 };
 
-// The files that the install step of the cloud job left changed before the agent started, as recorded by
-// tree-baseline.mjs: they do not count as uncommitted work. Without a baseline (a local run) every change counts.
+// The files that the preparation (the install step, `worktree.setup`) left changed before the agent started, as the cloud job or a
+// local build recorded them (tree-baseline.mjs): they do not count as uncommitted work. Without a record every change counts.
 const baseline = loadBaseline(progressDir());
 const git = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-const installed = (path) => Boolean(baseline[path]) && fingerprint(git, path) === baseline[path];
+// All of the record is compared at once, the first time one of its files is met.
+let changed = null;
+const readConfig = () => readFileSync(resolve(arg('config') ?? 'relevo.yml'), 'utf8');
+// The list that the record was made with, so that a file that `restricted_paths_allow` names is compared and not counted unread.
+const restricted = () => {
+  let text = '';
+  try {
+    text = readConfig();
+  } catch {
+    // the base list, and that of the run
+  }
+  return withRunList(restrictedListFromText(text));
+};
+const installed = (path) => {
+  if (!Object.hasOwn(baseline, path)) return false;
+  changed ??= new Set(changedSince(Object.keys(baseline), baseline, git, restricted()));
+  return !changed.has(path);
+};
 
 try {
-  const result = runPreflight({ checks, readConfig: () => readFileSync(resolve(arg('config') ?? 'relevo.yml'), 'utf8'), run, installed });
+  const result = runPreflight({ checks, readConfig, run, installed });
   const text = formatPreflight(result);
   if (result.ok) console.log(text);
   else console.error(text);

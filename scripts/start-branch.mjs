@@ -2,10 +2,11 @@
 // Step 2 of `go`: switches to the branch of the issue, discarding no commit of one already here. A branch with no commit of its
 // own (the base holds its tip) starts again from the base: one that is here is moved there without checking out its old commit, and
 // beside an empty one on the remote, local commits are kept under `relevo-backup/`. One that is behind the remote is moved to its
-// tip in the same way. A file that git ignores and that sits where the commit to check out tracks a path is first moved to a backup
-// in the git folder (never a restricted one: then the run stops), and goes back when the step fails.
-// A file that is still as the install step left it and differs on that branch is put back, and the dependencies are installed again
-// (and, in a linked worktree, `worktree.setup` runs again); not when the commit to check out holds a symbolic link that the base
+// tip in the same way. A file that git ignores, or an untracked one still as the install step left it, that sits where the commit to
+// check out tracks a path is first moved to a backup in the git folder (never a restricted one: then the run stops), and goes back
+// when the step fails.
+// A tracked file that is still as the install step left it and differs on that branch is put back, and the dependencies are installed
+// again (and, in a linked worktree, `worktree.setup` runs again); not when the commit to check out holds a symbolic link that the base
 // does not hold, which they could write through: then nothing is touched. After a switch that fails it only puts back what it had
 // moved to the backup: the message names the files it had restored, and says to install and set up again.
 // Usage: node scripts/start-branch.mjs <base> <branch>   exit 0: on it   1: stopped, the message says why   2: bad arguments
@@ -13,7 +14,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, unlinkSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { baseRef, branchRef, readLocal } from './lib/base-ref.mjs';
 import { loadConfig } from './lib/config.mjs';
@@ -21,10 +22,12 @@ import { readFileSync } from './lib/guarded-fs.mjs';
 import { prepareDependencies } from './lib/install-deps.mjs';
 import { isRestricted, restrictedListFromText } from './lib/restricted-paths.mjs';
 import { quote } from './lib/resume-check.mjs';
+import { withRunList } from './lib/run-list.mjs';
 import { issueBranches, worktreeHolding } from './lib/retry-branch.mjs';
 import { putBack, setAside } from './lib/set-aside.mjs';
+import { rootOfWorktree } from './lib/stranded-work.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
-import { changedSince, fingerprint, loadBaseline, restoreLeftovers, saveBaseline, takeBaseline } from './lib/tree-baseline.mjs';
+import { changedSince, fingerprints, heldPaths, leftoverPaths, loadBaseline, restoreLeftovers, saveBaseline, takeBaseline } from './lib/tree-baseline.mjs';
 import { progressDir } from './lib/worktree-path.mjs';
 import { setupWorktree } from './lib/worktree-setup.mjs';
 
@@ -61,14 +64,27 @@ const stop = (why) => {
 const text = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 // Read before the switch: what the branch says of itself changes nothing here.
 const settings = text(resolve('relevo.yml')) ?? '';
-const restricted = restrictedListFromText(settings);
+// What the person's own configuration restricts holds too: that of the folder that names this worktree of the issue
+// (not the first one git lists when that was a linked worktree or a submodule, or with `--separate-git-dir`), and that of the
+// main checkout, also when the folder is gone or this worktree has another name.
+const elsewhere = () => {
+  try {
+    const top = git(['rev-parse', '--show-toplevel']).trim();
+    const main = git(['worktree', 'list', '--porcelain']).split('\n')[0].replace('worktree ', '');
+    return [rootOfWorktree(top, issue), main].filter(Boolean).map((folder) => text(join(folder, 'relevo.yml')));
+  } catch {
+    return [];
+  }
+};
 const state = progressDir();
+// The list the run recorded at its start holds whatever folder it was started from; the files above also hold without one.
+const restricted = withRunList([settings, ...elsewhere()].filter((yml) => yml !== null).flatMap(restrictedListFromText), state);
 // The files still as the install left them before the first restore, and those restored that differ on the branch.
 let leftovers = [];
 let differed = [];
-// The ignored files moved out of the way of the branch.
+// The untracked files moved out of the way of the branch.
 const moved = [];
-const makeRoom = (ref) => setAside({ git, ref, moved, restricted });
+const makeRoom = (ref) => setAside({ git, ref, moved, restricted, baseline: loadBaseline(state) });
 const named = (entries) => {
   const shown = entries.slice(0, 20).map((entry) => quote(entry.path, 200)).join(', ');
   return entries.length > 20 ? `${shown} and ${entries.length - 20} more` : shown;
@@ -88,13 +104,16 @@ function clearLeftovers(ref) {
   const changed = (...args) => git(['diff', '--name-only', '--no-renames', '-z', ...args]).split('\0').filter((path) => Object.hasOwn(baseline, path));
   const differing = Object.fromEntries(changed('HEAD', ref).map((path) => [path, baseline[path]]));
   if (Object.keys(differing).length === 0) return;
+  const paths = changed('--diff-filter=a').filter((path) => !isRestricted(path, restricted));
+  const behind = paths.find((path) => replaced(dirname(path)));
+  if (behind) stop(`${behind} is behind a folder that was replaced by a link or a file: put the folder back first`);
+  // Nothing to restore, so nothing is installed or set up again, and no link of the branch can be written through.
+  if (leftoverPaths(git, differing, restricted).length === 0) return;
   const known = links(fromRef);
   const brought = [...links(ref)].filter(([path, blob]) => known.get(path) !== blob).map(([path]) => quote(path, 200));
   if (brought.length > 0) stop(`the branch holds a symbolic link that ${from} does not hold with the same target (${brought.join(', ')}), and the install or the setup command could write through it`);
-  const paths = changed().filter((path) => !isRestricted(path, restricted));
-  const behind = paths.find((path) => replaced(dirname(path)));
-  if (behind) stop(`${behind} is behind a folder that was replaced by a link or a file: put the folder back first`);
-  leftovers = paths.filter((path) => fingerprint(git, path, restricted) === baseline[path]);
+  const now = fingerprints(git, paths, restricted);
+  leftovers = paths.filter((path) => now.get(path) === baseline[path]);
   differed = restoreLeftovers(git, differing, restricted);
   if (differed.length > 0) restoreLeftovers(git, baseline, restricted);
 }
@@ -103,7 +122,8 @@ function clearLeftovers(ref) {
 function installAgain() {
   const loaded = loadConfig(settings);
   if (!loaded.ok) return { status: 'stop', messages: ['relevo.yml does not validate, so nothing was installed'] };
-  const before = takeBaseline(git, restricted);
+  // What a person wrote stays their work, also when this install changes it further.
+  const held = new Set(heldPaths(git, loadBaseline(state), restricted));
   const capture = (cmd, args, options) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], cwd: options.cwd, maxBuffer: 64 * 1024 * 1024 });
   let outcome = prepareDependencies({
     issue, worktree: process.cwd(), reinstall: true, config: loaded.config,
@@ -128,12 +148,7 @@ function installAgain() {
     const set = setupWorktree({ config: loaded.config, worktree: process.cwd(), mainPath, runner: { capture }, exists: existsSync });
     outcome = { status: set.status === 'stop' ? 'stop' : outcome.status, messages: [...outcome.messages, ...set.messages] };
   }
-  const recorded = loadBaseline(state);
-  // A file this install did not touch keeps its old record, or none: what a person wrote in it stays their work.
-  saveBaseline(state, Object.fromEntries(Object.entries(takeBaseline(git, restricted)).flatMap(([path, print]) => {
-    if (before[path] !== print) return [[path, print]];
-    return recorded[path] ? [[path, recorded[path]]] : [];
-  })));
+  saveBaseline(state, Object.fromEntries(Object.entries(takeBaseline(git, restricted)).filter(([path]) => !held.has(path))));
   return outcome;
 }
 
@@ -229,7 +244,12 @@ try {
   console.error(`the run cannot switch to ${branch}: ${why}. ${aftermath()}${left}`);
   process.exit(1);
 }
-if (moved.length > 0) console.log(`Ignored by git and in the way of the branch, moved aside and not deleted: ${named(moved)}. The backup is in ${backups(moved)}`);
+if (moved.length > 0) {
+  // The branch tracks these paths now: what is written there afterwards is work, whatever it holds.
+  const gone = new Set(moved.map((entry) => entry.path));
+  saveBaseline(state, Object.fromEntries(Object.entries(loadBaseline(state)).filter(([path]) => !gone.has(path))));
+  console.log(`In the way of the branch (ignored by git, or still as the install or the setup command left it), moved aside and not deleted: ${named(moved)}. The backup is in ${backups(moved)}`);
+}
 if (differed.length > 0) {
   console.log(`${differed.join(', ')} was as the install left it and differs on the branch: restored, and the dependencies are installed again`);
   let outcome;

@@ -23,6 +23,7 @@ import { loadConfig } from './lib/config.mjs';
 import { allowPathsOf, checkIssueStage, checkSpecStage, missingText } from './lib/build-preflight.mjs';
 import { platformFolders } from './lib/protected-paths.mjs';
 import { restrictedList, restrictedListFromText } from './lib/restricted-paths.mjs';
+import { withRunList } from './lib/run-list.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
 import { parseRules } from './lib/rules-file.mjs';
 import { repoSearch } from './lib/assumptions.mjs';
@@ -56,7 +57,7 @@ const root = resolve(arg('repo-root') ?? '.');
 const configPath = resolve(arg('config') ?? 'relevo.yml');
 const configText = existsSync(configPath) ? readFileSync(configPath, 'utf8') : '';
 // The restricted list is read from the text, so a relevo.yml that does not validate still restricts what it lists.
-const restricted = configText ? restrictedListFromText(configText) : restrictedList();
+const restricted = withRunList(configText ? restrictedListFromText(configText) : restrictedList());
 const loaded = configText ? loadConfig(configText) : { ok: false };
 
 let result;

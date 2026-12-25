@@ -92,7 +92,11 @@ if (arg('input')) {
   // The builds running on this machine come from the state beside the worktrees; outside a repository there are none to show.
   try {
     const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
-    if (top.status === 0) data = { ...data, localBuilds: readLocalBuilds({ repoRoot: top.stdout.trim(), state: realState }) };
+    if (top.status === 0) {
+      const repoRoot = top.stdout.trim();
+      const inRepo = (args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      data = { ...data, localBuilds: readLocalBuilds({ repoRoot, state: realState, git: inRepo }) };
+    }
   } catch {
     // the section is an addition: without it the report is the same as before
   }

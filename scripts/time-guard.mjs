@@ -10,13 +10,13 @@
 // (note: on agy 1.5.18 printing `{}` denies, whereas empty stdout allows) and never changes a call, and any error is
 // silence: exit 0 always.
 
-import { writeFileSync } from 'node:fs';
+// Its files are its own, read with `node:fs`: the guard of restricted files ends the process, which here would deny the call.
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { detectFormat, formatDenial, isAntigravityLaunch, refusal } from './lib/time-guard.mjs';
 import { runClock } from './lib/time-limit.mjs';
 import { progressDir } from './lib/worktree-path.mjs';
 import { loadConfig } from './lib/config.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
 
 const ORCHESTRATOR_FILE = 'orchestrator-id.txt';
 

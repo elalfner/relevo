@@ -8,12 +8,14 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { RUN_LIST_FILE, saveRunList } from './run-list.mjs';
 import { join } from 'node:path';
 import { groupInProgress, readGroups } from './group-progress.mjs';
 import { readLensLog, readClass } from './phase-log.mjs';
 import { currentPhase, readAnnouncement, readTreeFacts } from './progress.mjs';
 import { readLedger } from './run-budget.mjs';
 import { BASELINE_FILE } from './tree-baseline.mjs';
+import { REUSED_FILE } from './worktree-guard.mjs';
 import { resetStateDir } from './worktree-path.mjs';
 
 const readJson = (dir, name) => {
@@ -82,7 +84,7 @@ export function reopenRun(dir) {
 
 const CLAIM = 'claim.lock';
 
-/** Takes the state folder of an ended run (`quiet`: of a quiet one), keeping the install baseline. True for one caller only. */
+/** Takes the state folder of an ended run (`quiet`: of a quiet one), keeping the install baseline and the restricted list. True for one caller only. */
 export function claimEndedRun(dir, { issue, quiet = false, run = null, now = Date.now() }) {
   const lock = join(dir, CLAIM);
   try {
@@ -94,9 +96,10 @@ export function claimEndedRun(dir, { issue, quiet = false, run = null, now = Dat
   try {
     if (quiet ? liveMinutes(dir, now) !== null : !runIsOver(dir)) return false;
     for (const name of readdirSync(dir)) {
-      if (name !== CLAIM && name !== BASELINE_FILE) rmSync(join(dir, name), { recursive: true, force: true });
+      if (![CLAIM, BASELINE_FILE, RUN_LIST_FILE].includes(name)) rmSync(join(dir, name), { recursive: true, force: true });
     }
     writeBuildStart(dir, { issue, run });
+    writeFileSync(join(dir, REUSED_FILE), '');
     return true;
   } catch {
     return false;
@@ -161,6 +164,7 @@ export const realState = {
   live: liveMinutes,
   claim: claimEndedRun,
   prepare: resetStateDir,
+  restrict: saveRunList,
   snapshot: ({ dir, worktree, changeId, now }) => buildSnapshot({
     dir, worktree, changeId, now, git: (args) => execFileSync('git', args, { cwd: worktree, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }),
   }),

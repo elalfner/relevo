@@ -419,7 +419,7 @@ When `go` creates a worktree and `worktree.setup` is declared on the base branch
 
 #### Scenario: A switch that fails after files were restored
 - **WHEN** `go` restored files to switch to the branch of the issue and the switch or the fast-forward fails
-- **THEN** `go` writes and deletes nothing more, apart from putting back from their backup the ignored files it set aside: it says that the switch failed, names the restored files as being as committed now and says to install the dependencies and run the setup command again, and does not say that nothing was discarded
+- **THEN** `go` writes and deletes nothing more, apart from putting back from their backup the files it set aside: it says that the switch failed, names the restored files as being as committed now and says to install the dependencies and run the setup command again, and does not say that nothing was discarded
 
 ### Requirement: A later run resumes from the checkpoints
 When the branch of the issue exists on the remote, `go` SHALL continue from it and build only the pending tasks if every commit over the base is a specification, checkpoint or limit commit of this issue, its tip is a checkpoint or limit commit that carries the hash of the issue text, and the text has not changed. A branch with no commit over the base holds no work: `go` SHALL build from the current base on it. Otherwise it SHALL stop with the reason `branch already exists`.

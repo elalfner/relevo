@@ -7,10 +7,18 @@
 import { existsSync, readFileSync as nodeReadFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { RestrictedPathError, assertNotRestricted, restrictedListFromText } from './restricted-paths.mjs';
+import { withRunList } from './run-list.mjs';
+import { progressDir } from './worktree-path.mjs';
 
 let cached = null;
+let recordStatus = 2;
 
-/** The list in force for this repository: the base plus `restricted_paths` of relevo.yml, valid or not as a whole. */
+/** For a script whose contract is exit 0: a record that cannot be read still ends it and is said, but not as a failure. */
+export function neverFails() {
+  recordStatus = 0;
+}
+
+/** The list in force here: the base plus `restricted_paths` of relevo.yml, valid or not as a whole, and that of the run. */
 export function projectList(cwd = process.cwd()) {
   if (cached?.cwd === cwd) return cached.list;
   let text = '';
@@ -20,7 +28,7 @@ export function projectList(cwd = process.cwd()) {
       text = nodeReadFileSync(file, 'utf8');
     } catch { /* an unreadable relevo.yml leaves the base list */ }
   }
-  const list = restrictedListFromText(text);
+  const list = withRunList(restrictedListFromText(text), progressDir({ cwd }));
   cached = { cwd, list };
   return list;
 }
@@ -50,14 +58,14 @@ export function guardPath(path, cwd = process.cwd()) {
   assertNotRestricted(seen(name, cwd), projectList(cwd));
 }
 
-/** Same as `fs.readFileSync`, but a restricted file ends the script (exit 2) before it is opened. */
+/** Same as `fs.readFileSync`, but a restricted file ends the script (exit 2) before it is opened, and so does a record that cannot be read. */
 export function readFileSync(path, ...rest) {
   try {
     guardPath(path);
   } catch (err) {
-    if (!(err instanceof RestrictedPathError)) throw err;
+    // Also a recorded list that cannot be read: a caller's own `catch` must not go on without it.
     console.error(`error: ${err.message}`);
-    process.exit(2);
+    process.exit(err instanceof RestrictedPathError ? 2 : recordStatus);
   }
   return nodeReadFileSync(path, ...rest);
 }

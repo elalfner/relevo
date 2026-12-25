@@ -6,7 +6,9 @@
 // It never fails: exit 0 always, so a step that prints or saves it cannot fail a run. Nothing found prints nothing.
 
 import { transcript, renderTranscript } from './lib/transcript.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
+
+neverFails();
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);

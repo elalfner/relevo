@@ -454,3 +454,7 @@ test('Scenario: No remote and nothing left to commit - the commits of the branch
   assert.match(out.detail, /kept in this repository/);
   assert.equal(isSaved(out, { files: true }), true, 'a cut local build may move on');
 });
+
+test('changedPaths reads a rename marked in the second column, of a file only marked to be added', () => {
+  assert.deepEqual(changedPaths(' R new.txt\0longoldname.txt\0?? more.txt\0'), ['new.txt', 'longoldname.txt', 'more.txt']);
+});
