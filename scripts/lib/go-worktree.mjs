@@ -27,7 +27,7 @@ function firstLine(err) {
 }
 
 function context(issue, runner) {
-  if (!/^\d+$/.test(String(issue))) return { early: fail(EXIT.usage, 'give the issue number: go-worktree.mjs create|remove <issue>') };
+  if (!/^\d+$/.test(String(issue))) return { early: fail(EXIT.usage, 'give the issue number: go-worktree.mjs create|remove|abandon <issue>') };
   try {
     const repoRoot = runner.capture('git', ['rev-parse', '--show-toplevel'], {}).trim();
     const [gitDir, commonDir] = runner
@@ -48,6 +48,7 @@ const gitOf = (runner) => (args, cwd) => runner.capture('git', args, { cwd });
 
 const detach = (git, worktree, ref) => git(['switch', '--no-overwrite-ignore', '--detach', ref], worktree);
 const headOf = (git, worktree) => String(git(['rev-parse', 'HEAD'], worktree)).trim();
+const onARef = (git, worktree) => String(git(['for-each-ref', '--count=1', '--contains', 'HEAD', 'refs/heads', 'refs/remotes'], worktree)).trim() !== '';
 
 // Until prepared, a moved worktree keeps its old commit in this ref, and in the other that what the install rewrote was restored.
 const MOVED = 'refs/worktree/relevo-moved';
@@ -74,7 +75,7 @@ export function takeable({ repoRoot, issue, config, labelsOf = null }) {
 // Returns { since, reinstall, back } while it has to be prepared, else null.
 export function toBase({ config, git, repoRoot, worktree, issue }) {
   fetchBase(config, git, repoRoot);
-  if (!String(git(['for-each-ref', '--count=1', '--contains', 'HEAD', 'refs/heads', 'refs/remotes'], worktree)).trim()) throw new Error('it has commits that no branch holds: give them a branch first');
+  if (!onARef(git, worktree)) throw new Error('it has commits that no branch holds: give them a branch first');
   const head = headOf(git, worktree);
   const branch = String(git(['branch', '--show-current'], worktree)).trim();
   const ref = baseRef(config, config.branches.base);
@@ -205,6 +206,38 @@ export function createWorktree({ issue, config, runner, exists = () => false, cl
   const ready = prepareState(state) ? state : null;
   if (ready && deps.status === 'installed') keepBaseline(ready);
   return { status: EXIT.ok, worktree, base, state: ready, messages: [...deps.messages, ...set.messages] };
+}
+
+/**
+ * For a session that could not enter the worktree `create` answered with: the run is recorded as ended (`release`), so that the
+ * next `go` can enter it. Nothing is removed. Only `run`, the identifier `create` gave, marks it, and only while it is still the
+ * one that holds the state folder (`holderOf`): a run of another session records nothing that tells it is at work. One that
+ * `review` or `fix` made is not marked.
+ */
+export function abandonWorktree({ issue, run = null, runner, exists = () => true, holderOf = () => null, release = () => true }) {
+  const ctx = context(issue, runner);
+  if (ctx.early) return ctx.early;
+  if (ctx.linked) return fail(EXIT.linked, 'this session is in a linked worktree: run this from the main working tree');
+  const worktree = worktreePath(ctx.repoRoot, issue);
+  const say = (status, message) => ({ status, worktree, messages: [message] });
+  if (!exists(worktree)) return say(EXIT.ok, `${worktree} is not there: there is no run to end`);
+  const state = stateDir(ctx.repoRoot, issue);
+  const held = readMarker({ repoRoot: ctx.repoRoot, issue }) ? 'review or fix made it' : run && holderOf(state) === run ? null : '--run does not name the run that holds it';
+  if (held) return say(EXIT.exists, `${worktree} is left as it is: ${held}`);
+  let orphan = false;
+  let unread = '';
+  try {
+    orphan = !onARef(gitOf(runner), worktree);
+  } catch (err) {
+    unread = ` git could not read it: ${firstLine(err)}`;
+  }
+  const branch = `git -C "${worktree}" branch <name>`;
+  if (!release(state)) {
+    const first = orphan ? `give its commits a branch (${branch}), then ` : '';
+    return say(EXIT.failed, `${worktree} is kept, but its run could not be recorded as ended: ${first}remove it with git worktree remove "${worktree}"${unread}`);
+  }
+  if (orphan) return say(EXIT.ok, `${worktree} is kept and its run is recorded as ended. It has commits that no branch holds: they need a branch before the next go can enter it (${branch})`);
+  return say(EXIT.ok, `${worktree} is kept and its run is recorded as ended${unread ? `.${unread}` : ', so the next go can enter it'}`);
 }
 
 /** Remove the worktree of an issue after a clean end, from the main working tree. The state folder stays. */

@@ -152,3 +152,10 @@ _Avoid_: workaround, guessed next step
 
 - The comment of a stop at a limit says that QA did not judge the work only when no lens gave a verdict in the run: a budget can run out after a rejection, or after QA passed and the base branch was merged.
 - The Resume sentence of the glossary names the one case that is continued with a changed text: uncommitted work kept in a worktree, once the current text is approved.
+
+## Corrections after iteration 18
+
+- A session that cannot enter the worktree of the issue (a `claude -p` run without approval for `EnterWorktree`) left it with no ended run, so the next `go` refused it as one that is being built. `go` now records the end of that run.
+- It never removes the worktree. A first version removed one that the run had just made; telling whether it holds work is not reliable (a nested repository, a link, the index), and the person decided that nothing is deleted.
+- Whether another session is using a worktree cannot be read from the state folder (a run that is planning records nothing yet), so `abandon` asks for the identifier that `create` gave to the run.
+- The CHANGELOG entry also says that `--resume` no longer starts a normal build of a `ready` issue.

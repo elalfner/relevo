@@ -443,3 +443,24 @@ When the branch of the issue exists on the remote, `go` SHALL continue from it a
 #### Scenario: A branch with no commit of its own
 - **WHEN** the branch of the issue has no commit over the base
 - **THEN** the run builds from the current base and does not stop with `branch already exists`
+
+## ADDED Requirements
+
+### Requirement: A session that cannot enter the worktree leaves nothing in the way
+When an interactive `go` made or entered the worktree of the issue and the session cannot enter it, because `EnterWorktree` is refused or fails, `go` SHALL build nothing and record no failure on the issue. It SHALL NOT remove the worktree or anything in it: it SHALL record the run as ended, so that the next `go` can enter it, and say where the worktree is. When the worktree holds commits that no branch holds, it SHALL say instead that they need a branch before the next `go` can enter it. Only the run that `create` answered SHALL be able to mark it: `create` SHALL give that run an identifier, and `abandon` SHALL mark nothing without it, so that a run of another session, also one that is still planning or preparing, is never marked as ended. A worktree that `review` or `fix` made SHALL NOT be marked as ended.
+
+#### Scenario: The session cannot enter a new worktree
+- **WHEN** `go` made the worktree of the issue, also after the yes of `--retry`, and `EnterWorktree` is refused or fails
+- **THEN** the worktree stays, its run is recorded as ended, nothing is claimed or built, and the next `go` for the issue can enter it
+
+#### Scenario: The session cannot enter a worktree that was there
+- **WHEN** `go` entered a worktree that an earlier run left, and `EnterWorktree` is refused or fails
+- **THEN** the worktree and what it holds stay, its run is recorded as ended, and the next `go` for the issue can enter it
+
+#### Scenario: The worktree holds commits that no branch holds
+- **WHEN** the worktree that cannot be entered holds commits that no branch or remote ref holds
+- **THEN** the message says that they need a branch before the next `go` can enter it, not that the next `go` can enter it
+
+#### Scenario: A worktree that another run or a review holds
+- **WHEN** `go-worktree.mjs abandon` is asked for a worktree that `review` or `fix` made, or without the identifier of the run that holds it, or with that of an earlier run, while another session plans, prepares or builds in it
+- **THEN** it is not marked as ended and nothing of that run changes

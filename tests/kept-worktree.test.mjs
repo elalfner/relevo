@@ -7,13 +7,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { claimEndedRun, liveMinutes, realState, reopenRun, runIsOver, writeBuildStart } from '../scripts/lib/build-state.mjs';
+import { claimEndedRun, liveMinutes, realState, reopenRun, runId, runIsOver, writeBuildStart } from '../scripts/lib/build-state.mjs';
 import { deleteBranch } from '../scripts/lib/retry-branch.mjs';
 import { putBack, setAside } from '../scripts/lib/set-aside.mjs';
 import { writeMarker } from '../scripts/lib/worktree-marker.mjs';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { NO_STATE, runLocal } from '../scripts/lib/go-local.mjs';
-import { createWorktree, EXIT, toBase } from '../scripts/lib/go-worktree.mjs';
+import { abandonWorktree, createWorktree, EXIT, toBase } from '../scripts/lib/go-worktree.mjs';
 import { findStranded } from '../scripts/lib/stranded-run.mjs';
 import { issueHash } from '../scripts/lib/issue-hash.mjs';
 import { recordTreeBaseline } from '../scripts/lib/tree-baseline.mjs';
@@ -1922,4 +1922,170 @@ test('Scenario: A later local run makes progress or starts over - a branch that 
   issue.ready();
   issue.local([], { done: 0, fresh: true });
   superseded(issue);
+});
+
+// --- a session that cannot enter the worktree ---
+const abandonIn = (root, id = null) => run(root, 'node', [S('go-worktree.mjs'), 'abandon', '1', ...(id ? ['--run', id] : [])]);
+/** `create`, which answers with the identifier of its run. */
+function created(root) {
+  const made = createIn(root);
+  assert.equal(made.status, 0, made.stderr);
+  return JSON.parse(made.stdout);
+}
+const ended = (root) => existsSync(join(stateDir(root, 1), 'ended.json'));
+/** `abandon` with that identifier marks nothing. */
+function refusedFor(root, id, why = '--run does not name the run that holds it') {
+  const left = abandonIn(root, id);
+  assert.equal(left.status, EXIT.exists, `${id}: ${left.stderr}`);
+  assert.ok(left.stderr.includes(`${worktreePath(root, 1)} is left as it is: ${why}`), left.stderr);
+  assert.equal(ended(root), false, `${id} marked the run`);
+}
+const worktrees = (root) => git(root, 'worktree', 'list').split('\n').length;
+
+/** A files project whose issue 1 is ready. */
+function unentered(name) {
+  const root = repository(name, { files: true });
+  label(root, 'relevo:ready');
+  return { root, kept: worktreePath(root, 1) };
+}
+
+test('Scenario: The session cannot enter a new worktree - it and what it holds stay, and the next go enters it', () => {
+  for (const work of [false, true]) {
+    const { root, kept } = unentered(`unentered-${work}`);
+    const { run: id } = created(root);
+    writeFileSync(join(kept, 'settings.local'), 'ignored\n');
+    if (work) writeFileSync(join(kept, 'notes.txt'), 'mine\n');
+    const left = abandonIn(root, id);
+    assert.equal(left.status, 0, left.stderr);
+    assert.ok(left.stderr.includes(`${kept} is kept and its run is recorded as ended, so the next go can enter it`), left.stderr);
+    assert.equal(worktrees(root), 2);
+    assert.ok(runIsOver(stateDir(root, 1)));
+    const again = createIn(root);
+    assert.equal(again.status, 0, again.stderr);
+    assert.deepEqual([JSON.parse(again.stdout).reused, JSON.parse(again.stdout).stranded], [true, work ? true : undefined]);
+    assert.equal(readFileSync(join(kept, 'settings.local'), 'utf8'), 'ignored\n');
+    if (work) assert.equal(readFileSync(join(kept, 'notes.txt'), 'utf8'), 'mine\n');
+  }
+});
+
+test('Scenario: The session cannot enter a worktree that was there - it and what it holds stay, and the next go enters it', () => {
+  const root = repository('unentered-kept', { files: true });
+  const kept = failedBuild(root, { push: false });
+  writeFileSync(join(kept, 'settings.local'), 'mine\n');
+  writeFileSync(join(kept, 'unsaved.txt'), 'work\n');
+  const entered = created(root);
+  assert.equal(entered.reused, true);
+  assert.equal(createIn(root).status, EXIT.exists, 'entering it cleared the marks that said its run was over');
+  const tip = git(kept, 'rev-parse', 'HEAD');
+  const left = abandonIn(root, entered.run);
+  assert.equal(left.status, 0, left.stderr);
+  assert.match(left.stderr, /is kept and its run is recorded as ended, so the next go can enter it/);
+  assert.equal(git(kept, 'rev-parse', 'HEAD'), tip);
+  assert.equal(readFileSync(join(kept, 'settings.local'), 'utf8'), 'mine\n');
+  assert.equal(readFileSync(join(kept, 'unsaved.txt'), 'utf8'), 'work\n');
+  const again = createIn(root);
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(JSON.parse(again.stdout).reused, true);
+});
+
+test('Scenario: The worktree holds commits that no branch holds - they need a branch before the next go can enter it', () => {
+  const { root, kept } = unentered('unentered-commits');
+  const { run: id } = created(root);
+  commit(kept, 'mine');
+  const tip = git(kept, 'rev-parse', 'HEAD');
+  const left = abandonIn(root, id);
+  assert.equal(left.status, 0, left.stderr);
+  assert.match(left.stderr, /It has commits that no branch holds: they need a branch before the next go can enter it \(git -C "[^"]+" branch <name>\)/);
+  assert.doesNotMatch(left.stderr, /so the next go can enter it/);
+  assert.equal(git(kept, 'rev-parse', 'HEAD'), tip);
+  const refused = createIn(root);
+  assert.equal(refused.status, EXIT.failed, refused.stdout);
+  assert.match(refused.stderr, /it has commits that no branch holds: give them a branch first/);
+  git(kept, 'branch', 'mine');
+  const again = createIn(root);
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(JSON.parse(again.stdout).reused, true);
+  assert.equal(git(root, 'rev-parse', 'mine'), tip);
+});
+
+test('Scenario: The worktree holds commits that no branch holds - when the end cannot be recorded, they get a branch before a removal', () => {
+  const { root, kept } = unentered('unentered-unrecorded');
+  const { run: id } = created(root);
+  commit(kept, 'mine');
+  const runner = { capture: (cmd, args, { cwd }) => git(cwd ?? root, ...args) };
+  const left = abandonWorktree({ issue: 1, run: id, holderOf: runId, runner, release: () => false });
+  assert.equal(left.status, EXIT.failed);
+  assert.match(left.messages.join('\n'), /could not be recorded as ended: give its commits a branch \(git -C "[^"]+" branch <name>\), then remove it with git worktree remove/);
+  assert.ok(existsSync(kept));
+});
+
+test('Scenario: The session cannot enter the worktree - when git cannot read it, the message does not say the next go can enter it', () => {
+  const { root } = unentered('unentered-unread');
+  const { run: id } = created(root);
+  const runner = { capture: (cmd, args, { cwd }) => {
+    if (args[0] === 'for-each-ref') throw Object.assign(new Error('x'), { stderr: 'fatal: bad object HEAD\n' });
+    return git(cwd ?? root, ...args);
+  } };
+  const left = abandonWorktree({ issue: 1, run: id, holderOf: runId, runner });
+  assert.equal(left.status, 0);
+  assert.match(left.messages.join('\n'), /is kept and its run is recorded as ended\. git could not read it: fatal: bad object HEAD$/);
+});
+
+test('Scenario: A worktree that another run or a review holds - a run that is only planning is not marked without its identifier', () => {
+  const { root, kept } = unentered('unentered-planning');
+  const { run: id } = created(root);
+  assert.equal(run(kept, 'node', [S('progress.mjs'), 'phase', 'planning']).status, 0);
+  for (const other of [null, '00000000-0000-0000-0000-000000000000']) refusedFor(root, other);
+  assert.equal(createIn(root).status, EXIT.exists);
+  assert.equal(abandonIn(root, id).status, 0, 'its own run can still abandon it');
+});
+
+test('Scenario: A worktree that another run or a review holds - a later go takes the identifier of the earlier run away', () => {
+  const { root } = unentered('unentered-claimed-again');
+  const first = created(root);
+  assert.equal(abandonIn(root, first.run).status, 0);
+  const second = created(root);
+  assert.equal(second.reused, true);
+  assert.notEqual(second.run, first.run);
+  refusedFor(root, first.run);
+  assert.equal(abandonIn(root, second.run).status, 0);
+});
+
+test('Scenario: A worktree that another run or a review holds - nor while go-local prepares it, new or entered again', async () => {
+  for (const entered of [true, false]) {
+    const { root } = unentered(`unentered-local-${entered}`);
+    const { run: id } = created(root);
+    if (entered) {
+      assert.equal(abandonIn(root, id).status, 0);
+      commit(root, 'newer base');
+    } else git(root, 'worktree', 'remove', '--force', worktreePath(root, 1));
+    let prepared = 0;
+    const r = await localRun(root, { dependencies: () => {
+      prepared += 1;
+      for (const other of [id, null]) refusedFor(root, other);
+      return { status: 'none', messages: [] };
+    } });
+    assert.equal(prepared, 1, r.messages.join('\n'));
+  }
+});
+
+test('Scenario: A worktree that another run or a review holds - one that review or fix made is not marked', () => {
+  const { root, kept } = unentered('unentered-reviewed');
+  const { run: id } = created(root);
+  writeMarker({ repoRoot: root, issue: 1, branch: BRANCH, worktree: kept });
+  refusedFor(root, id, 'review or fix made it');
+});
+
+test('Scenario: The session cannot enter the worktree - one that is not there leaves no run to end', () => {
+  const { root } = unentered('unentered-gone');
+  const left = abandonIn(root);
+  assert.equal(left.status, 0, left.stderr);
+  assert.match(left.stderr, /is not there: there is no run to end/);
+  assert.equal(existsSync(stateDir(root, 1)), false);
+});
+
+test('Scenario: The session cannot enter a new worktree - go abandons it, claims nothing and records no failure', () => {
+  const line = read('skills/go/SKILL.md').split('\n').find((l) => l.startsWith('- Exit 0: it prints'));
+  assert.match(line, /When `EnterWorktree` is refused[^\n]*or fails, build nothing, claim nothing, record no failure on the issue/);
+  assert.match(line, /scripts\/go-worktree\.mjs abandon <issue> --run <id>` with the `run` that `create` printed, show its message \(the worktree stays[^\n]* and stop\./);
 });

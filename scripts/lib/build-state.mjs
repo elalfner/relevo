@@ -2,7 +2,7 @@
 // a local build is kept beside the worktrees" and "The progress of a local build can be read while it runs" of
 // execution-modes. The snapshot is built when somebody looks.
 //
-// Files of the folder written here: `build.json` ({ issue, changeId, startedAt, process }), `ended.json` ({ status, at }),
+// Files of the folder written here: `build.json` ({ issue, changeId, startedAt, process, run }), `ended.json` ({ status, at }),
 // `totals.json` (what the run used) and `snapshot.json` (the last snapshot, written at the end, which keeps the tasks
 // once the worktree is removed). The rest are written by the scripts that already write them.
 
@@ -35,8 +35,8 @@ function writeJson(dir, name, value) {
   }
 }
 
-/** The start of a build; `process` when `go-local.mjs` records its end. Never throws. */
-export const writeBuildStart = (dir, { issue, changeId = null, login = null, process: ownProcess = false, now = Date.now() }) => writeJson(dir, 'build.json', { issue: Number(issue), changeId, startedAt: now, ...(typeof login === 'string' && login ? { login } : {}), ...(ownProcess ? { process: true } : {}) });
+/** The start of a build; `process` when `go-local.mjs` records its end, `run` the identifier of an interactive one. Never throws. */
+export const writeBuildStart = (dir, { issue, changeId = null, login = null, process: ownProcess = false, run = null, now = Date.now() }) => writeJson(dir, 'build.json', { issue: Number(issue), changeId, startedAt: now, ...(typeof login === 'string' && login ? { login } : {}), ...(ownProcess ? { process: true } : {}), ...(run ? { run } : {}) });
 /** Adds the id of the change to what `build.json` holds (an interactive build learns it when it plans). */
 export function writeChangeId(dir, changeId) {
   const current = readJson(dir, 'build.json') ?? {};
@@ -54,6 +54,9 @@ export function runIsOver(dir) {
   return build !== null && build.process !== true && readClass(dir) !== null;
 }
 
+/** The identifier of the run that holds the folder, or null. */
+export const runId = (dir) => readJson(dir, 'build.json')?.run ?? null;
+
 /** Minutes since a run with no recorded end changed its state, if it may be at work (QUIET_MINUTES); else null. */
 export function liveMinutes(dir, now = Date.now()) {
   try {
@@ -64,7 +67,7 @@ export function liveMinutes(dir, now = Date.now()) {
   }
 }
 
-/** Forgets how an earlier run ended, before a new worktree is made. Never throws. */
+/** Forgets an earlier run, how it ended and its identifier, before a worktree is taken. Never throws. */
 export function reopenRun(dir) {
   for (const name of ['class', 'ended.json']) {
     try {
@@ -73,12 +76,14 @@ export function reopenRun(dir) {
       // the folder cannot be written: the run goes on
     }
   }
+  const build = readJson(dir, 'build.json');
+  if (build?.run) writeJson(dir, 'build.json', { ...build, run: undefined });
 }
 
 const CLAIM = 'claim.lock';
 
 /** Takes the state folder of an ended run (`quiet`: of a quiet one), keeping the install baseline. True for one caller only. */
-export function claimEndedRun(dir, { issue, quiet = false, now = Date.now() }) {
+export function claimEndedRun(dir, { issue, quiet = false, run = null, now = Date.now() }) {
   const lock = join(dir, CLAIM);
   try {
     if (quiet) mkdirSync(dir, { recursive: true });
@@ -91,7 +96,7 @@ export function claimEndedRun(dir, { issue, quiet = false, now = Date.now() }) {
     for (const name of readdirSync(dir)) {
       if (name !== CLAIM && name !== BASELINE_FILE) rmSync(join(dir, name), { recursive: true, force: true });
     }
-    writeBuildStart(dir, { issue });
+    writeBuildStart(dir, { issue, run });
     return true;
   } catch {
     return false;

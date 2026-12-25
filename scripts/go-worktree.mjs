@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The worktree of an interactive `go` in Claude Code. Usage:
-//   node scripts/go-worktree.mjs create <issue> [--config relevo.yml]   prints {"worktree","base","state"} as JSON (`reused: true` for a kept one)
+//   node scripts/go-worktree.mjs create <issue> [--config relevo.yml]   prints {"worktree","base","state","run"} as JSON (`reused: true` for a kept one)
 //   node scripts/go-worktree.mjs remove <issue>
+//   node scripts/go-worktree.mjs abandon <issue> --run <run>   the session could not enter it: ends that run, removes nothing
 //   exit 0: done   1: git failed   2: bad usage   3: the worktree of the issue already exists   4: already in a linked worktree
 //   5: the dependencies could not be installed   6: `worktree.setup` failed (both remove a new worktree and say why)
 // The skill reads exit 3 and 5 as "stop" and exit 4 as "build where you are".
@@ -9,24 +10,26 @@
 // A new worktree gets its platform's dependencies first (lib/install-deps.mjs).
 
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, unlinkSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './lib/config.mjs';
-import { createWorktree, EXIT, removeWorktree } from './lib/go-worktree.mjs';
+import { abandonWorktree, createWorktree, EXIT, removeWorktree } from './lib/go-worktree.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
 import { prepareDependencies } from './lib/install-deps.mjs';
 import { setupWorktree } from './lib/worktree-setup.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { recordTreeBaseline } from './lib/tree-baseline.mjs';
 import { resetStateDir } from './lib/worktree-path.mjs';
-import { claimEndedRun, reopenRun, writeBuildEnd, writeBuildStart } from './lib/build-state.mjs';
+import { claimEndedRun, reopenRun, runId, writeBuildEnd, writeBuildStart } from './lib/build-state.mjs';
 import { findStranded } from './lib/stranded-run.mjs';
 import { keptRecovery } from './lib/recovery-facts.mjs';
 
 const args = process.argv.slice(2);
 const [command, issue] = args;
 const configAt = args.indexOf('--config');
+const runAt = args.indexOf('--run');
 const fail = (message, code = EXIT.usage) => {
   console.error(message);
   process.exit(code);
@@ -51,8 +54,10 @@ if (command === 'create') {
     const file = p.startsWith('/') ? p : resolve(dirname(configPath), p);
     return existsSync(file) ? readFileSync(file, 'utf8') : null;
   };
+  // Only the session that is answered with it can abandon this run.
+  const run = randomUUID();
   result = createWorktree({ issue, config: loaded.config, runner, exists: existsSync,
-    claim: ({ state }) => claimEndedRun(state, { issue }),
+    claim: ({ state }) => claimEndedRun(state, { issue, run }),
     labelsOf: () => loadTracker({ configPath }).tracker.issueGet(issue, 'labels').labels,
     stranded: ({ worktree }) => findStranded({ issue: Number(issue), configPath })?.worktree === worktree,
     recovery: () => keptRecovery({ issue, config: loaded.config, configPath }),
@@ -68,12 +73,14 @@ if (command === 'create') {
     setup: ({ worktree, mainPath }) => setupWorktree({ config: loaded.config, worktree, mainPath, runner: setupRunner, exists: existsSync }),
     baseline: recordTreeBaseline,
     // The state folder of an interactive build starts here, with its issue and its start, as a local build's does.
-    prepareState: (dir) => resetStateDir(dir) && writeBuildStart(dir, { issue }) });
-  if (result.status === EXIT.ok) console.log(JSON.stringify({ worktree: result.worktree, base: result.base, state: result.state, reused: result.reused, stranded: result.stranded }));
+    prepareState: (dir) => resetStateDir(dir) && writeBuildStart(dir, { issue, run }) });
+  if (result.status === EXIT.ok) console.log(JSON.stringify({ worktree: result.worktree, base: result.base, state: result.state, run, reused: result.reused, stranded: result.stranded }));
 } else if (command === 'remove') {
   result = removeWorktree({ issue, runner, exists: existsSync });
+} else if (command === 'abandon') {
+  result = abandonWorktree({ issue, run: runAt === -1 ? null : args[runAt + 1], runner, exists: existsSync, holderOf: runId, release: (state) => writeBuildEnd(state, { status: 1 }) });
 } else {
-  fail('usage: go-worktree.mjs create|remove <issue>');
+  fail('usage: go-worktree.mjs create|remove <issue>, or abandon <issue> --run <run>');
 }
 result.messages.forEach((m) => console.error(m));
 process.exit(result.status);

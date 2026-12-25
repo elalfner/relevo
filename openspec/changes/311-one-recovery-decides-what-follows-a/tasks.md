@@ -138,3 +138,14 @@
 - [x] 21.1 The build_failed comment of a run stopped at a limit says that QA did not judge the work only when no lens gave a verdict in the run, and the run gives the comment what it needs to know that, in every path that takes this reason
 - [x] 21.2 GLOSSARY.md, Resume: add that uncommitted work kept in a worktree is continued with a changed text once that text is approved
 - [x] 21.3 Test: regression tests for a limit stop after a rejection and after a pass, and for the glossary sentence
+
+## 22. Review corrections [Iteration 19]
+
+- [x] 22.1 An interactive go that cannot enter the worktree of the issue (EnterWorktree refused or failed) builds nothing and records no failure; it removes a worktree that this run made when nothing would be lost, records the run as ended on one it keeps, and says which; also on the other paths of go that leave a worktree behind before the run starts, if any
+- [x] 22.2 CHANGELOG.md, entry of #311: say that --resume on an issue that is not a failed build builds nothing and says that only an open issue labelled build-failed can be resumed, where before it started a normal build of a ready issue
+- [x] 22.3 Test: regression test for a worktree left by a session that could not enter it, which the next go can use
+
+## 23. Review corrections [Iteration 20]
+
+- [x] 23.1 go-worktree.mjs abandon never removes a worktree: it records the run as ended, unless review or fix made the worktree or its run is still going; remove the code that only served the removal (the made flag, the prepared-tree record and their tests); the skill text and the CHANGELOG say the worktree stays; keep the CHANGELOG sentence about --resume
+- [x] 23.2 Test: regression tests that abandon leaves the worktree and what it holds and that the next go can enter it
