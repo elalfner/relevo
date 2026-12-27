@@ -183,3 +183,34 @@
 
 - [x] 28.1 time-guard.mjs reads its own files without the restricted-path guard, so no error of it ends the process or denies a tool call; the changelog names that a .relevo-worktrees folder that is a link to another name does not carry the list to later steps
 - [x] 28.2 Test: the hook exits 0 with a damaged record, in a worktree and with RELEVO_PROGRESS_DIR set
+
+## 29. Review corrections [Iteration 26]
+
+- [x] 29.1 The state folder of a worktree is found when .relevo-worktrees is a link to a folder with another name, by every step, the checkpoint and the rescue; CHANGELOG, docs/execution.md and .es.md drop the limit (replaced by section 31)
+- [x] 29.2 With a damaged record, scripts that never fail a run print their documented cannot-decide answer, and checks refuse with one clean message and an exit code that means neither findings nor still running
+- [x] 29.3 Test: regression tests for both, in the linked layout and with a damaged record
+
+## 30. Review corrections [Iteration 27]
+
+- [x] 30.1 go-worktree create and go-local stop, removing nothing, when the record cannot be found from the real folder of the worktree; remove the lookup through a link and its callers' changes; CHANGELOG and docs in both languages say this (replaced by section 31)
+- [x] 30.2 Test: the four link layouts stop and commit nothing; a link that keeps the name goes on (replaced by section 31)
+
+## 31. Review corrections [Iteration 28]
+
+- [x] 31.1 Write the state folder of a worktree in its git data on create and every entry, and have every reader use it; remove the link check and its message; CHANGELOG and docs in both languages say links work
+- [x] 31.2 Test: every link layout, a session inside, submodule and separate git folder commit nothing restricted; a missing written place stops
+
+## 32. Review corrections [Iteration 29]
+
+- [x] 32.1 create asks for a damaged record before reading it; create and go-local record the list and write the place before git writes the files of a new worktree (worktree add without checkout, then checkout) (the checkout part is undone by section 33)
+- [x] 32.2 (the checkout cases are undone by section 33) Test: a damaged record with no worktree; go-local cut in its setup and create and go-local cut during the checkout, with and without a link
+
+## 33. Review corrections [Iteration 30]
+
+- [x] 33.1 (create recording before the add is undone by section 34) A new worktree is made by one git worktree add with its checkout again, without signal holding; the list is still recorded before it; CHANGELOG and docs state the limit of a run killed during the checkout
+- [x] 33.2 Test: the run cut during the install and the damaged record cases still hold
+
+## 34. Review corrections [Iteration 31]
+
+- [x] 34.1 create records nothing before git worktree add, and the status filter for a folder without a build record is removed; a worktree left by a failing add still gets its list and its place; CHANGELOG and docs widen the stated limit for create
+- [x] 34.2 Test: a failing post-checkout hook leaves list and place, with and without a link, for both commands

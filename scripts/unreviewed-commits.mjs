@@ -15,7 +15,7 @@ import { lastApprovedCommit } from './lib/qa-commit.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { unreviewedCommits } from './lib/unreviewed-commits.mjs';
 
-neverFails();
+neverFails(() => console.log(JSON.stringify({ run: true, reason: 'no-record', commits: [] })));
 
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i === -1 ? undefined : process.argv[i + 1]; };
 const fail = (message) => { console.error(message); process.exit(2); };

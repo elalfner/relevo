@@ -19,8 +19,7 @@ import { loadConfig } from './lib/config.mjs';
 import { conflictHandoff } from './lib/conflict-handoff.mjs';
 import { platformFolders } from './lib/protected-paths.mjs';
 import { restrictedListFromText } from './lib/restricted-paths.mjs';
-import { withRunList } from './lib/run-list.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { readFileSync, runList } from './lib/guarded-fs.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (name) => {
@@ -43,7 +42,7 @@ if (argv.includes('--handoff')) {
     allow,
     rulesFile: loaded.ok ? loaded.config.qa.rules_from : null,
     platformPaths: loaded.ok ? platformFolders(loaded.config.platforms) : [],
-    restricted: withRunList(restrictedListFromText(text)),
+    restricted: runList(restrictedListFromText(text)),
   });
   console.log(JSON.stringify(result));
   process.exit(result.ok ? 0 : 1);

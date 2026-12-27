@@ -16,7 +16,7 @@ import { currentPhase, readAnnouncement, readTreeFacts } from './progress.mjs';
 import { readLedger } from './run-budget.mjs';
 import { BASELINE_FILE } from './tree-baseline.mjs';
 import { REUSED_FILE } from './worktree-guard.mjs';
-import { resetStateDir } from './worktree-path.mjs';
+import { OWNER_FILE, resetStateDir } from './worktree-path.mjs';
 
 const readJson = (dir, name) => {
   try {
@@ -84,7 +84,7 @@ export function reopenRun(dir) {
 
 const CLAIM = 'claim.lock';
 
-/** Takes the state folder of an ended run (`quiet`: of a quiet one), keeping the install baseline and the restricted list. True for one caller only. */
+/** Takes the state folder of an ended run (`quiet`: of a quiet one), keeping the install baseline, the restricted list and its owner. True for one caller only. */
 export function claimEndedRun(dir, { issue, quiet = false, run = null, now = Date.now() }) {
   const lock = join(dir, CLAIM);
   try {
@@ -96,7 +96,7 @@ export function claimEndedRun(dir, { issue, quiet = false, run = null, now = Dat
   try {
     if (quiet ? liveMinutes(dir, now) !== null : !runIsOver(dir)) return false;
     for (const name of readdirSync(dir)) {
-      if (![CLAIM, BASELINE_FILE, RUN_LIST_FILE].includes(name)) rmSync(join(dir, name), { recursive: true, force: true });
+      if (![CLAIM, BASELINE_FILE, RUN_LIST_FILE, OWNER_FILE].includes(name)) rmSync(join(dir, name), { recursive: true, force: true });
     }
     writeBuildStart(dir, { issue, run });
     writeFileSync(join(dir, REUSED_FILE), '');
@@ -112,7 +112,7 @@ export function claimEndedRun(dir, { issue, quiet = false, run = null, now = Dat
 function newestChange(dir) {
   let newest = null;
   for (const name of readdirSync(dir)) {
-    if (name.endsWith('.tmp') || name === 'snapshot.json' || name === CLAIM) continue;
+    if (name.endsWith('.tmp') || name === 'snapshot.json' || name === OWNER_FILE || name === CLAIM) continue;
     try {
       const at = statSync(join(dir, name)).mtimeMs;
       if (newest === null || at > newest) newest = at;

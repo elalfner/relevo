@@ -18,11 +18,10 @@ import { intentToAdd } from './lib/intent-to-add.mjs';
 import { appendAttempt, attemptOf } from './lib/qa-record.mjs';
 import { checkKey, currentDiff, treeHash, ensureExcluded, gitIn, readStore, recordResult, resolveContext, reusable } from './lib/check-store.mjs';
 import { checkRestricted, formatRestricted, restrictedInDiff, restrictedListFromText } from './lib/restricted-paths.mjs';
-import { withRunList } from './lib/run-list.mjs';
 import { formatFindings } from './lib/scan.mjs';
 import { EXCEPTIONS_FILE, formatExceptionReport, scanWithExceptions } from './lib/scan-exceptions.mjs';
 import { EXIT, RECEIPT_DIR, RECEIPT_FILE, buildReceipt, couldNotStart, overallStatus, toolOf } from './lib/validation-gate.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { readFileSync, runList } from './lib/guarded-fs.mjs';
 
 const argv = process.argv.slice(2);
 const has = (n) => argv.includes(`--${n}`);
@@ -36,7 +35,7 @@ if (!ctx.ok) bad(ctx.error);
 const { platform, profile, root, configPath } = ctx;
 
 const git = (args) => gitIn(root, args);
-const list = withRunList(restrictedListFromText(readFileSync(configPath, 'utf8')));
+const list = runList(restrictedListFromText(readFileSync(configPath, 'utf8')));
 
 try {
   const files = (opt('files') ?? '').split(',').map((s) => s.trim()).filter(Boolean);

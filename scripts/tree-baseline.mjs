@@ -15,10 +15,9 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { restrictedListFromText } from './lib/restricted-paths.mjs';
-import { withRunList } from './lib/run-list.mjs';
 import { changedSince, loadBaseline, saveBaseline, takeBaseline } from './lib/tree-baseline.mjs';
 import { statusPaths } from './lib/rescue-work.mjs';
-import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync, runList } from './lib/guarded-fs.mjs';
 
 neverFails();
 
@@ -30,7 +29,7 @@ try {
       const git = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
       const path = resolve('relevo.yml');
       const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
-      const baseline = takeBaseline(git, withRunList(restrictedListFromText(text)));
+      const baseline = takeBaseline(git, runList(restrictedListFromText(text)));
       saveBaseline(dir, baseline);
       console.log(JSON.stringify({ recorded: Object.keys(baseline).length }));
     }
@@ -39,7 +38,7 @@ try {
     const git = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
     const path = resolve('relevo.yml');
     const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
-    const restricted = withRunList(restrictedListFromText(text), dir);
+    const restricted = runList(restrictedListFromText(text), dir);
     const baseline = loadBaseline(dir);
     const paths = statusPaths(git(['status', '--porcelain=v1', '-z', '--untracked-files=all']));
     const mine = new Set(changedSince(paths, baseline, git, restricted));

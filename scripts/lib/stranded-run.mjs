@@ -10,7 +10,7 @@ import { readFileSync } from './guarded-fs.mjs';
 import { platformFolders } from './protected-paths.mjs';
 import { restrictedListFromText } from './restricted-paths.mjs';
 import { changedPaths } from './rescue-work.mjs';
-import { assessStranded, baselineOf, keptWorktree, rootOfWorktree } from './stranded-work.mjs';
+import { assessStranded, baselineOf, homeOf, keptWorktree } from './stranded-work.mjs';
 import { changedSince, restrictedIn } from './tree-baseline.mjs';
 import { isWorktreeOf, notAWorktree } from './worktree-guard.mjs';
 
@@ -39,7 +39,7 @@ function rulesOf(configPath) {
 export function findStranded({ issue, cwd = process.cwd(), configPath = 'relevo.yml', exists = existsSync, worktree: used = null }) {
   let found;
   try {
-    if (used) found = exists(used) ? { worktree: used, root: rootOfWorktree(used, issue) } : null;
+    if (used) found = exists(used) ? { worktree: used, root: homeOf(used, issue) } : null;
     else found = keptWorktree({ git: real(cwd), issue, exists });
   } catch {
     return null;
@@ -50,7 +50,7 @@ export function findStranded({ issue, cwd = process.cwd(), configPath = 'relevo.
   try {
     const git = real(worktree);
     const { restricted, base } = rulesOf(configPath);
-    const paths = changedSince(changedPaths(git(['status', '--porcelain=v1', '-z', '--untracked-files=all'])), baselineOf(root, issue), git, restrictedIn(worktree, restricted));
+    const paths = changedSince(changedPaths(git(['status', '--porcelain=v1', '-z', '--untracked-files=all'])), baselineOf(root, issue, worktree), git, restrictedIn(worktree, restricted));
     if (paths.length === 0) return null;
     const draft = paths.every((p) => p.startsWith(`openspec/changes/${issue}-`)) && git(['rev-list', '--count', `${base}..HEAD`]).trim() === '0';
     return { worktree, root, draft };
@@ -63,9 +63,15 @@ export function findStranded({ issue, cwd = process.cwd(), configPath = 'relevo.
 export function assessKept({ issue, config, found, decision, configPath = 'relevo.yml' }) {
   if (found.foreign) return { state: 'refuse', message: `#${issue} cannot be resumed: ${notAWorktree(found.worktree)}` };
   const { restricted, rulesFile, platformPaths } = rulesOf(configPath);
+  let list;
+  try {
+    list = restrictedIn(found.worktree, restricted);
+  } catch (error) {
+    return { state: 'refuse', message: `#${issue} cannot be resumed: ${error.message}` };
+  }
   return assessStranded({
     git: real(found.worktree), issue, base: config.branches.base, local: localRefs(config),
     allow: decision?.allow_paths ?? [], within: decision?.path ?? null, change: decision?.change_id ?? null,
-    rulesFile, platformPaths, restricted: restrictedIn(found.worktree, restricted), baseline: baselineOf(found.root, issue),
+    rulesFile, platformPaths, restricted: list, baseline: baselineOf(found.root, issue, found.worktree),
   });
 }

@@ -13,7 +13,7 @@ import { loadConfig } from './lib/config.mjs';
 import { readTokens, renderTokens } from './lib/design-tokens.mjs';
 import { MAX_BYTES, MAX_FILES, detectCandidates, filesFor } from './lib/design-token-files.mjs';
 import { isRestricted, restrictedListFromText } from './lib/restricted-paths.mjs';
-import { withRunList } from './lib/run-list.mjs';
+import { runList } from './lib/guarded-fs.mjs';
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -34,7 +34,7 @@ if (existsSync(configPath)) {
   if (!loaded.ok) fail(`relevo.yml is invalid:\n${loaded.errors.map((e) => `  ${e.message}`).join('\n')}`);
   config = loaded.config;
 }
-const restricted = withRunList(restrictedListFromText(configText));
+const restricted = runList(restrictedListFromText(configText));
 
 function walk(dir, out = []) {
   readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).forEach((e) => {

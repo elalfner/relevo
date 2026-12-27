@@ -8,14 +8,14 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { baseRef, localRefs } from './base-ref.mjs';
-import { stateDir, worktreePath } from './worktree-path.mjs';
+import { placeIn, stateDir, stateOf, worktreePath, writePlace } from './worktree-path.mjs';
 import { clearMarker, readMarker } from './worktree-marker.mjs';
 import { resolveLabelNames } from './labels.mjs';
 import { staysPut } from './recovery.mjs';
 import { restrictedList } from './restricted-paths.mjs';
 import { quote } from './resume-check.mjs';
 import { putBack, setAside } from './set-aside.mjs';
-import { keptWorktree } from './stranded-work.mjs';
+import { keptWorktree, rootOfWorktree } from './stranded-work.mjs';
 import { recordProblem } from './run-list.mjs';
 import { heldPaths, loadBaseline, restoreLeftovers, restrictedIn, saveBaseline } from './tree-baseline.mjs';
 import { isWorktreeOf, keptBecause, notAWorktree, onARef, removal } from './worktree-guard.mjs';
@@ -73,12 +73,12 @@ const restrictedAt = (config, worktree) => restrictedIn(worktree, restrictedList
 
 // What the install rewrote is not work of the person, and it would stop a switch.
 const restoreInstalled = ({ git, home, worktree, issue, restricted }) =>
-  restoreLeftovers((args) => git(args, worktree), loadBaseline(stateDir(home, issue)), restricted);
+  restoreLeftovers((args) => git(args, worktree), loadBaseline(stateOf(home, issue)), restricted);
 
 // What the person holds in a worktree before it is prepared again (`heldPaths`); null when it cannot be told.
 export function heldBefore({ config, git, home, worktree, issue }) {
   try {
-    return heldPaths((args) => git(args, worktree), loadBaseline(stateDir(home, issue)), restrictedAt(config, worktree));
+    return heldPaths((args) => git(args, worktree), loadBaseline(stateOf(home, issue)), restrictedAt(config, worktree));
   } catch {
     return null;
   }
@@ -149,12 +149,12 @@ const backupsOf = (entries) => [...new Set(entries.map((entry) => entry.backup))
 const stayAside = (kept) => (kept.length > 0 ? `\nNot put back, because something else is in the way: ${listOf(kept)}, in ${backupsOf(kept)}` : '');
 
 const makeRoom = ({ git, home, worktree, issue, restricted, ref, moved, ignored }) =>
-  setAside({ git: (args) => git(args, worktree), ref, moved, restricted, baseline: loadBaseline(stateDir(home, issue)), ignored });
+  setAside({ git: (args) => git(args, worktree), ref, moved, restricted, baseline: loadBaseline(stateOf(home, issue)), ignored });
 
 // What was moved aside is tracked now: what is written there afterwards is work. Returns what to say.
 function forget({ home, issue, moved }) {
   if (moved.length === 0) return [];
-  const state = stateDir(home, issue);
+  const state = stateOf(home, issue);
   const gone = new Set(moved.map((entry) => entry.path));
   saveBaseline(state, Object.fromEntries(Object.entries(loadBaseline(state)).filter(([path]) => !gone.has(path))));
   return [`moved aside and not deleted: ${listOf(moved)}. The backup is in ${backupsOf(moved)}`];
@@ -205,6 +205,13 @@ export function createWorktree({ issue, config, runner, exists = () => false, cl
   const ctx = context(issue, runner);
   if (ctx.early) return ctx.early;
   if (ctx.linked) {
+    // A session opened in the worktree of a build: the list of its run is recorded with what that worktree already holds.
+    const root = rootOfWorktree(ctx.repoRoot, issue);
+    const state = placeIn(ctx.repoRoot) ?? (root ? stateDir(root, issue) : null);
+    const damaged = state && recordProblem(state);
+    if (damaged) return fail(EXIT.failed, `${ctx.repoRoot} is left as it is: ${damaged}`);
+    const unwritten = state && exists(state) ? (unrecorded(restrict, state, restrictedList(config), ctx.repoRoot) ? notRecorded(state) : writePlace(ctx.repoRoot, state)) : null;
+    if (unwritten) return fail(EXIT.failed, unwritten);
     return fail(EXIT.linked, 'this session is already in a linked worktree: build here, no worktree is made');
   }
   const base = config.branches.base;
@@ -222,7 +229,7 @@ export function createWorktree({ issue, config, runner, exists = () => false, cl
     const git = gitOf(runner);
     // Before anything reads through it: git would answer with the repository around a folder that lost its link.
     if (!isWorktreeOf({ git, worktree, repoRoot: ctx.repoRoot })) return { status: EXIT.exists, worktree, messages: [notAWorktree(worktree)] };
-    const state = stateDir(home, issue);
+    const state = stateOf(home, issue);
     // Before anything is judged by the list: without its record it would be judged by less.
     const damaged = recordProblem(state);
     if (damaged) return { status: EXIT.failed, worktree, messages: [`${worktree} is left as it is: ${damaged}`] };
@@ -230,9 +237,11 @@ export function createWorktree({ issue, config, runner, exists = () => false, cl
     const next = mine ? recovery({ worktree }) : null;
     if (staysPut(next?.kind)) return { status: EXIT.exists, worktree, messages: [`${worktree} is left as it is. ${next.line}${startOver(worktree)}`] };
     if (mine && claim({ state })) {
-      if (unrecorded(restrict, state, restrictedList(config), worktree)) {
+      // Written before anything inside the worktree is read, so that every step finds the record.
+      const unwritten = unrecorded(restrict, state, restrictedList(config), worktree) ? notRecorded(state) : writePlace(worktree, state);
+      if (unwritten) {
         release(state);
-        return { status: EXIT.failed, worktree, messages: [`${worktree} is left as it is: ${notRecorded(state)}`] };
+        return { status: EXIT.failed, worktree, messages: [`${worktree} is left as it is: ${unwritten}`] };
       }
       const kept = stranded({ worktree });
       let moved = null;
@@ -273,7 +282,8 @@ export function createWorktree({ issue, config, runner, exists = () => false, cl
     };
   }
   // Before anything slow: no second run may take this worktree meanwhile.
-  reopen(stateDir(ctx.repoRoot, issue));
+  const state = stateDir(ctx.repoRoot, issue);
+  reopen(state);
   try {
     // A folder deleted by hand leaves a registration that fails `worktree add`.
     runner.capture('git', ['worktree', 'prune'], { cwd: ctx.repoRoot });
@@ -281,7 +291,11 @@ export function createWorktree({ issue, config, runner, exists = () => false, cl
     runner.capture('git', ['worktree', 'add', '--detach', worktree, baseRef(config, base)], { cwd: ctx.repoRoot });
     clearMarker({ repoRoot: ctx.repoRoot, issue });
   } catch (err) {
-    return fail(EXIT.failed, `could not prepare the worktree: ${firstLine(err)}`);
+    // A failing `post-checkout` hook leaves the new worktree: it gets its list and its place too.
+    const left = exists(worktree)
+      ? [recordProblem(state) ?? (unrecorded(restrict, state, restrictedList(config), worktree) ? notRecorded(state) : null), writePlace(worktree, state)]
+      : [];
+    return fail(EXIT.failed, [`could not prepare the worktree: ${firstLine(err)}`, ...left.filter(Boolean)].join('\n'));
   }
   // Nothing was built in a new worktree that cannot be prepared, so it goes.
   const drop = (status, messages) => {
@@ -292,14 +306,23 @@ export function createWorktree({ issue, config, runner, exists = () => false, cl
     }
     return { status, worktree: null, messages };
   };
+  // Before anything slow, so that a run cut from here on leaves the list and the place.
+  // A damaged record of an earlier build does not stop this one: the new state folder below empties it.
+  if (!recordProblem(state) && unrecorded(restrict, state, restrictedList(config), worktree)) return drop(EXIT.failed, [notRecorded(state)]);
+  const unplaced = writePlace(worktree, state);
+  if (unplaced) return drop(EXIT.failed, [unplaced]);
   const deps = dependencies({ issue, worktree });
   if (deps.status === 'stop') return drop(EXIT.install, deps.messages);
   // The optional setup command; a failure leaves nothing behind.
   const set = setup({ worktree, mainPath: ctx.repoRoot });
   if (set.status === 'stop') return drop(EXIT.setup, set.messages);
-  const state = stateDir(ctx.repoRoot, issue);
   const ready = prepareState(state) ? state : null;
-  if (unrecorded(restrict, state, restrictedList(config), worktree)) return drop(EXIT.failed, [notRecorded(state)]);
+  // The new state folder is empty.
+  const unwritten = unrecorded(restrict, state, restrictedList(config), worktree) ? notRecorded(state) : writePlace(worktree, state);
+  if (unwritten) {
+    if (ready) release(state);
+    return drop(EXIT.failed, [unwritten]);
+  }
   if (ready && (deps.status === 'installed' || set.status === 'ok')) keepBaseline(ready);
   return { status: EXIT.ok, worktree, base, state: ready, messages: [...deps.messages, ...set.messages] };
 }
@@ -317,7 +340,7 @@ export function abandonWorktree({ issue, run = null, runner, exists = () => true
   const { home, worktree } = locate({ ctx, issue, runner, exists });
   const say = (status, message) => ({ status, worktree, messages: [message] });
   if (!exists(worktree)) return say(EXIT.ok, `${worktree} is not there: there is no run to end`);
-  const state = stateDir(home, issue);
+  const state = stateOf(home, issue);
   const held = readMarker({ repoRoot: home, issue }) ? 'review or fix made it' : run && holderOf(state) === run ? null : '--run does not name the run that holds it';
   if (held) return say(EXIT.exists, `${worktree} is left as it is: ${held}`);
   if (!isWorktreeOf({ git: gitOf(runner), worktree, repoRoot: ctx.repoRoot })) {

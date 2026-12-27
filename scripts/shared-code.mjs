@@ -11,13 +11,12 @@ import { join, resolve } from 'node:path';
 import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 import { sharedFiles, sharedLine } from './lib/shared-code.mjs';
 
-neverFails();
-
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
   return i === -1 ? undefined : process.argv[i + 1];
 };
 const base = arg('base');
+neverFails((why) => console.log(JSON.stringify({ base, shared: [], line: '', notes: [`${why}, so the shared code was not listed`] })));
 if (!base) {
   console.error('usage: shared-code.mjs --base <branch> [--repo-root <folder>] [--shared <globs, comma separated>]');
   process.exit(2);

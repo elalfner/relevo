@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { claimEndedRun, liveMinutes, realState, reopenRun, runId, runIsOver, writeBuildStart } from '../scripts/lib/build-state.mjs';
@@ -19,7 +19,7 @@ import { issueHash } from '../scripts/lib/issue-hash.mjs';
 import { recordTreeBaseline } from '../scripts/lib/tree-baseline.mjs';
 import { setupWorktree } from '../scripts/lib/worktree-setup.mjs';
 import { DEFAULT_CHECKS } from '../scripts/lib/preflight.mjs';
-import { stateDir, worktreePath } from '../scripts/lib/worktree-path.mjs';
+import { progressDir, stateDir, worktreePath, writePlace } from '../scripts/lib/worktree-path.mjs';
 
 const { config } = loadConfig('limits:\n  run_max_cost: 5\n');
 const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
@@ -2947,3 +2947,365 @@ test('Scenario: The record of the list cannot be read - a kept worktree is not b
     assert.equal(readFileSync(join(stateDir(from, 1), 'restricted.json'), 'utf8'), '["vault.t', 'not overwritten');
   }
 });
+
+// --- the place of the record, written in the data git keeps for the worktree ---
+
+const LINK_DIR = process.platform === 'win32' ? 'junction' : 'dir';
+/** Makes `path` a link to `target`, which takes what was at `path`. */
+function linkAway(path, target) {
+  mkdirSync(dirname(target), { recursive: true });
+  renameSync(path, target);
+  symlinkSync(target, path, LINK_DIR);
+}
+const placeFile = (worktree) => join(git(worktree, 'rev-parse', '--absolute-git-dir'), 'relevo-state');
+const COMMIT = `node "${S('commit-change.mjs')}" --message m -- vault.txt`;
+const commits = (from) => git(from, 'log', '--all', '--format=%H', '--', 'vault.txt');
+const failedLabel = (from) => assert.equal(run(from, 'node', [S('tracker.mjs'), 'state-set', '1', '--add', 'relevo:build-failed', '--remove', 'relevo:ready,relevo:building,relevo:local']).status, 0);
+/** A kept worktree on the branch, with a file that only the `relevo.yml` of the folder that made it restricts. */
+function restrictedBuild(name, kind) {
+  const from = ready(name, kind);
+  appendFileSync(join(from, 'relevo.yml'), 'restricted_paths: [vault.txt]\n');
+  const kept = worktreePath(from, 1);
+  // In a linked worktree `create` makes none, so a local build makes it there.
+  const made = kind === 'linked' ? goLocal(from, [], { WORK: 'echo x > work.txt' }) : createIn(from);
+  assert.equal(made.status, 0, made.stderr);
+  git(kept, 'switch', '-q', '-c', BRANCH);
+  put(kept, { 'vault.txt': 'secret\n', 'work.txt': 'mine\n' });
+  endRun(kept);
+  rmSync(join(kept, 'ran.local'), { force: true });
+  return { from, kept };
+}
+
+const LINKS = [
+  ['all-renamed', (from, kept) => [dirname(kept), join(dirname(from), 'disk')]],
+  ['all-inside', (from, kept) => [dirname(kept), join(from, 'in.local', '.relevo-worktrees')]],
+  ['all-same-name', (from, kept) => [dirname(kept), join(dirname(from), 'disk', '.relevo-worktrees')]],
+  ['one-renamed', (from, kept) => [kept, join(dirname(from), 'disk', 'elsewhere')]],
+  ['one-inside', (from, kept) => [kept, join(from, 'in.local', '.relevo-worktrees', 'held')]],
+  ['one-same-name', (from, kept) => [kept, join(dirname(from), 'disk', '.relevo-worktrees', basename(kept))]],
+];
+
+for (const [name, link] of LINKS) {
+  for (const kind of LAYOUTS) {
+    test(`Scenario: A worktree behind a link - ${name}, ${kind}: every step finds the list and nothing commits the restricted file`, () => {
+      const { from, kept } = restrictedBuild(`place-${name}`, kind);
+      const file = placeFile(kept);
+      const written = readFileSync(file, 'utf8');
+      assert.equal(written, stateDir(from, 1), 'as the starting folder names it');
+      linkAway(...link(from, kept));
+      const real = realpathSync(kept);
+      git(from, 'worktree', 'repair', real);
+
+      // A session opened inside.
+      const inside = createIn(real);
+      assert.equal(inside.status, EXIT.linked, inside.stderr);
+      const agent = run(real, 'sh', ['-c', COMMIT]);
+      assert.match(agent.stdout + agent.stderr, /vault\.txt {2}restricted file in the diff/);
+      const rescued = run(real, 'node', [S('rescue-local.mjs'), '1', '--config', join(from, 'relevo.yml')]);
+      assert.match(JSON.parse(rescued.stdout).detail, /restricted file vault\.txt/, rescued.stdout);
+      const decision = Buffer.from(JSON.stringify({ issue: 1, branch: BRANCH, base: 'main', change_id: '1-counter', path: '.', allow_paths: [], issue_hash: 'h' })).toString('base64');
+      const adopted = run(real, 'node', [S('adopt-stranded.mjs'), '--decision', decision, '--config', join(real, 'relevo.yml')]);
+      assert.match(adopted.stdout, /vault\.txt/, adopted.stdout + adopted.stderr);
+      assert.equal(commits(from), '');
+
+      // From every folder of the clone that can resume it.
+      for (const folder of kind === 'linked' ? [from, join(dirname(from), 'shop')] : [from]) {
+        failedLabel(folder);
+        const resumed = goLocal(folder, ['--resume'], { WORK: 'echo x > ran.local' });
+        assert.match(resumed.stdout + resumed.stderr, /restricted file vault\.txt/);
+        assert.equal(commits(from), '');
+      }
+      rmSync(join(real, 'vault.txt'));
+      const folder = kind === 'linked' ? join(dirname(from), 'shop') : from;
+      failedLabel(folder);
+      const built = goLocal(folder, ['--resume'], { WORK: `echo secret > vault.txt; ${COMMIT} >&2` });
+      assert.match(built.stdout + built.stderr, /vault\.txt {2}restricted file in the diff/);
+      assert.equal(commits(from), '');
+      assert.equal(readFileSync(file, 'utf8'), written, 'what was written stays');
+    });
+  }
+}
+
+for (const [name, spoil] of [
+  ['the folder is not there', (file) => rmSync(readFileSync(file, 'utf8'), { recursive: true })],
+  ['the folder is a file', (file) => {
+    const state = readFileSync(file, 'utf8');
+    rmSync(state, { recursive: true });
+    writeFileSync(state, '');
+  }],
+  ['what is written is no path', (file) => writeFileSync(file, '')],
+  ['what is written cannot be read', (file) => {
+    rmSync(file);
+    mkdirSync(file);
+  }],
+]) {
+  test(`Scenario: The written place is gone - ${name}: every step stops and names it`, () => {
+    const { from, kept } = restrictedBuild(`gone-${name.replaceAll(' ', '-')}`, 'main');
+    const file = placeFile(kept);
+    const state = stateDir(from, 1);
+    spoil(file);
+    const tips = () => git(from, 'for-each-ref', '--format=%(refname) %(objectname)');
+    const before = tips();
+    const stopped = (r, status) => {
+      const said = r.stdout + r.stderr;
+      assert.equal(r.status, status, said);
+      assert.ok(said.includes(`named in ${file} is not there or cannot be read`), said);
+    };
+    stopped(createIn(from), EXIT.failed);
+    stopped(createIn(kept), 2);
+    failedLabel(from);
+    stopped(goLocal(from, ['--resume'], { WORK: 'echo x > ran.local' }), 2);
+    stopped(run(kept, 'sh', ['-c', COMMIT]), 2);
+    stopped(run(kept, 'node', [S('start-branch.mjs'), 'main', BRANCH]), 2);
+    const rescued = run(kept, 'node', [S('rescue-local.mjs'), '1', '--config', join(from, 'relevo.yml')]);
+    assert.equal(JSON.parse(rescued.stdout).state, 'not_pushed', rescued.stdout);
+    run(kept, 'node', [S('progress.mjs'), 'class', 'limit']);
+    if (name.startsWith('the folder')) assert.ok(!existsSync(state) || !lstatSync(state).isDirectory(), 'it is not made again, empty');
+    assert.equal(removeIn(from).status, EXIT.exists);
+    assert.equal(tips(), before);
+    assert.ok(existsSync(join(kept, 'work.txt')) && !existsSync(join(kept, 'ran.local')));
+  });
+}
+
+test('Scenario: A repository that holds its own state folder - the written place is used', () => {
+  const { from, kept } = restrictedBuild('own-state', 'main');
+  const target = join(dirname(from), 'disk', '.relevo-worktrees', 'shop-1');
+  linkAway(kept, target);
+  put(join(dirname(target), '.state', 'shop-1'), { 'restricted.json': '[]' });
+  assert.equal(progressDir({ env: {}, cwd: realpathSync(kept) }), stateDir(from, 1));
+  // As git writes it with `worktree.useRelativePaths`: from where the folder really is.
+  writeFileSync(join(kept, '.git'), `gitdir: ${relative(realpathSync(kept), join(from, '.git', 'worktrees', 'shop-1'))}\n`);
+  assert.equal(progressDir({ env: {}, cwd: kept }), stateDir(from, 1), 'through the link');
+  put(realpathSync(kept), { 'nested/inner/keep.local': '' });
+  git(join(kept, 'nested'), 'init', '-q');
+  assert.equal(progressDir({ env: {}, cwd: join(realpathSync(kept), 'nested', 'inner') }), stateDir(from, 1), 'also below a nested repository');
+});
+
+/** A worktree kept by an earlier version: nothing says where its record is. */
+function unplaced(from, kept) {
+  rmSync(placeFile(kept));
+  rmSync(join(stateDir(from, 1), 'worktree-owner'), { force: true });
+}
+
+for (const [mode, enter] of [
+  ['go-worktree create', (from) => createIn(from)],
+  ['go-local --resume', (from) => {
+    failedLabel(from);
+    return goLocal(from, ['--resume'], { WORK: 'echo x > ran.local' });
+  }],
+]) {
+  test(`Scenario: A worktree behind a link - ${mode} writes the place of a kept worktree that has none`, () => {
+    const { from, kept } = restrictedBuild(`entered-${mode.replaceAll(' ', '-')}`, 'main');
+    unplaced(from, kept);
+    const entered = enter(from);
+    assert.equal(readFileSync(placeFile(kept), 'utf8'), stateDir(from, 1), entered.stdout + entered.stderr);
+    linkAway(kept, join(dirname(from), 'disk', 'elsewhere'));
+    const real = realpathSync(kept);
+    git(from, 'worktree', 'repair', real);
+    put(real, { 'vault.txt': 'secret\n' });
+    const committed = run(real, 'sh', ['-c', COMMIT]);
+    assert.match(committed.stdout + committed.stderr, /vault\.txt {2}restricted file in the diff/);
+    assert.equal(commits(from), '');
+  });
+}
+
+test('Scenario: A worktree behind a link - a session opened in a kept worktree records its list and its place', () => {
+  const { from, kept } = restrictedBuild('opened-inside', 'main');
+  unplaced(from, kept);
+  appendFileSync(join(kept, 'relevo.yml'), 'restricted_paths: [own.txt]\n');
+  const inside = createIn(kept);
+  assert.equal(inside.status, EXIT.linked, inside.stderr);
+  assert.equal(readFileSync(placeFile(kept), 'utf8'), stateDir(from, 1));
+  assert.ok(JSON.parse(readFileSync(join(stateDir(from, 1), 'restricted.json'), 'utf8')).includes('own.txt'));
+});
+
+test('a place written for a quiet run that never ended does not make it look alive', () => {
+  const { from, kept } = restrictedBuild('quiet-unplaced', 'main');
+  unplaced(from, kept);
+  const state = stateDir(from, 1);
+  rmSync(join(state, 'ended.json'), { force: true });
+  rmSync(join(state, 'class'), { force: true });
+  const hourAgo = new Date(Date.now() - 60 * 60000);
+  for (const name of readdirSync(state)) utimesSync(join(state, name), hourAgo, hourAgo);
+  assert.equal(writePlace(kept, state), null);
+  assert.equal(liveMinutes(state), null);
+});
+
+// What makes the write of the place fail for a script and every process it starts: half of the content is written, or none.
+const failingPlace = join(scratch, 'failing-place.cjs');
+writeFileSync(failingPlace, `const fs = require('node:fs');
+const { writeFileSync, renameSync } = fs;
+const full = () => Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+const place = (path) => /relevo-state(\\.\\d+\\.tmp)?$/.test(String(path));
+fs.writeFileSync = (path, data, ...rest) => {
+  if (!place(path)) return writeFileSync(path, data, ...rest);
+  writeFileSync(path, '', ...rest);
+  throw full();
+};
+fs.renameSync = (from, to) => {
+  if (place(to)) throw full();
+  return renameSync(from, to);
+};
+require('node:module').syncBuiltinESMExports();
+`);
+
+for (const [mode, enter] of [
+  ['go-worktree create', ['go-worktree.mjs', 'create', '1']],
+  ['go-local', ['go-local.mjs', '1']],
+]) {
+  test(`Scenario: The place cannot be written - ${mode} names that file and leaves no half-written place`, () => {
+    const { from, kept } = restrictedBuild(`unwritable-${mode.replaceAll(' ', '-')}`, 'main');
+    unplaced(from, kept);
+    const file = placeFile(kept);
+    failedLabel(from);
+    const r = spawnSync('node', ['--require', failingPlace, S(enter[0]), ...enter.slice(1)], { cwd: from, env, encoding: 'utf8' });
+    const said = r.stdout + r.stderr;
+    assert.notEqual(r.status, 0, said);
+    assert.ok(said.includes(`${file} could not be written (ENOSPC)`), said);
+    assert.ok(!existsSync(file), 'no place at all');
+    assert.deepEqual(readdirSync(dirname(file)).filter((name) => name.startsWith('relevo-state')), []);
+    assert.ok(!existsSync(join(kept, 'ran.local')), 'no agent ran');
+  });
+}
+
+// The agent of a local build, whose environment names the record folder, as `go-local` starts it.
+for (const [name, between] of [
+  ['as it is', ''],
+  ['after a progress step', `node "${S('progress.mjs')}" phase development; `],
+]) {
+  test(`Scenario: The record folder disappears during a local build - ${name}: the commit stops and names it`, () => {
+    const from = ready(`vanished-${name.replaceAll(' ', '-')}`, 'main');
+    appendFileSync(join(from, 'relevo.yml'), 'restricted_paths: [vault.txt]\n');
+    const WORK = `echo secret > vault.txt; rm -rf "$RELEVO_PROGRESS_DIR"; ${between}[ ! -e "$RELEVO_PROGRESS_DIR" ] && echo not-made-again >&2; ${COMMIT} >&2; echo "commit=$?" >&2; unset RELEVO_PROGRESS_DIR; ${COMMIT} >&2; true`;
+    const r = goLocal(from, [], { WORK });
+    const said = r.stdout + r.stderr;
+    assert.match(said, /not-made-again/);
+    assert.match(said, /commit=2\b/);
+    assert.ok(said.includes('relevo-state is not there or cannot be read'), said);
+    assert.equal(commits(from), '');
+  });
+}
+
+test('Scenario: A record that belongs to another worktree - the project moved and cloned again at the old place', () => {
+  const { from } = restrictedBuild('moved-and-cloned', 'main');
+  const moved = join(dirname(dirname(from)), 'moved-and-cloned-away');
+  renameSync(dirname(from), moved);
+  const away = join(moved, basename(from));
+  const awayKept = worktreePath(away, 1);
+  git(away, 'worktree', 'repair', awayKept);
+  cpSync(away, from, { recursive: true });
+  rmSync(join(from, '.git', 'worktrees'), { recursive: true, force: true });
+  git(from, 'checkout', '-q', '--', 'relevo.yml');
+  assert.equal(createIn(from).status, EXIT.ok);
+  const committed = run(awayKept, 'sh', ['-c', COMMIT]);
+  assert.equal(committed.status, 2, committed.stdout + committed.stderr);
+  assert.ok(committed.stderr.includes(`named in ${placeFile(awayKept)} is not there or cannot be read, or does not hold the record of this worktree`), committed.stderr);
+  const entered = createIn(away);
+  assert.equal(entered.status, EXIT.failed, entered.stdout + entered.stderr);
+  assert.match(entered.stderr, /does not hold the record of this worktree/);
+  assert.equal(commits(away), '');
+});
+
+test('Scenario: A record that belongs to another worktree - a worktree moved away, and the issue built again', () => {
+  const { from, kept } = restrictedBuild('moved-worktree', 'main');
+  const away = join(dirname(from), 'elsewhere');
+  git(from, 'worktree', 'move', kept, away);
+  git(away, 'switch', '-q', '--detach');
+  git(from, 'checkout', '-q', '--', 'relevo.yml');
+  git(from, 'branch', '-q', '-D', BRANCH);
+  assert.equal(createIn(from).status, EXIT.ok);
+  const committed = run(away, 'sh', ['-c', COMMIT]);
+  assert.match(committed.stderr, /does not hold the record of this worktree/);
+  assert.equal(commits(from), '');
+});
+
+test('Scenario: A worktree behind a link - a link that is removed after the build stops nothing', () => {
+  const from = ready('link-removed', 'main');
+  appendFileSync(join(from, 'relevo.yml'), 'restricted_paths: [vault.txt]\n');
+  const kept = worktreePath(from, 1);
+  const disk = join(dirname(from), 'disk');
+  mkdirSync(dirname(kept), { recursive: true });
+  linkAway(dirname(kept), disk);
+  assert.equal(createIn(from).status, EXIT.ok);
+  rmSync(dirname(kept));
+  renameSync(disk, dirname(kept));
+  git(from, 'worktree', 'repair', kept);
+  put(kept, { 'vault.txt': 'secret\n' });
+  const committed = run(kept, 'sh', ['-c', COMMIT]);
+  assert.match(committed.stdout + committed.stderr, /vault\.txt {2}restricted file in the diff/);
+});
+
+for (const linked of [false, true]) {
+  for (const [name, enter] of [
+    ['create cut in the setup', createIn],
+    ['go-local cut in the setup', (from) => goLocal(from, [])],
+  ]) {
+    test(`Scenario: A run cut during the install - ${name}${linked ? ', behind a link,' : ''} leaves the place and the list`, () => {
+      const from = ready(`cut-${name.replaceAll(' ', '-')}-${linked}`, 'main', 'kill -9 $PPID');
+      appendFileSync(join(from, 'relevo.yml'), 'restricted_paths: [vault.txt]\n');
+      const kept = worktreePath(from, 1);
+      if (linked) {
+        mkdirSync(dirname(kept), { recursive: true });
+        linkAway(dirname(kept), join(dirname(from), 'disk'));
+      }
+      const cut = enter(from);
+      assert.equal(cut.signal, 'SIGKILL', cut.stdout + cut.stderr);
+      const real = realpathSync(kept);
+      assert.equal(readFileSync(placeFile(real), 'utf8'), stateDir(from, 1));
+      put(real, { 'vault.txt': 'secret\n' });
+      const committed = run(real, 'sh', ['-c', COMMIT]);
+      assert.match(committed.stdout + committed.stderr, /vault\.txt {2}restricted file in the diff/);
+      assert.equal(commits(from), '');
+    });
+  }
+}
+
+// `post-checkout` runs inside `git worktree add`: it kills the script that waits for it, before the place is written.
+test('Scenario: A run cut during git worktree add - go-local has recorded the list', () => {
+  const from = ready('cut-add-go-local', 'main');
+  writeFileSync(join(from, '.git', 'hooks', 'post-checkout'), '#!/bin/sh\nkill -9 $(ps -o ppid= -p $PPID)\n', { mode: 0o755 });
+  appendFileSync(join(from, 'relevo.yml'), 'restricted_paths: [vault.txt]\n');
+  const cut = goLocal(from, []);
+  assert.equal(cut.signal, 'SIGKILL', cut.stdout + cut.stderr);
+  const kept = worktreePath(from, 1);
+  put(kept, { 'vault.txt': 'secret\n' });
+  const committed = run(kept, 'sh', ['-c', COMMIT]);
+  assert.match(committed.stdout + committed.stderr, /vault\.txt {2}restricted file in the diff/);
+  assert.equal(commits(from), '');
+});
+
+test('a new worktree is made over a damaged record of an earlier build, which is written again', () => {
+  const from = ready('damaged-new', 'main');
+  appendFileSync(join(from, 'relevo.yml'), 'restricted_paths: [vault.txt]\n');
+  const record = join(stateDir(from, 1), 'restricted.json');
+  put(stateDir(from, 1), { 'restricted.json': '{bad' });
+  const made = createIn(from);
+  assert.equal(made.status, EXIT.ok, made.stdout + made.stderr);
+  assert.ok(JSON.parse(readFileSync(record, 'utf8')).includes('vault.txt'));
+});
+
+// Git ends `worktree add` with the error of the hook and leaves the worktree it made.
+for (const linked of [false, true]) {
+  for (const [name, enter] of [['create', createIn], ['go-local', (from) => goLocal(from, [])]]) {
+    test(`Scenario: A checkout hook that fails - ${name}${linked ? ', behind a link' : ''}: the worktree left behind has its list and its place`, () => {
+      const from = ready(`failed-hook-${name}-${linked}`, 'main');
+      writeFileSync(join(from, '.git', 'hooks', 'post-checkout'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      appendFileSync(join(from, 'relevo.yml'), 'restricted_paths: [vault.txt]\n');
+      const kept = worktreePath(from, 1);
+      if (linked) {
+        mkdirSync(dirname(kept), { recursive: true });
+        linkAway(dirname(kept), join(dirname(from), 'disk'));
+      }
+      const failed = enter(from);
+      assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+      assert.match(failed.stdout + failed.stderr, /could not prepare the worktree/);
+      const real = realpathSync(kept);
+      assert.equal(readFileSync(placeFile(real), 'utf8'), stateDir(from, 1));
+      assert.ok(JSON.parse(readFileSync(join(stateDir(from, 1), 'restricted.json'), 'utf8')).includes('vault.txt'));
+      put(real, { 'vault.txt': 'secret\n' });
+      const committed = run(real, 'sh', ['-c', COMMIT]);
+      assert.match(committed.stdout + committed.stderr, /vault\.txt {2}restricted file in the diff/);
+      assert.equal(commits(from), '');
+    });
+  }
+}

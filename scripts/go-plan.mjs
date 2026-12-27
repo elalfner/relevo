@@ -55,7 +55,7 @@ import { leftAsItIs, toBase } from './lib/go-worktree.mjs';
 import { readMarker } from './lib/worktree-marker.mjs';
 import { runIsOver } from './lib/build-state.mjs';
 import { keptWorktree } from './lib/stranded-work.mjs';
-import { stateDir } from './lib/worktree-path.mjs';
+import { stateOf } from './lib/worktree-path.mjs';
 import { isRemote } from './lib/gh-web.mjs';
 import { ghClient } from './lib/gh-client.mjs';
 
@@ -103,7 +103,7 @@ const parkable = (issue) => {
   const found = keptWorktree({ git: plainGit, issue, exists: existsSync });
   if (!found) return null;
   const { worktree: folder, root: main } = found;
-  return runIsOver(stateDir(main, issue)) && !readMarker({ repoRoot: main, issue }) && !findStranded({ issue, configPath, worktree: folder }) ? { main, folder } : null;
+  return runIsOver(stateOf(main, issue, folder)) && !readMarker({ repoRoot: main, issue }) && !findStranded({ issue, configPath, worktree: folder }) ? { main, folder } : null;
 };
 // A retry asks first and deletes only the branch the yes names.
 const canAskRetry = place === 'local' && flag('can-ask') && !isUnattended(process.env);

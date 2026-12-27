@@ -18,14 +18,13 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { baseRef, branchRef, readLocal } from './lib/base-ref.mjs';
 import { loadConfig } from './lib/config.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { readFileSync, runList } from './lib/guarded-fs.mjs';
 import { prepareDependencies } from './lib/install-deps.mjs';
 import { isRestricted, restrictedListFromText } from './lib/restricted-paths.mjs';
 import { quote } from './lib/resume-check.mjs';
-import { withRunList } from './lib/run-list.mjs';
 import { issueBranches, worktreeHolding } from './lib/retry-branch.mjs';
 import { putBack, setAside } from './lib/set-aside.mjs';
-import { rootOfWorktree } from './lib/stranded-work.mjs';
+import { homeOf } from './lib/stranded-work.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { changedSince, fingerprints, heldPaths, leftoverPaths, loadBaseline, restoreLeftovers, saveBaseline, takeBaseline } from './lib/tree-baseline.mjs';
 import { progressDir } from './lib/worktree-path.mjs';
@@ -71,14 +70,14 @@ const elsewhere = () => {
   try {
     const top = git(['rev-parse', '--show-toplevel']).trim();
     const main = git(['worktree', 'list', '--porcelain']).split('\n')[0].replace('worktree ', '');
-    return [rootOfWorktree(top, issue), main].filter(Boolean).map((folder) => text(join(folder, 'relevo.yml')));
+    return [homeOf(top, issue), main].filter(Boolean).map((folder) => text(join(folder, 'relevo.yml')));
   } catch {
     return [];
   }
 };
 const state = progressDir();
 // The list the run recorded at its start holds whatever folder it was started from; the files above also hold without one.
-const restricted = withRunList([settings, ...elsewhere()].filter((yml) => yml !== null).flatMap(restrictedListFromText), state);
+const restricted = runList([settings, ...elsewhere()].filter((yml) => yml !== null).flatMap(restrictedListFromText), state);
 // The files still as the install left them before the first restore, and those restored that differ on the branch.
 let leftovers = [];
 let differed = [];

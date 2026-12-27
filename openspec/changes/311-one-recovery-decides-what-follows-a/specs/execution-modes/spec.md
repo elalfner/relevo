@@ -49,7 +49,7 @@ When the runner of a local build ends with an error, `go-local` SHALL commit wha
 - **THEN** the branch name is posted with what would make it work removed or broken, and only the record that Relevo writes on a line of its own is read
 
 ### Requirement: A local build does not take its own install for uncommitted work
-When the preparation of a local build, its install or `worktree.setup`, left files changed (a lock file, `analysis_options.yaml`, a file the setup wrote that git does not ignore), Relevo SHALL record the state of the working tree before the agent starts, as the cloud build does, so that the clean-tree preflight, the rescue and the checkpoints leave out a file still as the preparation left it. It SHALL record a path only when its content can be read, or when it is a file that the preparation deleted. The content of a symbolic link is the target it names, whether that target is a file, a folder or nothing. A path whose content cannot be read, such as a nested repository or a name that is not valid UTF-8, counts as any change. The executable bit of a file is part of what is recorded. Every switch and every record SHALL use the restricted paths of the configuration that started the run, in every layout of the repository, together with those of the worktree. One layout is not covered: when `.relevo-worktrees` is a link to a folder with another name, a later step does not find the record from the worktree and uses the list of the worktree alone. Every reader of the working tree SHALL compare the same names, and the end of a clean build SHALL also leave the record out when it decides whether the worktree holds uncommitted work. A failure to record SHALL NOT stop the build.
+When the preparation of a local build, its install or `worktree.setup`, left files changed (a lock file, `analysis_options.yaml`, a file the setup wrote that git does not ignore), Relevo SHALL record the state of the working tree before the agent starts, as the cloud build does, so that the clean-tree preflight, the rescue and the checkpoints leave out a file still as the preparation left it. It SHALL record a path only when its content can be read, or when it is a file that the preparation deleted. The content of a symbolic link is the target it names, whether that target is a file, a folder or nothing. A path whose content cannot be read, such as a nested repository or a name that is not valid UTF-8, counts as any change. The executable bit of a file is part of what is recorded. Every switch and every record SHALL use the restricted paths of the configuration that started the run, in every layout of the repository, together with those of the worktree. The place of the record SHALL be written, when the worktree is created or entered, in the data git keeps for that worktree, which no content of a repository can write; every step inside it SHALL read the record from there, in every layout, links included. A place that is written and cannot be read SHALL stop the step like a damaged record. One case is not covered: a run killed while git is still writing the files of a new worktree can leave it without its place, so that behind a link the worktree uses its own list alone; with `go-worktree create` it is left without the list of the run in every layout. Every reader of the working tree SHALL compare the same names, and the end of a clean build SHALL also leave the record out when it decides whether the worktree holds uncommitted work. A failure to record SHALL NOT stop the build.
 
 #### Scenario: The install rewrote a lock file
 - **WHEN** a local build of a Flutter issue installs its dependencies and `pubspec.lock` and `analysis_options.yaml` differ from the commit
@@ -196,7 +196,7 @@ When the preparation of a local build, its install or `worktree.setup`, left fil
 - **THEN** it commits nothing
 
 #### Scenario: The list of the folder that started the run
-- **WHEN** `.relevo-worktrees` is not a link to a folder with another name, a run continues a kept worktree that another folder of the repository made, and only the configuration it was started with restricts a file
+- **WHEN** a run continues a kept worktree that another folder of the repository made, and only the configuration it was started with restricts a file
 - **THEN** every step of that run uses that list: the file is neither moved, opened nor committed
 
 #### Scenario: The rescue reads the list of the worktree too
@@ -230,6 +230,50 @@ When the preparation of a local build, its install or `worktree.setup`, left fil
 #### Scenario: A damaged record and the tool hook
 - **WHEN** the record of the list cannot be read and a tool is used in that worktree
 - **THEN** the hook of Relevo lets the call through, as on any error of its own
+
+#### Scenario: A script that promises an answer meets a damaged record
+- **WHEN** a script that never fails a run cannot read the record
+- **THEN** it says why on the error output and still prints the answer it documents for a case it cannot decide, never one that lets work go unchecked
+
+#### Scenario: A check meets a damaged record
+- **WHEN** a script that refuses work cannot read the record
+- **THEN** it refuses with one message that names the file, without a stack trace and without the exit code it uses for findings or for still running
+
+#### Scenario: A worktree behind a link
+- **WHEN** `.relevo-worktrees` or the folder of one issue is a link, to another name or inside the repository, also with a submodule or a separate git folder, and the worktree was made from any folder of the clone
+- **THEN** every step inside it, from a session opened there too, finds the list, the progress and the baseline, and nothing commits a restricted file
+
+#### Scenario: The written place is gone
+- **WHEN** the data of git names a record folder that is not there or cannot be read
+- **THEN** the step stops and names it, and never goes on with a shorter list
+
+#### Scenario: The record folder disappears during a local build
+- **WHEN** the agent of a local build runs a step after its record folder is gone, even with the folder named in its environment
+- **THEN** the step stops and names it, and no step makes the folder again empty
+
+#### Scenario: A record that belongs to another worktree
+- **WHEN** the written folder now holds the record of another worktree, as after the project was moved and cloned again at the old place
+- **THEN** the step stops and names it
+
+#### Scenario: A run cut during the install
+- **WHEN** a worktree was created and the run was cut during its install or setup
+- **THEN** its place and its list are already written
+
+#### Scenario: A new worktree over a damaged record
+- **WHEN** there is no worktree and an earlier build left a damaged record
+- **THEN** the worktree is created and the record is written again
+
+#### Scenario: A checkout hook that fails
+- **WHEN** the `post-checkout` hook fails and git leaves the new worktree behind, behind a link too
+- **THEN** that worktree has its place, and nothing commits a restricted file in it
+
+#### Scenario: The place cannot be written
+- **WHEN** writing the place fails
+- **THEN** the message names that file, and no half-written place is left
+
+#### Scenario: A repository that holds its own state folder
+- **WHEN** a repository holds a `.state` folder beside a worktree whose written place is elsewhere
+- **THEN** the written place is used
 
 #### Scenario: A kept worktree moved
 - **WHEN** a kept worktree moved to the base and installed again, even when that preparation failed

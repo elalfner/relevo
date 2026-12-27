@@ -28,13 +28,13 @@ import { checkRecipe, replicaModel } from './lib/replica-plan.mjs';
 import { checkpointSubject, isCheckpoint, tasksOf, wipSubject } from './lib/wip-commit.mjs';
 import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 
-if (process.argv[2] === 'model') neverFails();
-
 const mode = process.argv[2];
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
   return i === -1 ? undefined : process.argv[i + 1];
 };
+
+if (mode === 'model') neverFails((why) => console.log(JSON.stringify({ model: arg('dev-model'), escalate: false, why })));
 const usage = (m) => {
   console.error(m);
   process.exit(2);

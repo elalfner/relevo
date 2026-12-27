@@ -11,8 +11,8 @@
 // `status` and `wait` print one line whose first word is running, passed, failed or interrupted; `wait` returns before
 // --max-seconds (default 90, at most 110) whether or not the command finished. The files are under .relevo-run/<id>/, which
 // git ignores; the log is written by the operating system, so it stays readable if this script or the job is killed.
-//   exit 0: passed   exit 1: failed   exit 2: still running   exit 3: bad arguments or unknown id   exit 4: interrupted
-//   exit 5: cut
+//   exit 0: passed   exit 1: failed   exit 2: still running   exit 3: bad arguments, unknown id or a recorded list of restricted
+//   paths that cannot be read   exit 4: interrupted   exit 5: cut
 // In a build, a command is ended, with the processes it started, at the hard stop of the run: its status is `cut` and no
 // check is recorded. One started after the hard stop does not run. Outside a build nothing is ever cut.
 
@@ -20,7 +20,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { readFileSync, refusesWith } from './lib/guarded-fs.mjs';
 import { loadConfig } from './lib/config.mjs';
 import { progressDir } from './lib/worktree-path.mjs';
 import { runClock } from './lib/time-limit.mjs';
@@ -37,6 +37,8 @@ const rest = dashdash === -1 ? [] : argv.slice(dashdash + 1);
 const opt = (n) => { const i = flags.indexOf(`--${n}`); return i === -1 ? undefined : flags[i + 1]; };
 const fail = (m, code = EXIT.usage) => { console.error(m); process.exit(code); };
 const writeAtomic = (file, data) => { const tmp = `${file}.${process.pid}.tmp`; writeFileSync(tmp, `${JSON.stringify(data)}\n`); renameSync(tmp, file); };
+
+refusesWith(EXIT.usage); // exit 2 means still running here
 
 if (sub === '_supervise') await supervise(argv[1]);
 else if (!['start', 'status', 'wait'].includes(sub)) fail('usage: long-run.mjs start|status|wait --id <id> ... (see the header of the script)');

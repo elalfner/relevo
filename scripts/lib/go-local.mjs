@@ -21,7 +21,7 @@ import { readUsage, runnerCut, usageLine } from './run-usage.mjs';
 import { madeNoProgress } from './stalled-marker.mjs';
 import { countTasks } from './tasks-file.mjs';
 import { runFlags } from './run-flags.mjs';
-import { WORKTREES_FOLDER, stateDir, worktreePath } from './worktree-path.mjs';
+import { WORKTREES_FOLDER, stateDir, stateOf, worktreePath, writePlace } from './worktree-path.mjs';
 import { abandonedBuild } from './build-state.mjs';
 import { resolveLabelNames } from './labels.mjs';
 import { isSaved } from './local-rescue.mjs';
@@ -213,6 +213,8 @@ export async function runLocal({
     // git cannot list: the one of this folder
   }
   const plan = planLocalRun({ issue: String(issue), repoRoot, home, config, retry, resume, agent: activeAgent, env: runtimeEnv });
+  // The one written for a kept worktree, whatever folder it is found from.
+  plan.state = stateOf(home, String(issue));
   const language = config.language ?? 'en';
 
   if (dryRun) {
@@ -228,6 +230,9 @@ export async function runLocal({
   // Before anything is judged by the list: without its record it would be judged by less.
   const damaged = exists(plan.worktree) ? recordProblem(plan.state) : null;
   if (damaged) return { status: 2, worktree: plan.worktree, removed: false, messages: [`${plan.worktree} is left as it is: ${damaged}`] };
+  // Before the rescue reads it from inside the worktree.
+  const unplaced = exists(plan.worktree) ? writePlace(plan.worktree, plan.state) : null;
+  if (unplaced) return { status: 2, worktree: plan.worktree, removed: false, messages: [unplaced] };
   const names = resolveLabelNames(config.labels);
   const filesProject = localRefs(config);
   const labelsOf = () => {
@@ -376,8 +381,12 @@ export async function runLocal({
       clearMarker({ repoRoot: home, issue });
     }
   } catch (err) {
-    return { status: 1, worktree: null, removed: false, messages: [...messages, `could not prepare the worktree: ${String(err.stderr ?? err.message).trim().split('\n')[0]}`] };
+    // A failing `post-checkout` hook leaves the new worktree: it gets its place too. Nothing is written when there is none.
+    const unplaced = writePlace(plan.worktree, plan.state);
+    return { status: 1, worktree: null, removed: false, messages: [...messages, `could not prepare the worktree: ${String(err.stderr ?? err.message).trim().split('\n')[0]}`, ...(unplaced ? [unplaced] : [])] };
   }
+  // Right after the add, so that a run cut from here on leaves the place; a new state folder keeps it. A failure is told below.
+  writePlace(plan.worktree, plan.state);
   say(reused ? `resuming #${issue} in the kept worktree ${plan.worktree}: its stranded work is adopted` : entered ? `building #${issue} again in the kept worktree ${plan.worktree}` : `building #${issue} in ${plan.worktree}`);
 
   const keep = () => {
@@ -449,8 +458,10 @@ export async function runLocal({
   }
   // The progress folder is emptied, but a kept worktree keeps its own: its baseline tells work from leftovers.
   const stateOk = entered && exists(plan.state) ? true : state.prepare(plan.state);
-  if (unrecorded(state.restrict, plan.state, restrictedList(config), plan.worktree)) {
-    say(notRecorded(plan.state));
+  // Written before the agent reads anything inside the worktree.
+  const unwritten = unrecorded(state.restrict, plan.state, restrictedList(config), plan.worktree) ? notRecorded(plan.state) : writePlace(plan.worktree, plan.state);
+  if (unwritten) {
+    say(unwritten);
     if (!entered || moved) return stop();
     state.end(plan.state, { status: 1, now: now() });
     return { status: 1, worktree: plan.worktree, removed: false, messages };

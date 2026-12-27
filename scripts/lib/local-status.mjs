@@ -4,7 +4,7 @@
 import { renderMessage, usagePhrase } from './messages.mjs';
 import { usageLine } from './run-usage.mjs';
 import { keptWorktree } from './stranded-work.mjs';
-import { stateDir, worktreePath } from './worktree-path.mjs';
+import { stateOf, worktreePath } from './worktree-path.mjs';
 
 /** The lines that tell a snapshot: the progress line, when it last changed and, once it ended, how it ended and what it used. */
 export function statusLines(snapshot, { language = 'en', now = Date.now() } = {}) {
@@ -38,12 +38,12 @@ export function localStatus({ issue, config, capture, state, exists = () => fals
   try {
     if (!exists(worktreePath(repoRoot, issue))) {
       const found = keptWorktree({ git: (args) => capture('git', args, { cwd: repoRoot }), issue, exists });
-      if (found && exists(stateDir(found.root, issue))) home = found.root;
+      if (found && exists(stateOf(found.root, issue))) home = found.root;
     }
   } catch {
     // git cannot list: the one of this folder
   }
-  const dir = stateDir(home, issue);
+  const dir = stateOf(home, issue);
   const worktree = worktreePath(home, issue);
   const snapshot = exists(dir) ? state.snapshot({ dir, worktree, changeId: null, now: now() }) : null;
   if (!snapshot) return { status: 0, lines: [renderMessage('local_no_build', { issue }, language)] };

@@ -8,7 +8,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { changesBeyond, loadBaseline, restrictedIn } from './tree-baseline.mjs';
 import { recordProblem } from './run-list.mjs';
-import { createdPath, stateDir } from './worktree-path.mjs';
+import { createdPath, stateOf } from './worktree-path.mjs';
 
 /** In the state folder: a run entered the worktree again, so it is never removed for it. Written by `claimEndedRun`. */
 export const REUSED_FILE = 'reused';
@@ -60,7 +60,7 @@ function holdsSubmodule(git, worktree) {
 export function keptBecause({ git, worktree, repoRoot, here = repoRoot, issue, restricted, baseline = null }) {
   const because = (code, reason) => ({ code, reason });
   if (!isWorktreeOf({ git, worktree, repoRoot: here })) return because('foreign', 'it is not a worktree of this repository');
-  const state = stateDir(repoRoot, issue);
+  const state = stateOf(repoRoot, issue, worktree);
   const damaged = recordProblem(state);
   if (damaged) return because('unread', damaged);
   try {

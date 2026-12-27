@@ -10,12 +10,13 @@
 //
 // `git(args) -> stdout` is bound to the worktree and injected so the logic can be tested; it throws when git fails.
 
+import { realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { commitChange } from './commit-change.mjs';
 import { changedPaths } from './rescue-work.mjs';
 import { changedSince, loadBaseline } from './tree-baseline.mjs';
 import { isOwnCommit, wipSubject } from './wip-commit.mjs';
-import { WORKTREES_FOLDER, stateDir, worktreePath } from './worktree-path.mjs';
+import { WORKTREES_FOLDER, placeIn, stateOf, worktreePath } from './worktree-path.mjs';
 
 const REF = /^[A-Za-z0-9._/-]+$/;
 
@@ -33,6 +34,24 @@ export function rootOfWorktree(path, issue) {
   return join(dirname(dirname(path)), name.slice(0, -suffix.length));
 }
 
+const sameFolder = (one, other) => {
+  try {
+    return realpathSync.native(one) === realpathSync.native(other);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * `rootOfWorktree` for a worktree that is there: the folder that named it when its state folder was written, which a link does
+ * not change, while that folder still leads to it; else the one its path gives.
+ */
+export function homeOf(path, issue) {
+  const place = placeIn(path);
+  const written = place && rootOfWorktree(join(dirname(dirname(place)), basename(place)), issue);
+  return written && sameFolder(worktreePath(written, issue), path) ? written : rootOfWorktree(path, issue);
+}
+
 /**
  * The kept worktree of an issue, seen from any folder of the repository (`git` runs there): { worktree, root }, or null. `root` is
  * the folder that names it, where `go-local` ran: not the parent of the common git folder when that was a linked worktree or a
@@ -42,7 +61,7 @@ export function rootOfWorktree(path, issue) {
  */
 export function keptWorktree({ git, issue, exists }) {
   const top = git(['rev-parse', '--show-toplevel']).trim();
-  const inside = rootOfWorktree(top, issue);
+  const inside = homeOf(top, issue);
   if (inside) return { worktree: worktreePath(inside, issue), root: inside };
   for (const root of [top, mainRoot(git)]) {
     const worktree = worktreePath(root, issue);
@@ -50,7 +69,7 @@ export function keptWorktree({ git, issue, exists }) {
   }
   for (const line of String(git(['worktree', 'list', '--porcelain'])).split('\n')) {
     const path = line.startsWith('worktree ') ? line.slice('worktree '.length) : null;
-    const root = path ? rootOfWorktree(path, issue) : null;
+    const root = path ? homeOf(path, issue) : null;
     if (root && exists(path)) return { worktree: worktreePath(root, issue), root };
   }
   return null;
@@ -130,5 +149,5 @@ export function assessStranded({ git, issue, base, local = false, allow = [], wi
 }
 
 /** The baseline of the build of an issue, from its state folder next to the worktrees. */
-export const baselineOf = (root, issue) => loadBaseline(stateDir(root, issue));
+export const baselineOf = (root, issue, worktree) => loadBaseline(stateOf(root, issue, worktree));
 

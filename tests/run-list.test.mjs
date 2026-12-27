@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadRunList, saveRunList } from '../scripts/lib/run-list.mjs';
+import { assessKept } from '../scripts/lib/stranded-run.mjs';
 import { fingerprints, saveBaseline } from '../scripts/lib/tree-baseline.mjs';
+import { stateDir, worktreePath } from '../scripts/lib/worktree-path.mjs';
 
 const S = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url));
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'relevo-run-list-')));
@@ -110,8 +112,8 @@ for (const [script, make, args, restricted, answers, prepare] of SCRIPTS) {
     const run = state('["vault.t');
     prepare?.(dir, run);
     const r = node(dir, run, script, ...args);
-    // 2 is "could not run", never a finding about the code; design-tokens.mjs reads its configuration without the guard.
-    assert.equal(r.status, script === 'design-tokens.mjs' ? 1 : 2, r.stdout + r.stderr);
+    // 2 is "could not run", never a finding about the code.
+    assert.equal(r.status, 2, r.stdout + r.stderr);
     assert.match(r.stderr, /recorded restricted paths in .*restricted\.json cannot be read or are damaged/);
   });
 }
@@ -135,6 +137,17 @@ const NEVER_FAIL = [
   ['replica-plan.mjs', 'model', '--target', 'a', '--dev-model', 'sonnet'],
 ];
 
+/** What each script that documents an answer for a case it cannot decide prints then; the others print nothing. */
+const CANNOT_DECIDE = {
+  'run-budget.mjs': (a) => a.known === false && a.stop === false && a.notes.length === 1,
+  'run-output.mjs': (a) => a.output === false && a.transcript === false,
+  'limit-retry.mjs': (a) => a.action === 'stop' && a.reason === 'unreadable',
+  'model-plan.mjs': (a) => a.failed === true && /cannot be read/.test(a.reason),
+  'resume-progress.mjs': (a) => a.stalled === false,
+  'unreviewed-commits.mjs': (a) => a.run === true,
+  'replica-plan.mjs': (a) => a.model === 'sonnet' && a.escalate === false,
+};
+
 for (const [script, ...args] of NEVER_FAIL) {
   test(`Scenario: The record of the list cannot be read - ${script} says so and ends with 0`, () => {
     const dir = repo({ 'src/a.js': 'a\n' });
@@ -153,8 +166,50 @@ for (const [script, ...args] of NEVER_FAIL) {
     const r = node(dir, run, script, ...args);
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stderr, /recorded restricted paths in .*restricted\.json cannot be read or are damaged/);
+    // shared-code.mjs answers only when the record stops it, which is when the branch changed a shared file.
+    if (CANNOT_DECIDE[script]) assert.ok(CANNOT_DECIDE[script](JSON.parse(r.stdout)), r.stdout);
+    else if (script === 'shared-code.mjs') assert.match(JSON.parse(r.stdout).notes[0], /shared code was not listed/);
   });
 }
+
+test('Scenario: A script that promises an answer meets a damaged record - an escalation is not made and unknown usage is said', () => {
+  const run = state('["vault.t');
+  const step = node(repo(), run, 'model-plan.mjs', 'escalate', '--from', 'sonnet', '--attempt', '2', '--reason', 'gate-red');
+  assert.equal(step.status, 0, step.stderr);
+  assert.deepEqual({ ...JSON.parse(step.stdout), why: '' }, { model: 'sonnet', escalated: false, why: '' });
+  const usage = node(repo(), run, 'run-usage.mjs', '--file', 'relevo.yml', '--unknown-run', 'http://run');
+  assert.equal(usage.status, 0, usage.stderr);
+  assert.match(usage.stdout, /usage of this run is unknown.*http:\/\/run/);
+});
+
+const DIFF = 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n';
+for (const [name, script, args, status] of [
+  ['the scan of a diff', 'scan-diff.mjs', [], 2],
+  ['the design tokens', 'design-tokens.mjs', [], 2],
+  ['the versioned files, with no relevo.yml', 'restricted-check.mjs', ['--config', 'none.yml'], 2],
+  ['a commit, with no relevo.yml', 'commit-change.mjs', ['--message', 'x', '--', 'src/a.js'], 2],
+  ['a long command, where 2 is still running', 'long-run.mjs', ['wait', '--id', 't'], 3],
+]) {
+  test(`Scenario: A check meets a damaged record - ${name}`, () => {
+    const dir = repo({ 'src/a.js': 'a\n' });
+    if (name.includes('no relevo.yml')) rmSync(join(dir, 'relevo.yml'));
+    if (script === 'long-run.mjs') assert.equal(node(dir, state(null), script, 'start', '--id', 't', '--', 'true').status, 0);
+    const r = spawnSync('node', [S(script), ...args], { cwd: dir, env: { ...env, RELEVO_PROGRESS_DIR: state('["vault.t') }, encoding: 'utf8', input: DIFF });
+    assert.equal(r.status, status, r.stdout + r.stderr);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /^error: the recorded restricted paths in .*restricted\.json cannot be read or are damaged[^\n]*\n$/);
+  });
+}
+
+test('Scenario: A check meets a damaged record - stranded work in the kept worktree is refused with the file named', () => {
+  const root = join(scratch, `k${(count += 1)}`, 'shop');
+  const worktree = worktreePath(root, 1);
+  put(worktree, { keep: '' });
+  put(stateDir(root, 1), { 'restricted.json': '["vault.t' });
+  const answer = assessKept({ issue: 1, config: { branches: { base: 'dev' } }, found: { worktree, root }, decision: null, configPath: join(root, 'relevo.yml') });
+  assert.equal(answer.state, 'refuse');
+  assert.match(answer.message, /^#1 cannot be resumed: the recorded restricted paths in .*restricted\.json/);
+});
 
 test('a script that must end with 0 still ends with 2 on a restricted file', () => {
   const r = node(repo({ '.env': 'x\n' }), '', 'run-cut.mjs', '--file', '.env');

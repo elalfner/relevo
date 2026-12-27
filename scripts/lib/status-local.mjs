@@ -3,8 +3,8 @@
 
 import { existsSync, readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { rootOfWorktree } from './stranded-work.mjs';
-import { STATE_FOLDER, WORKTREES_FOLDER, stateDir, worktreePath } from './worktree-path.mjs';
+import { homeOf } from './stranded-work.mjs';
+import { STATE_FOLDER, WORKTREES_FOLDER, stateOf, worktreePath } from './worktree-path.mjs';
 
 // The builds named after this folder that have a state folder.
 function namedHere(repoRoot) {
@@ -22,7 +22,7 @@ function listed(git) {
     return git(['worktree', 'list', '--porcelain']).split('\n').flatMap((line) => {
       const path = line.startsWith('worktree ') ? line.slice('worktree '.length) : '';
       const issue = /-(\d+)$/.exec(path)?.[1];
-      const root = issue ? rootOfWorktree(path, issue) : null;
+      const root = issue ? homeOf(path, issue) : null;
       return root ? [{ root, issue: Number(issue) }] : [];
     });
   } catch {
@@ -41,7 +41,7 @@ export function readLocalBuilds({ repoRoot, state, now = Date.now(), git = null 
     return [...found]
       .map(([worktree, { root, issue }]) => {
         if (!existsSync(worktree)) return null;
-        const snapshot = state.snapshot({ dir: stateDir(root, issue), worktree, changeId: null, now });
+        const snapshot = state.snapshot({ dir: stateOf(root, issue), worktree, changeId: null, now });
         if (!snapshot || snapshot.ended) return null;
         return {
           issue, phase: snapshot.phase, group: snapshot.group, tasks: snapshot.tasks, minutes: snapshot.minutes,

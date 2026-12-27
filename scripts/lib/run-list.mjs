@@ -3,7 +3,7 @@
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { progressDir } from './worktree-path.mjs';
+import { placeProblem, progressDir } from './worktree-path.mjs';
 
 export const RUN_LIST_FILE = 'restricted.json';
 
@@ -23,6 +23,8 @@ export function saveRunList(dir, list) {
 /** The recorded list, or [] when there is none. Throws when there is one that cannot be read: its restrictions must not drop. */
 export function loadRunList(dir) {
   if (!dir) return [];
+  const gone = placeProblem(dir);
+  if (gone) throw new Error(gone);
   const file = join(dir, RUN_LIST_FILE);
   try {
     const list = JSON.parse(readFileSync(file, 'utf8'));

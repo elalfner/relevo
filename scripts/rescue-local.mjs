@@ -18,7 +18,7 @@ import { loadTracker } from './lib/tracker/load.mjs';
 import { localDecision } from './lib/local-rescue.mjs';
 import { runRescue } from './lib/rescue-run.mjs';
 import { assessKept } from './lib/stranded-run.mjs';
-import { mainRoot, rootOfWorktree } from './lib/stranded-work.mjs';
+import { homeOf, mainRoot, rootOfWorktree } from './lib/stranded-work.mjs';
 import { isWorktreeOf } from './lib/worktree-guard.mjs';
 
 const args = process.argv.slice(2);
@@ -53,7 +53,7 @@ try {
   }
   // The folder the worktree was made from, where `go-local` read the issue: a linked worktree, a submodule or a repository with its
   // git folder elsewhere is not the parent of the common git folder.
-  const root = rootOfWorktree(worktree, issue) ?? mainRoot(git);
+  const root = homeOf(worktree, issue) ?? mainRoot(git);
   // A files project keeps its issues there or in the main checkout, not in the worktree: the tracker is read from there.
   const here = process.cwd();
   const readFrom = (folder) => {

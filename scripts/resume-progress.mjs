@@ -16,9 +16,10 @@ import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 import { madeNoProgress } from './lib/stalled-marker.mjs';
 import { progressDir } from './lib/worktree-path.mjs';
 
-neverFails();
-
 const [command, ...args] = process.argv.slice(2);
+neverFails(() => {
+  if (command === 'check') console.log(JSON.stringify({ stalled: false }));
+});
 const arg = (name) => {
   const i = args.indexOf(`--${name}`);
   return i === -1 ? undefined : args[i + 1];

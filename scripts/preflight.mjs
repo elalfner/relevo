@@ -9,9 +9,8 @@ import { progressDir } from './lib/worktree-path.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { DEFAULT_CHECKS, formatPreflight, runPreflight } from './lib/preflight.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { readFileSync, runList } from './lib/guarded-fs.mjs';
 import { restrictedListFromText } from './lib/restricted-paths.mjs';
-import { withRunList } from './lib/run-list.mjs';
 import { changedSince, loadBaseline } from './lib/tree-baseline.mjs';
 
 const arg = (name) => {
@@ -40,7 +39,7 @@ const restricted = () => {
   } catch {
     // the base list, and that of the run
   }
-  return withRunList(restrictedListFromText(text));
+  return runList(restrictedListFromText(text));
 };
 const installed = (path) => {
   if (!Object.hasOwn(baseline, path)) return false;
