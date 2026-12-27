@@ -219,3 +219,8 @@
 
 - [x] 35.1 go-local does not take as abandoned a build, with or without a worktree, whose state folder holds only what a preparation writes (list, owner, claim lock, temporary files); status is not changed
 - [x] 35.2 Test: after a create with a failing setup, a failing post-checkout hook or a run cut during the setup, aged over 15 minutes, go-local, --resume and --retry change no label and start no agent; a folder with a build record and no worktree is still judged abandoned
+
+## 36. Review corrections [Iteration 33]
+
+- [x] 36.1 go-local counts a resumed branch with no tasks.md as a resume with 0 tasks done, so a run cut at a limit with no task finished records the stall; a count that cannot be read for any other reason stays unknown (scripts/lib/go-local.mjs)
+- [x] 36.2 Test: a go-local resume of a branch with no tasks.md, cut at a limit, records the stall and the recovery then asks to raise a limit; it fails without the fix

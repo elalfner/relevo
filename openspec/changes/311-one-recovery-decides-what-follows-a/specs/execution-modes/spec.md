@@ -27,6 +27,10 @@ When the runner of a local build ends with an error, `go-local` SHALL commit wha
 - **WHEN** a run of `go-local <n>` that resumes, with or without `--resume`, is cut at a limit of `relevo.yml` and no task of `tasks.md` was finished
 - **THEN** the work is kept, the comment records the limits, and every command answers to raise a limit until one is higher
 
+#### Scenario: A resumed run cut while the specification is still being written
+- **WHEN** a run of `go-local <n>` resumes a branch that holds no `tasks.md` yet, and is cut at a limit of `relevo.yml` with no task finished
+- **THEN** no task counts as done at the start: the work is kept, the comment records the limits, and every command answers to raise a limit until one is higher
+
 #### Scenario: A resumed run that ends with another error
 - **WHEN** a resumed local run ends with an error that is not a limit of `relevo.yml` (the fixed time of the Antigravity guard is not one), or it finished a task
 - **THEN** no stall is recorded

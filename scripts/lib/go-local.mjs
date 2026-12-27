@@ -452,7 +452,13 @@ export async function runLocal({
         // The rule of `go`, whatever the flag and the labels: it continues what the resume check accepts.
         const issueNow = stateTracker.issueGet(String(issue), 'title,body');
         const check = resumeState({ git: inRepo, base: plan.base, branch, issue: Number(issue), issueHash: issueHash(issueNow), local: filesProject });
-        resumed = check.state === 'resume' && { branch, done: countTasks(inRepo(['show', `${branchRef(config, branch)}:openspec/changes/${id}/tasks.md`])).done };
+        const tasksDone = () => {
+          const [ref, file] = [branchRef(config, branch), `openspec/changes/${id}/tasks.md`];
+          // A run cut while it wrote the specification left no tasks.md: no task is done. A tree that cannot be read throws.
+          if (String(inRepo(['ls-tree', '--full-tree', '--name-only', ref, '--', file])).trim() === '') return 0;
+          return countTasks(inRepo(['show', `${ref}:${file}`])).done;
+        };
+        resumed = check.state === 'resume' && { branch, done: tasksDone() };
       }
     } catch {
       resumed = null;

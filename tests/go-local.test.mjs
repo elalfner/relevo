@@ -7,6 +7,9 @@ import { join } from 'node:path';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { NO_STATE, planLocalRun, readAnswer, resolveLocalAgent, runLocal } from '../scripts/lib/go-local.mjs';
 import { issueHash } from '../scripts/lib/issue-hash.mjs';
+import { decideRecovery } from '../scripts/lib/recovery.mjs';
+import { stallBlock } from '../scripts/lib/resume-gate.mjs';
+import { latestStalled } from '../scripts/lib/stalled-marker.mjs';
 import { runFlags } from '../scripts/lib/run-flags.mjs';
 import { resolveLabelNames } from '../scripts/lib/labels.mjs';
 
@@ -980,8 +983,9 @@ const cutLine = (subtype) => JSON.stringify({ type: 'result', subtype });
 /**
  * `go-local 42` (by default `--resume`) on a branch with one task done, whose run ends with `status` and `stdout`; `done` is what the
  * worktree holds then. `branch` is what the branch of the issue is where the project looks for it: the remote, or here with `files`.
+ * `tasksFile` is what that branch holds of tasks.md: `written`, `absent`, or one that git cannot read.
  */
-async function resumedCut({ status = 1, stdout = cutLine('error_max_turns'), done = 1, resume = true, retry = false, agent = null, language = 'en', kept = false, labels = [NAMES['build-failed']], branch = 'resume', files = false, stalled = false, lenses = [], startedAt = 0 } = {}) {
+async function resumedCut({ status = 1, stdout = cutLine('error_max_turns'), done = 1, resume = true, retry = false, agent = null, language = 'en', kept = false, labels = [NAMES['build-failed']], branch = 'resume', files = false, stalled = false, lenses = [], startedAt = 0, tasksFile = 'written' } = {}) {
   let now = labels;
   const runner = fakeRunner({ streamStatus: status, stdout, whenRun: async () => { now = [NAMES.building, NAMES.local]; } });
   const capture = runner.capture.bind(runner);
@@ -998,14 +1002,24 @@ async function resumedCut({ status = 1, stdout = cutLine('error_max_turns'), don
       if (branch === 'unreachable') throw new Error('could not reach the remote');
       return ['absent', 'stale'].includes(branch) ? '' : 'abc\trefs/heads/feature/42-counter\n';
     }
-    if (cmd === 'git' && branch === 'stale' && args.join(' ').includes('feature/42-counter') && ['fetch', 'rev-parse', 'log', 'show'].includes(args[0])) assert.fail(`a ref of a deleted branch was read: ${args.join(' ')}`);
+    if (cmd === 'git' && branch === 'stale' && args.join(' ').includes('feature/42-counter') && ['fetch', 'rev-parse', 'log', 'ls-tree', 'show'].includes(args[0])) assert.fail(`a ref of a deleted branch was read: ${args.join(' ')}`);
     // The branch is on the remote and cannot be fetched.
     if (cmd === 'git' && branch === 'unfetched' && args[0] === 'fetch' && args.includes('feature/42-counter')) throw new Error('could not fetch');
     // A kept worktree that a branch holds, so it can be moved to the base.
     if (cmd === 'git' && args[0] === 'for-each-ref' && args.includes('--contains')) return 'abc\n';
     if (cmd === 'git' && branch === 'absent' && (args[0] === 'fetch' && args.includes('feature/42-counter') || args.includes(`refs/${files ? 'heads' : 'remotes/origin'}/feature/42-counter`))) throw new Error('no such branch');
     if (cmd === 'git' && args[0] === 'log') { assert.equal(args[2], `${at}${base}..${at}feature/42-counter`); return `abc\x1f${subject}\x1fIssue-hash: ${hash}\x1e`; }
-    if (cmd === 'git' && args[0] === 'show') { assert.equal(args[1], `${at}feature/42-counter:openspec/changes/42-counter/tasks.md`); return TASKS; }
+    if (cmd === 'git' && args[0] === 'ls-tree') {
+      assert.deepEqual(args, ['ls-tree', '--full-tree', '--name-only', `${at}feature/42-counter`, '--', 'openspec/changes/42-counter/tasks.md']);
+      if (tasksFile === 'unlisted') throw new Error('not a tree object');
+      return tasksFile === 'absent' ? '' : 'openspec/changes/42-counter/tasks.md\n';
+    }
+    if (cmd === 'git' && args[0] === 'show') {
+      assert.equal(args[1], `${at}feature/42-counter:openspec/changes/42-counter/tasks.md`);
+      // As git does for a path that the branch does not hold, or an object it cannot read.
+      if (tasksFile !== 'written') throw new Error('fatal: path does not exist');
+      return TASKS;
+    }
     return capture(cmd, args, options);
   };
   // The labels before the agent; `building` and `local` once the run has claimed the issue.
@@ -1045,6 +1059,21 @@ test('Scenario: A stop at a limit after a verdict of QA - a local run says that 
     assert.doesNotMatch(await body([lens('start', 11), lens('end', 12)], stalled), /did not judge/);
     // A lens that only started, or a report of an earlier run that a kept worktree still holds, is no verdict of this run.
     for (const none of [[], [lens('start', 11)], [lens('end', 5)]]) assert.match(await body(none, stalled), /QA did not judge the work/);
+  }
+});
+
+test('Scenario: A resumed run cut while the specification is still being written - no task is done at the start, the limits are recorded and the recovery asks to raise one', async () => {
+  for (const files of [false, true]) {
+    const comments = await resumedCut({ files, tasksFile: 'absent', done: null });
+    assert.equal(comments.length, 1, `files: ${files}`);
+    assert.match(comments[0].body, MARKER, `files: ${files}`);
+    const stalled = stallBlock(latestStalled([{ user: { type: 'Bot' }, body: comments[0].body }]), config.limits);
+    const next = decideRecovery({ issue: 42, state: 'build-failed', base: config.branches.base, branch: 'feature/42-counter', commits: [{ subject: 'wip: stopped by limit (#42)' }], resume: { state: 'resume' }, stalled });
+    assert.equal(next.kind, 'raise-limit', `files: ${files}`);
+    // A tasks.md that the run wrote with a task done is progress, counted from none.
+    assert.deepEqual(await resumedCut({ files, tasksFile: 'absent', done: 1 }), [], `files: ${files}`);
+    // A count that cannot be read for another reason is unknown, never none.
+    for (const tasksFile of ['unreadable', 'unlisted']) assert.deepEqual(await resumedCut({ files, tasksFile, done: null }), [], `files: ${files}, ${tasksFile}`);
   }
 });
 
