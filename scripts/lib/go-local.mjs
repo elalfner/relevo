@@ -275,7 +275,9 @@ export async function runLocal({
     } catch {
       snapshot = null;
     }
-    verdict = abandonedBuild({ ended: snapshot?.ended ?? null, lastChange: snapshot?.lastChange ?? null, now: now() });
+    // What a failed or cut preparation left is no build, with or without a worktree: the one that is building is elsewhere.
+    const unbuilt = state.onlyPrepared?.(plan.state);
+    verdict = abandonedBuild({ ended: snapshot?.ended ?? null, lastChange: unbuilt ? null : snapshot?.lastChange ?? null, now: now() });
     if (resume && !verdict.known) return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_no_state', { issue }, language)] };
     if (resume && !verdict.abandoned) return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_running', { issue, minutes: verdict.minutes }, language)] };
     abandoned = Boolean(verdict.abandoned);

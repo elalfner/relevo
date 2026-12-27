@@ -267,6 +267,10 @@ When the preparation of a local build, its install or `worktree.setup`, left fil
 - **WHEN** the `post-checkout` hook fails and git leaves the new worktree behind, behind a link too
 - **THEN** that worktree has its place, and nothing commits a restricted file in it
 
+#### Scenario: What a failed preparation left is not an abandoned build
+- **WHEN** a preparation failed or was cut, with or without a worktree left, this machine holds only the list and owner of that run, however old, and the issue is being built
+- **THEN** `go-local`, with or without `--resume` or `--retry`, says the build has no state on this machine, starts no agent and changes no label
+
 #### Scenario: The place cannot be written
 - **WHEN** writing the place fails
 - **THEN** the message names that file, and no half-written place is left

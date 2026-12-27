@@ -3309,3 +3309,55 @@ for (const linked of [false, true]) {
     });
   }
 }
+
+// What fails, or cuts, a preparation while `broken` is there; `left` says whether its worktree stays.
+const BROKEN_PREPARATIONS = [
+  { cause: 'a setup that fails', left: false, setup: (broken) => `test ! -e '${broken}'` },
+  { cause: 'a checkout hook that fails', left: true, hook: (broken) => `test ! -e '${broken}'` },
+  { cause: 'a run cut during the setup', left: true, cut: true, setup: (broken) => `test ! -e '${broken}' || kill -9 $PPID` },
+];
+for (const [name, enter] of [['create', createIn], ['go-local', (from) => goLocal(from, [])]]) {
+  for (const { cause, left, cut, setup, hook } of BROKEN_PREPARATIONS) {
+    test(`Scenario: What a failed preparation left is not an abandoned build - ${name}, ${cause}`, () => {
+      const id = `unbuilt-${name}-${cause.replaceAll(' ', '-')}`;
+      const broken = join(scratch, `broken-${id}`);
+      writeFileSync(broken, '');
+      const from = ready(id, 'main', setup?.(broken));
+      if (hook) writeFileSync(join(from, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\n${hook(broken)}\n`, { mode: 0o755 });
+      const failed = enter(from);
+      if (cut) assert.equal(failed.signal, 'SIGKILL', failed.stdout + failed.stderr);
+      else assert.equal(failed.status, name === 'create' && !hook ? EXIT.setup : EXIT.failed, failed.stdout + failed.stderr);
+      const kept = worktreePath(from, 1);
+      assert.equal(existsSync(kept), left);
+      // It passes again: a run that took the build over would start an agent.
+      rmSync(broken);
+      // The issue is being built on another machine.
+      assert.equal(run(from, 'node', [S('tracker.mjs'), 'state-set', '1', '--add', 'relevo:building,relevo:local', '--remove', 'relevo:ready,relevo:build-failed']).status, 0);
+      const dir = stateDir(from, 1);
+      mkdirSync(join(dir, 'claim.lock'), { recursive: true });
+      writeFileSync(join(dir, 'build.json.1.tmp'), '{');
+      const age = () => {
+        const past = new Date(Date.now() - 60 * 60000);
+        for (const file of readdirSync(dir)) utimesSync(join(dir, file), past, past);
+      };
+      age();
+      const labels = labelsIn(from);
+      for (const flags of [[], ['--resume'], ['--retry']]) {
+        const r = goLocal(from, flags);
+        assert.equal(r.status, 2, `${flags}: ${r.stdout}${r.stderr}`);
+        assert.match(r.stdout, /no state on this machine/, `${flags}`);
+        assert.equal(labelsIn(from), labels, `${flags}`);
+        assert.equal(existsSync(kept), left, `${flags}`);
+        assert.equal(existsSync(join(kept, 'ran.local')), false, `${flags}: no agent starts`);
+      }
+      // With the record of a build, the same folder is an abandoned one, with its worktree or without it.
+      rmSync(join(dir, 'claim.lock'), { recursive: true });
+      writeBuildStart(dir, { issue: 1, process: true });
+      age();
+      const r = goLocal(from, []);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.match(r.stdout, left ? /building #1 again in the kept worktree/ : /building #1 in /);
+      assert.doesNotMatch(labelsIn(from), /relevo:building/);
+    });
+  }
+}

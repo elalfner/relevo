@@ -123,6 +123,15 @@ function newestChange(dir) {
   return newest === null ? null : Math.round(newest);
 }
 
+/** Whether the folder holds no more than what preparing a worktree writes: no build recorded anything in it. */
+export function onlyPrepared(dir) {
+  try {
+    return readdirSync(dir).every((name) => name.endsWith('.tmp') || [RUN_LIST_FILE, OWNER_FILE, CLAIM].includes(name));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The snapshot of a build, or null when the issue has no folder. `git(args) -> stdout` is run in the worktree.
  * { issue, changeId, login, phase, group, tasks, startedAt, lastChange, minutes, lenses, agents, outcome, totals, ended }
@@ -162,6 +171,7 @@ export function buildSnapshot({ dir, worktree, git, base = null, branch = null, 
 export const realState = {
   reopen: reopenRun,
   live: liveMinutes,
+  onlyPrepared,
   claim: claimEndedRun,
   prepare: resetStateDir,
   restrict: saveRunList,

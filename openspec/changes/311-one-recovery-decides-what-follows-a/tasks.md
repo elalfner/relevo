@@ -214,3 +214,8 @@
 
 - [x] 34.1 create records nothing before git worktree add, and the status filter for a folder without a build record is removed; a worktree left by a failing add still gets its list and its place; CHANGELOG and docs widen the stated limit for create
 - [x] 34.2 Test: a failing post-checkout hook leaves list and place, with and without a link, for both commands
+
+## 35. Review corrections [Iteration 32]
+
+- [x] 35.1 go-local does not take as abandoned a build, with or without a worktree, whose state folder holds only what a preparation writes (list, owner, claim lock, temporary files); status is not changed
+- [x] 35.2 Test: after a create with a failing setup, a failing post-checkout hook or a run cut during the setup, aged over 15 minutes, go-local, --resume and --retry change no label and start no agent; a folder with a build record and no worktree is still judged abandoned
