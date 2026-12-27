@@ -288,10 +288,12 @@ export async function runLocal({
     return { status: 2, worktree: null, removed: false, messages: [message] };
   }
 
-  const refuse = (message) => ({ status: 2, worktree: plan.worktree, removed: false, messages: [...messages, message] });
-  // A kept worktree is saved, moved or built in only if the recovery says so.
-  const next = exists(plan.worktree) ? recovery({ abandoned, worktree: plan.worktree }) : null;
-  const kind = next?.kind;
+  const refuse = (message) => ({ status: 2, worktree: exists(plan.worktree) ? plan.worktree : null, removed: false, messages: [...messages, message] });
+  // A kept worktree is saved, moved or built in only if the recovery says so. `--resume` reads it with no worktree too: a branch
+  // that has nothing to continue starts no agent.
+  const next = exists(plan.worktree) || resume ? recovery({ abandoned, worktree: plan.worktree }) : null;
+  // With no worktree the other kinds are for the planner of the run to say.
+  const kind = next && (exists(plan.worktree) || next.kind === 'retry') ? next.kind : undefined;
   // Nobody can confirm here: with a branch, `--retry` moves nothing.
   let branch;
   if (retry && next && kind !== 'none' && !(stranded ?? dirty)({ worktree: plan.worktree })) {
@@ -351,6 +353,8 @@ export async function runLocal({
     if (rescue && !resume && (stranded ?? dirty)({ worktree: plan.worktree })) {
       // `--resume` is named only where it is accepted.
       const failedBuild = !stateTracker || abandoned || Boolean(labels?.includes(names['build-failed']));
+      // An unfinished specification is only started over: a commit of it by the person would leave the branch undecided.
+      if (failedBuild && kind === 'retry') return refuse(`${next.line}${startOver(plan.worktree)}`);
       const message = renderMessage(failedBuild && ['resume', 'none', undefined].includes(kind) ? 'local_worktree_has_work' : 'local_worktree_has_other_work', { worktree: plan.worktree, issue }, language);
       return refuse(`${message}${retry && failedBuild ? startOver(plan.worktree) : ''}`);
     }
@@ -452,13 +456,7 @@ export async function runLocal({
         // The rule of `go`, whatever the flag and the labels: it continues what the resume check accepts.
         const issueNow = stateTracker.issueGet(String(issue), 'title,body');
         const check = resumeState({ git: inRepo, base: plan.base, branch, issue: Number(issue), issueHash: issueHash(issueNow), local: filesProject });
-        const tasksDone = () => {
-          const [ref, file] = [branchRef(config, branch), `openspec/changes/${id}/tasks.md`];
-          // A run cut while it wrote the specification left no tasks.md: no task is done. A tree that cannot be read throws.
-          if (String(inRepo(['ls-tree', '--full-tree', '--name-only', ref, '--', file])).trim() === '') return 0;
-          return countTasks(inRepo(['show', `${ref}:${file}`])).done;
-        };
-        resumed = check.state === 'resume' && { branch, done: tasksDone() };
+        resumed = check.state === 'resume' && { branch, done: countTasks(inRepo(['show', `${branchRef(config, branch)}:openspec/changes/${id}/tasks.md`])).done };
       }
     } catch {
       resumed = null;

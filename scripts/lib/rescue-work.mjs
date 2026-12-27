@@ -10,6 +10,8 @@
 // `git(args) -> stdout` is injected so the logic can be tested; it throws when git fails.
 
 import { commitChange, refusalText } from './commit-change.mjs';
+import { unfinished } from './resume-check.mjs';
+import { baseRef } from './base-ref.mjs';
 import { isCheckpoint, tasksOf, withIssueHash, withTasks, wipSubject } from './wip-commit.mjs';
 import { doneTaskIds } from './task-groups.mjs';
 import { readFileSync } from './guarded-fs.mjs';
@@ -78,7 +80,7 @@ export function limitTasks({ git, decision, local = false }) {
 /**
  * Commit and push what a cut run left, or what a group of tasks just finished (a checkpoint). Returns
  * { state, branch, files, commit, detail }:
- *   kept        the work is on the branch of the issue on the remote
+ *   kept        the work is on the branch of the issue on the remote; with `unfinished`, it is only a specification with no tasks.md
  *   unsafe      a commit was refused (protected path, restricted file, marker or credential): nothing was pushed
  *   not_pushed  the commit was made (or there was one) but the push failed
  *   existing    the remote branch has commits that this branch lacks: it was not touched
@@ -186,7 +188,9 @@ export function rescueWork({ git, decision, rulesFile = null, platformPaths = []
   } catch (error) {
     return result('not_pushed', { files: paths.length, commit, detail: `the push failed: ${firstLine(error)}` });
   }
-  return result('kept', { files: paths.length, commit, detail: commit ? `committed ${paths.length} file(s) as ${commit}` : 'the commits of the branch were pushed', ...checkpointsOf(git, decision, remoteless) });
+  // A run that was not on the branch of the issue keeps its work on another, which no later run reads.
+  const bare = decision.base !== null && !decision.branch.startsWith('rescue/') && unfinished({ git, range: `${baseRef({ tracker: 'github' }, decision.base)}...HEAD`, issue: decision.issue });
+  return result('kept', { files: paths.length, commit, detail: commit ? `committed ${paths.length} file(s) as ${commit}` : 'the commits of the branch were pushed', ...checkpointsOf(git, decision, remoteless), ...(bare ? { unfinished: true } : {}) });
 }
 
 /**

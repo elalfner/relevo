@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { loadConfig } from '../scripts/lib/config.mjs';
@@ -14,7 +14,7 @@ import { planGo } from '../scripts/lib/plan.mjs';
 import { planFiles } from '../scripts/lib/plan-files.mjs';
 import { decideRecovery } from '../scripts/lib/recovery.mjs';
 import { gatherFacts } from '../scripts/lib/recovery-facts.mjs';
-import { resumeState } from '../scripts/lib/resume-check.mjs';
+import { resumeState, STALE_TEXT } from '../scripts/lib/resume-check.mjs';
 import { deleteBranch, retryableBranches, webRetry } from '../scripts/lib/retry-branch.mjs';
 import { stateDir, worktreePath } from '../scripts/lib/worktree-path.mjs';
 
@@ -489,7 +489,7 @@ else if (path.includes('/timeline')) out([[{ event: 'labeled', label: { name: 'r
 else if (path === 'repos/o/r/issues/7') out(issue);
 else if (path.includes('matching-refs')) out(tip ? [{ ref: 'refs/heads/feature/7-counter' }] : []);
 else if (path.includes('/git/ref/')) out({});
-else if (path.includes('/compare/')) out({ total_commits: 1, commits: [{ sha: 'a'.repeat(40), commit: { message: tip } }] });
+else if (path.includes('/compare/')) out({ total_commits: 1, commits: [{ sha: 'a'.repeat(40), commit: { message: tip } }], files: process.env.FILES?.split(',').map((filename) => ({ filename })) });
 else if (path.includes('labels=relevo%3Abuild-failed')) out([[issue]]);
 else if (a.includes('--slurp')) out([[]]);
 else out([]);
@@ -769,4 +769,143 @@ test('Scenario: Every command shows the recovery - status reads it, in a files p
   assert.equal(github.status, 0, github.stderr);
   assert.match(github.stdout, /\/relevo:fix 7/);
   assert.doesNotMatch(github.stdout, /\/relevo:go 7/);
+});
+
+// The branch of the issue holding these files over the base, in one commit with this subject.
+function branchHolding(subject, files) {
+  if (branchList()) git('branch', '-q', '-D', BRANCH);
+  git('switch', '-q', '-c', BRANCH);
+  for (const file of files) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), 'x\n');
+    git('add', '-f', file);
+  }
+  const { title, body } = JSON.parse(tracker('issue-get', '1', '--fields', 'title,body'));
+  git('commit', '-q', '-m', subject, '-m', `Issue-hash: ${issueHash({ title, body })}`);
+  git('switch', '-q', 'main');
+}
+// What a run cut while it wrote the specification leaves.
+const CUT = ['openspec/changes/1-counter/.openspec.yaml', 'openspec/changes/1-counter/README.md'];
+const RETRY = '/relevo:go 1 --retry';
+// A failure comment that records this as every limit; the latest one counts.
+function recordStall(n) {
+  writeFileSync(join(scratch, 'stall.md'), `#1 "Counter" stopped ❌\n\n<!-- relevo:stalled {"turns":${n},"minutes":${n},"cost":${n}} -->\n`);
+  tracker('comment-add', '1', '--body-file', join(scratch, 'stall.md'));
+}
+
+test('Scenario: A branch whose specification was not finished - a files project: every command gives the retry and --resume builds nothing', () => {
+  project();
+  const started = join(scratch, 'agent-started');
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\n: > '${started}'\nexit 1\n`);
+  chmodSync(join(bin, 'claude'), 0o755);
+  const read = (...flags) => JSON.parse(node('recovery.mjs', ['--issue', '1', ...flags]).stdout);
+  // With a stall on record too: no higher limit helps a branch that has nothing to continue.
+  for (const stalled of [false, true]) {
+    if (stalled) {
+      recordStall(100000);
+    }
+    for (const subject of ['wip: stopped by limit (#1)', 'wip: checkpoint 1/1 (#1)']) {
+      branchHolding(subject, CUT);
+      const what = `${subject}, stalled: ${stalled}`;
+      const { kind, command, line } = read();
+      assert.deepEqual([kind, command], ['retry', RETRY], what);
+      assert.equal(read('--language', 'es').command, RETRY, what);
+      assert.ok(node('status.mjs', []).stdout.includes(`#1 Counter [build failed] -> ${RETRY}`), what);
+      const next = comment({ branch_state: 'kept', reason: 'run limit reached' }).split('\n').find((l) => l.startsWith('Your next step:'));
+      assert.ok(next?.includes(RETRY), `${what}: ${next}`);
+      for (const flags of [[], ['--resume', '--apply', '--claim']]) {
+        const planned = decisionOf(plan(flags));
+        assert.deepEqual([planned.action, planned.reason], ['skip', line], what);
+      }
+      const local = node('go-local.mjs', ['1', '--resume']);
+      assert.equal(local.status, 2, `${what}: ${local.stdout}${local.stderr}`);
+      assert.ok(local.stdout.includes(line), `${what}: ${local.stdout}`);
+      assert.equal(existsSync(started), false, `${what}: an agent started`);
+    }
+  }
+  assert.deepEqual(labelsOf(), ['relevo:build-failed']);
+  // With its tasks.md the branch is one to continue, under the limit that is still on record.
+  branchHolding('wip: stopped by limit (#1)', [...CUT, 'openspec/changes/1-counter/tasks.md']);
+  assert.equal(read().kind, 'raise-limit');
+});
+
+test('Scenario: A branch whose specification was not finished - a kept worktree with uncommitted specification files is not resumed, committed, claimed or built in', () => {
+  project();
+  const started = join(scratch, 'agent-started-dirty');
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\n: > '${started}'\nexit 1\n`);
+  chmodSync(join(bin, 'claude'), 0o755);
+  const read = () => JSON.parse(node('recovery.mjs', ['--issue', '1']).stdout);
+  const kept = worktreePath(dir, 1);
+  const spec = join(kept, 'openspec/changes/1-counter/proposal.md');
+  for (const stalled of [false, true]) {
+    // The latest record counts: limits below those of relevo.yml hold nothing back.
+    recordStall(stalled ? 100000 : 1);
+    branchHolding('wip: stopped by limit (#1)', CUT);
+    git('worktree', 'add', '-q', kept, BRANCH);
+    mkdirSync(stateDir(dir, 1), { recursive: true });
+    writeFileSync(join(stateDir(dir, 1), 'ended.json'), '{"status":1}');
+    mkdirSync(dirname(spec), { recursive: true });
+    writeFileSync(spec, 'half\n');
+    const tip = git('rev-parse', BRANCH);
+    const what = `stalled: ${stalled}`;
+    try {
+      const { kind, command, line } = read();
+      assert.deepEqual([kind, command], ['retry', RETRY], what);
+      for (const flags of [[], ['--claim'], ['--resume', '--apply', '--claim']]) {
+        const planned = decisionOf(plan(flags));
+        assert.deepEqual([planned.action, planned.reason], ['skip', line], `${what} ${flags}`);
+      }
+      for (const flags of [[], ['--resume'], ['--retry']]) {
+        const local = node('go-local.mjs', ['1', ...flags]);
+        assert.equal(local.status, 2, `${what} ${flags}: ${local.stdout}${local.stderr}`);
+        assert.ok(local.stdout.includes(line), `${what} ${flags}: ${local.stdout}`);
+        // A commit of these files by the person is never asked for, and --retry says how to free the folder.
+        assert.doesNotMatch(local.stdout, /commit or move/, `${what} ${flags}`);
+        if (flags[0] === '--retry') assert.ok(local.stdout.includes(`git worktree remove "${kept}", then --retry`), local.stdout);
+      }
+      // The command that was given stops at the folder, names it and deletes nothing.
+      const retried = plan(['--can-ask', '--retry']);
+      assert.ok(retried.status === 2 && retried.stderr.includes(kept) && retried.stderr.includes('remove it'), retried.stderr);
+      assert.equal(git('rev-parse', BRANCH), tip, `${what}: something was committed`);
+      assert.equal(readFileSync(spec, 'utf8'), 'half\n', what);
+      assert.deepEqual(labelsOf(), ['relevo:build-failed'], what);
+      assert.equal(existsSync(started), false, `${what}: an agent started`);
+      // Code, or the tasks.md of the change, in the folder is work to continue.
+      for (const work of ['counter.txt', 'openspec/changes/1-counter/tasks.md']) {
+        writeFileSync(join(kept, work), '- [ ] 1.1 Count\n');
+        assert.equal(read().kind, stalled ? 'raise-limit' : 'resume', `${what}: ${work}`);
+        rmSync(join(kept, work));
+      }
+    } finally {
+      git('worktree', 'remove', '--force', kept);
+      rmSync(stateDir(dir, 1), { recursive: true, force: true });
+    }
+  }
+});
+
+test('Scenario: A branch whose specification was not finished - a changed text and a dirty folder still give the retry', () => {
+  const unfinished = { state: 'existing', reason: STALE_TEXT.changed, unfinished: true };
+  const of = (over) => decideRecovery(facts(['wip: stopped by limit (#42)'], over)).kind;
+  assert.equal(of({ resume: unfinished, stranded: { unfinished: true } }), 'retry');
+  assert.equal(of({ resume: unfinished, stranded: {} }), 'resume');
+});
+
+test('Scenario: A branch whose specification was not finished - on GitHub: status, go, --resume and the go label, with a tasks.md still resumed', () => {
+  const { exec } = webProject('unfinished-github');
+  const TIP = `wip: stopped by limit (#7)\n\nIssue-hash: ${issueHash({ title: 'Counter', body: BODY })}`;
+  const cut = { TIP, FILES: 'openspec/changes/7-counter/README.md' };
+  const found = (extra) => JSON.parse(exec('recovery.mjs', ['--issue', '7', '--repo', 'o/r'], extra).stdout);
+  const { line, command } = found(cut);
+  assert.equal(command, '/relevo:go 7 --retry');
+  assert.match(exec('status.mjs', ['--repo', 'o/r', '--json'], cut).stdout, /\/relevo:go 7 --retry/);
+  const resumed = exec('go-plan.mjs', ['--repo', 'o/r', '--place', 'local', '--only', '7', '--resume'], cut);
+  assert.equal(resumed.status, 2);
+  assert.ok(resumed.stderr.includes(line), resumed.stderr);
+  const labelled = decisionOf(exec('go-plan.mjs', ['--repo', 'o/r', '--place', 'cloud', '--only', '7'], { ...cut, LABEL: 'relevo:build-failed,relevo:go' }));
+  assert.deepEqual([labelled.action, labelled.comment.data.recovery, labelled.comment.data.line], ['refuse', 'retry', line]);
+  // A session on the web has no --retry: it gets the steps that stand for it.
+  assert.match(found({ ...cut, CLAUDE_CODE_REMOTE: 'true' }).line, /apply ready again on #7/);
+  // A tasks.md resumes, and so does a list of files that cannot be read.
+  assert.equal(found({ TIP, FILES: `${cut.FILES},openspec/changes/7-counter/tasks.md` }).command, '/relevo:go 7');
+  assert.equal(found({ TIP }).command, '/relevo:go 7');
 });

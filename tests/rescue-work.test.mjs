@@ -81,6 +81,20 @@ test('Scenario: The job is cut and the run recorded no outcome - the changes are
   assert.deepEqual(git(f.origin, 'show', '--name-only', '--format=', 'feature/7-x').trim().split('\n').sort(), ['openspec/changes/7-x/tasks.md', 'src/a.js']);
 });
 
+test('Scenario: The kept branch holds only an unfinished specification - the step that reports the run is told', () => {
+  const f = fixture();
+  put(f.work, 'openspec/changes/7-x/proposal.md', 'half\n');
+  const out = join(f.root, 'output.txt');
+  const cut = rescue(f, { args: ['--github-output', out] });
+  assert.deepEqual([cut.state, cut.unfinished], ['kept', true]);
+  assert.match(readFileSync(out, 'utf8'), /^unfinished=true$/m);
+  // With its tasks.md the branch can be continued, and nothing is said.
+  put(f.work, 'openspec/changes/7-x/tasks.md', '- [ ] 1.1 A task\n');
+  const next = rescue(f, { args: ['--github-output', `${out}.2`] });
+  assert.deepEqual([next.state, next.unfinished], ['kept', undefined]);
+  assert.doesNotMatch(readFileSync(`${out}.2`, 'utf8'), /unfinished/);
+});
+
 test('Scenario: Nothing changed - no commit, nothing pushed', () => {
   const f = fixture();
   const out = rescue(f);

@@ -67,6 +67,8 @@ export function decideRecovery({ issue, state = null, base = null, branch = null
     return answer('undecided');
   }
   if (subjects.some((s) => s === rejected || isFinished(s, issue))) return answer('fix');
+  // An unfinished specification is built again; code or a tasks.md in the kept worktree is work to continue.
+  if (resume?.unfinished && (!stranded || stranded.unfinished)) return answer('retry');
   if (stranded) return answer(stalled ? 'raise-limit' : 'resume');
   // Nothing of its own on the branch: the next build starts it from the base, so there is nothing to delete.
   if (subjects.length === 0) return answer('rebuild');

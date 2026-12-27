@@ -5,7 +5,8 @@
 //   absent    no such branch on the remote: create it from the base
 //   empty     the branch holds no commit over the base: start it from the base
 //   resume    every commit over the base is Relevo's own for this issue, the tip is a checkpoint or the work kept at a limit,
-//             and the tip carries the hash of the issue text, which has not changed: continue from the branch
+//             and the tip carries the hash of the issue text, which has not changed: continue from the branch (never one that holds only
+//             a specification with no tasks.md)
 //   existing  anything else: stop with the reason `branch already exists`
 //   exit 0: printed   exit 2: bad arguments
 

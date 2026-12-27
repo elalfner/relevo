@@ -9,7 +9,7 @@ import { shortHash } from './issue-hash.mjs';
 import { stalledMarker } from './stalled-marker.mjs';
 import { commitMarker } from './qa-commit.mjs';
 import { pickLanguage, SUPPORTED_LANGUAGES } from './language.mjs';
-import { joinLimits, nextStep, nextStepPrefix } from './next-step.mjs';
+import { joinLimits, nextStep, nextStepPrefix, recoveryStep } from './next-step.mjs';
 import { sharedWaitMarker } from './shared-wait.mjs';
 import { FIX_KINDS, recordMarker } from './qa-record.mjs';
 import { quote } from './resume-check.mjs';
@@ -1041,9 +1041,12 @@ function runNoOutcome(values, es) {
       : present(values.checkpoints) && saved === 0
         ? { en: 'resume from the work kept on the branch (no checkpoint was saved yet)', es: 'reanudar desde el trabajo guardado en la rama (todavía no hay ningún checkpoint)' }
         : { en: 'resume from the last point saved on the branch', es: 'reanudar desde el último punto guardado en la rama' };
-    const next = own
-      ? (es ? ` La ejecución no estaba en la rama del issue, así que el trabajo está en una rama aparte: cámbiate a ella y revísalo, o constrúyelo desde el principio (${REBUILD.es(values.issue)}):` : ` The run was not on the branch of the issue, so the work is on a branch of its own: check it out and review it, or build from the start (${REBUILD.en(values.issue)}):`)
-      : (es ? ` Ejecuta \`/relevo:go ${values.issue}\` para continuarlo (en la nube, pon \`relevo:go\`): va a ${resume.es}. Si no se puede continuar (cambió el texto del issue o una persona hizo un commit en la rama), el mismo comando dice qué hacer:` : ` Run \`/relevo:go ${values.issue}\` to continue it (in the cloud, apply \`relevo:go\`): it will ${resume.en}. If it cannot be continued (the text of the issue changed or a person committed to the branch), the same command says what to do:`);
+    // A branch with only an unfinished specification is not continued: the recovery is said instead.
+    const next = !own && isTrue(values.rescue_unfinished)
+      ? (es ? ' La especificación no se terminó: la rama no tiene `tasks.md` ni código, así que no se puede continuar.' : ' The specification was not finished: the branch holds no `tasks.md` and no code, so it cannot be continued.') + ` ${recoveryStep({ kind: 'retry', issue: values.issue, language: es ? 'es' : 'en' }).line}`
+      : own
+        ? (es ? ` La ejecución no estaba en la rama del issue, así que el trabajo está en una rama aparte: cámbiate a ella y revísalo, o constrúyelo desde el principio (${REBUILD.es(values.issue)}):` : ` The run was not on the branch of the issue, so the work is on a branch of its own: check it out and review it, or build from the start (${REBUILD.en(values.issue)}):`)
+        : (es ? ` Ejecuta \`/relevo:go ${values.issue}\` para continuarlo (en la nube, pon \`relevo:go\`): va a ${resume.es}. Si no se puede continuar (cambió el texto del issue o una persona hizo un commit en la rama), el mismo comando dice qué hacer:` : ` Run \`/relevo:go ${values.issue}\` to continue it (in the cloud, apply \`relevo:go\`): it will ${resume.en}. If it cannot be continued (the text of the issue changed or a person committed to the branch), the same command says what to do:`);
     return es
       ? `${mention(values)}La ejecución se detuvo antes de terminar (${why}). El trabajo hecho antes de detenerse se guardó en la rama \`${values.rescue_branch}\` como un commit de trabajo en curso.${next} ${values.run}`
       : `${mention(values)}The run stopped before it finished (${why}). The work done before the stop was kept on the branch \`${values.rescue_branch}\` as a work-in-progress commit.${next} ${values.run}`;

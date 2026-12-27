@@ -28,6 +28,14 @@ One script SHALL decide the recovery of a failed build from the labels, the bran
 - **THEN** it names `/relevo:go <n>`, which chooses, and does not send the person to the failure comment for what to do
 
 
+#### Scenario: A branch whose specification was not finished
+- **WHEN** the branch of a `build-failed` issue holds no code and no `tasks.md` for its change, its last commit being a limit commit or a checkpoint, whatever the flags, the labels or a stall on record
+- **THEN** `status`, `go`, `go-local`, `fix` and the failure comment give `/relevo:go <n> --retry`, none resumes it or asks to raise a limit, and `--resume` or the `go` label builds nothing and says that line
+
+#### Scenario: A branch whose tasks cannot be read
+- **WHEN** whether the branch holds `tasks.md` cannot be read
+- **THEN** the branch is not taken as unfinished: the recovery says it cannot decide or keeps what it answered, and nothing is deleted
+
 #### Scenario: A specification that was never committed
 - **WHEN** the only uncommitted work of the kept worktree is under the change folder of the issue, its specification was never committed and the branch holds no code
 - **THEN** the recovery does not say to resume: it says that the specification was not finished, names the kept worktree and names no command, and nothing is removed

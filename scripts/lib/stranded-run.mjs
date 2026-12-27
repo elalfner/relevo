@@ -10,6 +10,7 @@ import { readFileSync } from './guarded-fs.mjs';
 import { platformFolders } from './protected-paths.mjs';
 import { restrictedListFromText } from './restricted-paths.mjs';
 import { changedPaths } from './rescue-work.mjs';
+import { onlyUnfinishedSpec } from './resume-check.mjs';
 import { assessStranded, baselineOf, homeOf, keptWorktree } from './stranded-work.mjs';
 import { changedSince, restrictedIn } from './tree-baseline.mjs';
 import { isWorktreeOf, notAWorktree } from './worktree-guard.mjs';
@@ -30,9 +31,9 @@ function rulesOf(configPath) {
 }
 
 /**
- * The kept worktree of the issue when it holds uncommitted work: { worktree, root, draft }, or null (no worktree, or a clean one).
+ * The kept worktree of the issue when it holds uncommitted work: { worktree, root, draft, unfinished? }, or null (no worktree, or a clean one).
  * `worktree` is the folder to look at, for a caller that knows which one it uses; else it is searched from `cwd` (`keptWorktree`).
- * `draft`: only an uncommitted specification, not work to resume.
+ * `draft`: only an uncommitted specification, not work to resume. `unfinished`: only change-folder files, with no tasks.md.
  * A worktree whose state cannot be read counts as found, so the assessment refuses it with the reason instead of hiding it; so does
  * a folder that is no longer a worktree of this repository (`foreign`), which is not read.
  */
@@ -53,7 +54,7 @@ export function findStranded({ issue, cwd = process.cwd(), configPath = 'relevo.
     const paths = changedSince(changedPaths(git(['status', '--porcelain=v1', '-z', '--untracked-files=all'])), baselineOf(root, issue, worktree), git, restrictedIn(worktree, restricted));
     if (paths.length === 0) return null;
     const draft = paths.every((p) => p.startsWith(`openspec/changes/${issue}-`)) && git(['rev-list', '--count', `${base}..HEAD`]).trim() === '0';
-    return { worktree, root, draft };
+    return { worktree, root, draft, ...(onlyUnfinishedSpec(paths, issue) ? { unfinished: true } : {}) };
   } catch {
     return { worktree, root };
   }

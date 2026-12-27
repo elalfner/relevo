@@ -224,3 +224,8 @@
 
 - [x] 36.1 go-local counts a resumed branch with no tasks.md as a resume with 0 tasks done, so a run cut at a limit with no task finished records the stall; a count that cannot be read for any other reason stays unknown (scripts/lib/go-local.mjs)
 - [x] 36.2 Test: a go-local resume of a branch with no tasks.md, cut at a limit, records the stall and the recovery then asks to raise a limit; it fails without the fix
+
+## 37. Review corrections [Iteration 34]
+
+- [x] 37.1 The resume check and the recovery answer a branch with no tasks.md and no code with retry, never resume or raise-limit, in go, go-local, status, fix and the failure comment, with a remote and in a files project; a read that fails is not taken as unfinished; the now unused count of 0 in go-local is removed
+- [x] 37.2 Test: a limit commit on a branch with no tasks.md gives /relevo:go <n> --retry from the recovery and from status, and --resume builds nothing; a branch with tasks.md still resumes; fails without the fix
