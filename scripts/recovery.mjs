@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+// How an issue continues after a failed build (lib/recovery.mjs); read-only. Usage:
+//   node scripts/recovery.mjs --issue 42 [--repo owner/name] [--config relevo.yml] [--language es]
+// Prints JSON { kind, command, line, facts, branch }.   exit 0: printed   exit 2: bad usage or setup
+
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { loadConfig } from './lib/config.mjs';
+import { readFileSync } from './lib/guarded-fs.mjs';
+import { recoveryClients, recoveryOf } from './lib/recovery-facts.mjs';
+
+const arg = (name) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i === -1 ? undefined : process.argv[i + 1];
+};
+const fail = (message) => {
+  console.error(message);
+  process.exit(2);
+};
+
+const issue = /^\d{1,9}$/.test(arg('issue') ?? '') ? Number(arg('issue')) : null;
+if (!issue) fail('usage: recovery.mjs --issue <number> [--repo owner/name] [--config relevo.yml] [--language xx]');
+const configPath = resolve(arg('config') ?? 'relevo.yml');
+if (!existsSync(configPath)) fail(`relevo.yml not found at ${configPath}. Run /relevo:init to create it.`);
+const loaded = loadConfig(readFileSync(configPath, 'utf8'));
+if (!loaded.ok) fail(loaded.errors.map((e) => `error: ${e.message}`).join('\n'));
+const { config } = loaded;
+
+const cwd = dirname(configPath);
+let clients;
+try {
+  clients = recoveryClients({ config, cwd, repo: arg('repo') });
+} catch (error) {
+  fail(`the repository could not be read: ${String(error?.stderr ?? error?.message ?? error).trim().split('\n')[0]}. Pass --repo owner/name.`);
+}
+console.log(JSON.stringify(recoveryOf({ issue, config, ...clients, cwd, configPath, language: arg('language') }), null, 2));

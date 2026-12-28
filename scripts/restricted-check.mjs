@@ -9,7 +9,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { RESTRICTED_REASON, checkRestricted, restrictedListFromText } from './lib/restricted-paths.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { readFileSync, runList } from './lib/guarded-fs.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (name) => {
@@ -23,7 +23,7 @@ const fail = (message) => {
 
 const configPath = opt('config') ?? 'relevo.yml';
 // Read from the text: a relevo.yml that does not validate still restricts what it lists.
-const list = restrictedListFromText(existsSync(configPath) ? readFileSync(configPath, 'utf8') : '');
+const list = runList(restrictedListFromText(existsSync(configPath) ? readFileSync(configPath, 'utf8') : ''));
 
 let tracked;
 try {

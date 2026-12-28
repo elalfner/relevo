@@ -2,6 +2,7 @@
 // Scans a unified diff on stdin for temporary markers and credentials.
 // Usage: git diff --cached | node scripts/scan-diff.mjs
 //   exit 0: clean   exit 1: findings or a restricted file (nothing should be committed or pushed)
+//   exit 2: the recorded list of restricted paths cannot be read (nothing was scanned)
 
 import { formatFindings, scanDiff } from './lib/scan.mjs';
 import { formatRestricted, restrictedInDiff } from './lib/restricted-paths.mjs';

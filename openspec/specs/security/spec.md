@@ -401,7 +401,7 @@ The documentation SHALL say that the redactor reduces the chance that a secret r
 - **THEN** `show_full_output` is not among the inputs of the action
 
 ### Requirement: The approval covers the text as it was approved
-Before an issue is claimed, in the cloud or on a machine, the last edit of its title and of its body SHALL be compared with the moment `ready` was last applied. When either was edited later, by anyone, the issue SHALL NOT be built: `ready` and `go` are removed, the issue is a draft again, and one comment names who had approved it and asks for a new approval. It SHALL NOT become `needs-spec` or `build-failed`.
+Before an issue is claimed, in the cloud or on a machine, the last edit of its title and of its body SHALL be compared with the moment `ready` was last applied. When either was edited later, by anyone, the issue SHALL NOT be built: `ready` and `go` are removed, the issue is a draft again, and one comment names who had approved it and asks for a new approval. It SHALL NOT become `needs-spec` or `build-failed`. A `build-failed` issue that is recovered on a machine, or with `--retry`, is the exception: it is not built, no label changes and no branch is deleted until a person who may approve the current text does so.
 
 #### Scenario: Body edited days after the approval
 - **WHEN** issue 42 was approved on Monday, its body was edited on Wednesday and `go` is applied on Thursday
@@ -418,6 +418,10 @@ Before an issue is claimed, in the cloud or on a machine, the last edit of its t
 #### Scenario: Unchanged
 - **WHEN** neither the title nor the body was edited after `ready` was applied
 - **THEN** the gates go on
+
+#### Scenario: A failed build edited after the approval
+- **WHEN** a `build-failed` issue whose text was edited after `ready` is rebuilt or resumed on a machine, or retried, and nobody approves the current text
+- **THEN** nothing is built, no branch is deleted and no label changes
 
 ### Requirement: Nothing is built when the approval cannot be checked
 When the last edit of an issue or the moment of its approval cannot be read, the issue SHALL NOT be claimed or built, its labels SHALL NOT be changed, and the reason SHALL be said. The check SHALL NOT be skipped.

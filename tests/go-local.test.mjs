@@ -6,12 +6,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { NO_STATE, planLocalRun, readAnswer, resolveLocalAgent, runLocal } from '../scripts/lib/go-local.mjs';
+import { issueHash } from '../scripts/lib/issue-hash.mjs';
 import { runFlags } from '../scripts/lib/run-flags.mjs';
 import { resolveLabelNames } from '../scripts/lib/labels.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
 const { config } = loadConfig(readFileSync(`${root}templates/relevo.yml`, 'utf8'));
 const REPO = '/home/me/code/shop';
+// The folder of the git files of a worktree names the worktree it was made for.
+const GIT_DIR = mkdtempSync(join(tmpdir(), 'relevo-gl-git-'));
+test.after(() => rmSync(GIT_DIR, { recursive: true, force: true }));
+const gitDirOf = (worktree) => {
+  writeFileSync(join(GIT_DIR, 'gitdir'), `${worktree}/.git\n`);
+  return GIT_DIR;
+};
 
 /** A fake runner: records every call; `fail` maps "cmd arg0 arg1" prefixes to errors, `streamStatus` is the run's exit status. */
 function fakeRunner({ login = 'ana', fail = {}, streamStatus = 0, variable = null, stdout = '', whenRun = null, porcelain = '' } = {}) {
@@ -22,7 +30,12 @@ function fakeRunner({ login = 'ana', fail = {}, streamStatus = 0, variable = nul
       calls.push({ kind: 'capture', cmd, args, cwd: options.cwd });
       const key = `${cmd} ${args.slice(0, 2).join(' ')}`;
       if (key in fail) throw Object.assign(new Error(fail[key].message ?? 'failed'), fail[key]);
-      if (cmd === 'git' && args[0] === 'rev-parse') return `${REPO}\n`;
+      // As git answers: asked inside a worktree for itself, and for the folder of its git files.
+      if (cmd === 'git' && args[0] === 'rev-parse') {
+        if (!args.includes('--git-common-dir')) return `${REPO}\n`;
+        return args.includes('--show-toplevel') ? `${options.cwd}\n${gitDirOf(options.cwd)}\n${REPO}/.git\n` : `${REPO}/.git\n`;
+      }
+      if (cmd === 'git' && args[0] === 'for-each-ref') return 'refs/heads/dev\n';
       if (cmd === 'git' && args[0] === 'status') return porcelain;
       if (cmd === 'gh' && args[0] === 'api' && args[1] === 'user') return `${login}\n`;
       if (cmd === 'gh' && args[0] === 'variable') {
@@ -161,7 +174,8 @@ test('--dry-run prints the plan and runs nothing', async () => {
   const runner = fakeRunner();
   const r = await run(runner, { dryRun: true });
   assert.equal(r.status, 0);
-  assert.ok(!runner.calls.some((c) => c.kind === 'stream' || (c.cmd === 'git' && c.args[0] !== 'rev-parse')));
+  // Git is only asked where the repository and its worktrees are.
+  assert.ok(!runner.calls.some((c) => c.kind === 'stream' || (c.cmd === 'git' && c.args[0] !== 'rev-parse' && c.args.join(' ') !== 'worktree list --porcelain')));
   assert.match(r.messages.join('\n'), /worktree: .*shop-42 \(from origin\/dev\)/);
   assert.match(r.messages.join('\n'), /command: claude -p "\/relevo:go 42" --output-format stream-json --verbose --max-turns 100 --max-budget-usd 5 --allowedTools/);
 });
@@ -714,22 +728,37 @@ function labelTracker(labels = [NAMES.building, NAMES.local]) {
   const calls = [];
   return { calls, issueGet: () => ({ labels: labels.map((name) => ({ name })) }), stateSet: (n, change) => calls.push({ n, ...change }) };
 }
+/** The same, for an issue that the run itself claims: `ready` when go-local reads it before the agent, `building` and `local` after. */
+function claimedTracker() {
+  const tracker = labelTracker();
+  const after = tracker.issueGet;
+  let reads = 0;
+  tracker.issueGet = () => (reads++ === 0 ? { labels: [{ name: NAMES.ready }] } : after());
+  return tracker;
+}
 const recorder = (answer) => { const seen = []; const fn = (a) => { seen.push(a); return typeof answer === 'function' ? answer(a) : answer; }; fn.seen = seen; return fn; };
 const FAILED = { add: [NAMES['build-failed']], remove: [NAMES.building, NAMES.local] };
 
 test('Scenario: the runner ends with an error and the worktree has work - it is kept and the issue moves to build-failed with no comment', async () => {
-  const tracker = labelTracker();
+  const tracker = claimedTracker();
   const rescue = recorder({ state: 'kept', commit: 'abc', detail: 'committed 3 file(s) as abc' });
-  const r = await run(fakeRunner({ streamStatus: 1 }), { rescue, stateTracker: tracker });
+  const r = await run(fakeRunner({ streamStatus: 1 }), { rescue, stateTracker: tracker, recovery: () => ({ line: 'Do this: /relevo:fix 42.' }) });
   assert.equal(rescue.seen.length, 1);
   assert.equal(rescue.seen[0].worktree, '/home/me/code/.relevo-worktrees/shop-42');
   assert.deepEqual(tracker.calls, [{ n: '42', ...FAILED }]);
   assert.equal(r.removed, false, 'the worktree stays for inspection');
-  assert.match(r.messages.join('\n'), /build-failed; continue it with go-local\.mjs 42 --resume/);
+  assert.match(r.messages.join('\n'), /The issue is build-failed\.\nDo this: \/relevo:fix 42\./);
+  assert.doesNotMatch(r.messages.join('\n'), /relevo:go/);
+});
+
+test('Scenario: The message after a local rescue - with no recovery to read it names no command', async () => {
+  const r = await run(fakeRunner({ streamStatus: 1 }), { rescue: () => ({ state: 'nothing', detail: '' }), stateTracker: claimedTracker(), recovery: () => { throw new Error('gh failed'); } });
+  assert.match(r.messages.join('\n'), /The issue is build-failed\./);
+  assert.doesNotMatch(r.messages.join('\n'), /relevo:/);
 });
 
 test('Scenario: the runner ends with an error and the worktree is clean - nothing is committed and the issue still moves to build-failed', async () => {
-  const tracker = labelTracker();
+  const tracker = claimedTracker();
   const rescue = recorder({ state: 'nothing', detail: 'the working tree has nothing to keep' });
   await run(fakeRunner({ streamStatus: 1 }), { rescue, stateTracker: tracker });
   assert.deepEqual(tracker.calls, [{ n: '42', ...FAILED }]);
@@ -737,7 +766,7 @@ test('Scenario: the runner ends with an error and the worktree is clean - nothin
 
 test('a rescue that is refused, behind the remote or fails to push changes no label and says why', async () => {
   for (const state of ['unsafe', 'existing', 'not_pushed']) {
-    const tracker = labelTracker();
+    const tracker = claimedTracker();
     const r = await run(fakeRunner({ streamStatus: 1 }), { rescue: () => ({ state, commit: null, detail: `detail of ${state}` }), stateTracker: tracker });
     assert.deepEqual(tracker.calls, [], state);
     assert.match(r.messages.join('\n'), new RegExp(`NOT saved: detail of ${state}`));
@@ -758,33 +787,9 @@ test('a run that ends well never rescues', async () => {
 });
 
 test('a files project: a commit made here with no remote is saved', async () => {
-  const tracker = labelTracker();
+  const tracker = claimedTracker();
   await runLocal({ issue: '42', config: filesConfig, runner: fakeRunner({ streamStatus: 1 }), rescue: () => ({ state: 'not_pushed', commit: 'abc', detail: 'no remote' }), stateTracker: tracker });
   assert.deepEqual(tracker.calls, [{ n: '42', ...FAILED }]);
-});
-
-const removedYet = (runner) => () => !runner.calls.some((c) => c.cmd === 'git' && c.args[0] === 'worktree' && c.args[1] === 'remove');
-
-test('Scenario: --resume saves the work of an old worktree, removes it and continues', async () => {
-  const runner = fakeRunner({ porcelain: ' M src/a.js\n' });
-  const order = [];
-  const rescue = (a) => { order.push('rescue'); return { state: 'kept', commit: 'abc', detail: `committed 1 file(s) as abc in ${a.worktree}` }; };
-  const r = await run(runner, { resume: true, rescue, stateTracker: labelTracker([NAMES['build-failed']]), exists: removedYet(runner) });
-  const git = runner.calls.filter((c) => c.cmd === 'git').map((c) => c.args.join(' '));
-  const remove = git.indexOf('worktree remove --force /home/me/code/.relevo-worktrees/shop-42');
-  assert.deepEqual(order, ['rescue']);
-  assert.ok(remove >= 0 && remove < git.indexOf('worktree add --detach /home/me/code/.relevo-worktrees/shop-42 origin/dev'), 'removed before the new one is made');
-  assert.equal(runner.calls.find((c) => c.kind === 'stream').args[1], '/relevo:go 42 --resume');
-  assert.equal(r.status, 0);
-});
-
-test('Scenario: --resume with an old worktree that has no uncommitted changes removes it without a rescue', async () => {
-  const runner = fakeRunner();
-  const rescue = recorder({ state: 'kept' });
-  const r = await run(runner, { resume: true, rescue, stateTracker: labelTracker([NAMES['build-failed']]), exists: removedYet(runner) });
-  assert.equal(rescue.seen.length, 0);
-  assert.ok(runner.calls.some((c) => c.cmd === 'git' && c.args[0] === 'worktree' && c.args[1] === 'remove'), 'the old worktree is removed');
-  assert.equal(r.status, 0);
 });
 
 test('--resume touches no worktree when the labels cannot be read or the issue is neither build-failed nor a local build', async () => {
@@ -850,14 +855,14 @@ test('--resume refuses a building and local issue that has no state on this mach
 });
 
 test('Scenario: go-local without --resume and a worktree with uncommitted changes points to --resume and never to remove --force', async () => {
-  const r = await run(fakeRunner({ porcelain: ' M a.js\n' }), { exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker() });
+  const r = await run(fakeRunner({ porcelain: ' M a.js\n' }), { exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker([NAMES['build-failed']]) });
   assert.equal(r.status, 2);
   assert.match(r.messages.join('\n'), /go-local\.mjs 42 --resume, which saves that work before it continues/);
   assert.doesNotMatch(r.messages.join('\n'), /worktree remove --force/);
 });
 
 test('Scenario: the worktree exists with no uncommitted changes - the message is the one it always was', async () => {
-  const r = await run(fakeRunner(), { exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker() });
+  const r = await run(fakeRunner(), { exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker([NAMES['build-failed']]) });
   assert.equal(r.status, 2);
   assert.match(r.messages.join('\n'), /already exists: finish or remove that run first \(git worktree remove --force/);
 });
@@ -909,9 +914,244 @@ test('Scenario: Nothing was installed - no baseline is recorded', async () => {
   assert.deepEqual(calls, []);
 });
 
+test('Scenario: The setup command wrote a file - the baseline is recorded with nothing to install, and not when the setup failed', async () => {
+  const calls = [];
+  const setup = (status) => () => ({ status, messages: [] });
+  await run(fakeRunner(), { setup: setup('stop'), baseline: (a) => calls.push(a) });
+  assert.deepEqual(calls, []);
+  await run(fakeRunner(), { setup: setup('ok'), baseline: (a) => calls.push(a) });
+  assert.equal(calls.length, 1);
+});
+
 test('Scenario: The baseline cannot be recorded - the build goes on', async () => {
   const runner = fakeRunner();
   const r = await run(runner, { dependencies: () => ({ status: 'installed', messages: [] }), baseline: () => { throw new Error('boom'); } });
   assert.equal(r.status, 0);
   assert.ok(runner.calls.some((c) => c.kind === 'stream'));
+});
+
+// ---------- no agent starts on an issue that is building (#311)
+
+/** A runner and a tracker that note, in order, the label changes and the start of the agent. */
+function ordered(labels) {
+  const order = [];
+  const runner = fakeRunner();
+  const start = runner.run;
+  runner.run = (...args) => { order.push('agent'); return start(...args); };
+  const tracker = { issueGet: () => ({ labels: labels.map((name) => ({ name })) }), stateSet: (n, change) => order.push(change) };
+  return { runner, tracker, order };
+}
+
+test('Scenario: A refused abandoned build - with no worktree it is build-failed before the agent starts, with any flag', async () => {
+  for (const flags of [{}, { retry: true }]) {
+    const { runner, tracker, order } = ordered([NAMES.building, NAMES.local]);
+    const ends = [];
+    const state = { ...stateAt({ ended: null, lastChange: NOW - 16 * 60000 }), end: (dir, { status }) => ends.push(status) };
+    const r = await run(runner, { ...flags, stateTracker: tracker, state, now: () => NOW });
+    assert.equal(r.status, 0, r.messages.join('\n'));
+    assert.deepEqual(order, [FAILED, 'agent'], JSON.stringify(flags));
+    assert.equal(ends[0], 1, 'the abandoned run is recorded as ended');
+  }
+});
+
+test('Scenario: A refused abandoned build - no agent is started on an issue that is still building, and nothing changes', async () => {
+  const cases = [
+    [[NAMES.building, NAMES.local], { ended: null, lastChange: NOW - 60000 }, /is already being built[\s\S]*1 min ago/],
+    [[NAMES.building, NAMES.local], null, /no state on this machine/],
+    [[NAMES.building], null, /is already being built/],
+  ];
+  for (const [labels, snapshot, expected] of cases) {
+    for (const flags of [{}, { retry: true }]) {
+      const { runner, tracker, order } = ordered(labels);
+      const r = await run(runner, { ...flags, stateTracker: tracker, state: stateAt(snapshot), now: () => NOW });
+      assert.equal(r.status, 2, r.messages.join('\n'));
+      assert.match(r.messages.join('\n'), expected);
+      assert.deepEqual(order, []);
+      assert.ok(!runner.calls.some((c) => c.args?.[0] === 'worktree' && c.args[1] !== 'list'), 'no worktree is made');
+    }
+  }
+});
+
+// ---------- a local resume cut at a limit with no task finished records the stall (#311)
+
+const TASKS = '## 1. Work\n\n- [x] 1.1 a\n- [ ] 1.2 b\n';
+const cutLine = (subtype) => JSON.stringify({ type: 'result', subtype });
+
+/**
+ * `go-local 42` (by default `--resume`) on a branch with one task done, whose run ends with `status` and `stdout`; `done` is what the
+ * worktree holds then. `branch` is what the branch of the issue is where the project looks for it: the remote, or here with `files`.
+ * `tasksFile` is what that branch holds of tasks.md: `written` or `absent`.
+ */
+async function resumedCut({ status = 1, stdout = cutLine('error_max_turns'), done = 1, resume = true, retry = false, agent = null, language = 'en', kept = false, labels = [NAMES['build-failed']], branch = 'resume', files = false, stalled = false, lenses = [], startedAt = 0, tasksFile = 'written' } = {}) {
+  let now = labels;
+  const runner = fakeRunner({ streamStatus: status, stdout, whenRun: async () => { now = [NAMES.building, NAMES.local]; } });
+  const capture = runner.capture.bind(runner);
+  const at = files ? '' : 'origin/';
+  const base = config.branches.base;
+  const hash = issueHash({ title: 'Counter', body: branch === 'changed' ? 'another text' : 'text' });
+  const subject = branch === 'foreign' ? 'fix by hand' : 'wip: checkpoint 1/2 (#42)';
+  runner.capture = (cmd, args, options) => {
+    if (cmd === 'gh' && args[0] === 'issue') { capture(cmd, args, options); return 'Counter\n'; }
+    if (cmd === 'node' && args[1] === 'issue-get') return '{"title":"Counter"}';
+    // What the remote says of the branch. With `stale`, it is deleted there and the tracking ref is still here.
+    if (cmd === 'git' && args[0] === 'ls-remote') {
+      assert.deepEqual(args, ['ls-remote', '--heads', 'origin', 'refs/heads/feature/42-counter']);
+      if (branch === 'unreachable') throw new Error('could not reach the remote');
+      return ['absent', 'stale'].includes(branch) ? '' : 'abc\trefs/heads/feature/42-counter\n';
+    }
+    if (cmd === 'git' && branch === 'stale' && args.join(' ').includes('feature/42-counter') && ['fetch', 'rev-parse', 'log', 'diff', 'show'].includes(args[0])) assert.fail(`a ref of a deleted branch was read: ${args.join(' ')}`);
+    // The branch is on the remote and cannot be fetched.
+    if (cmd === 'git' && branch === 'unfetched' && args[0] === 'fetch' && args.includes('feature/42-counter')) throw new Error('could not fetch');
+    // A kept worktree that a branch holds, so it can be moved to the base.
+    if (cmd === 'git' && args[0] === 'for-each-ref' && args.includes('--contains')) return 'abc\n';
+    if (cmd === 'git' && branch === 'absent' && (args[0] === 'fetch' && args.includes('feature/42-counter') || args.includes(`refs/${files ? 'heads' : 'remotes/origin'}/feature/42-counter`))) throw new Error('no such branch');
+    if (cmd === 'git' && args[0] === 'log') { assert.equal(args[2], `${at}${base}..${at}feature/42-counter`); return `abc\x1f${subject}\x1fIssue-hash: ${hash}\x1e`; }
+    if (cmd === 'git' && args[0] === 'diff' && args.at(-1).includes('feature/42-counter')) {
+      assert.equal(args.at(-1), `${at}${base}...${at}feature/42-counter`);
+      return ['README.md', ...(tasksFile === 'written' ? ['tasks.md'] : [])].map((name) => `openspec/changes/42-counter/${name}\0`).join('');
+    }
+    if (cmd === 'git' && args[0] === 'show') { assert.equal(args[1], `${at}feature/42-counter:openspec/changes/42-counter/tasks.md`); return TASKS; }
+    return capture(cmd, args, options);
+  };
+  // The labels before the agent; `building` and `local` once the run has claimed the issue.
+  const tracker = labelTracker();
+  tracker.issueGet = () => ({ title: 'Counter', body: 'text', labels: now.map((name) => ({ name })) });
+  tracker.stateSet = (n, { add, remove }) => { now = [...now.filter((label) => !remove.includes(label)), ...add]; };
+  const comments = [];
+  tracker.commentAdd = (n, body) => comments.push({ n, body });
+  // `ended`: an issue that is still `building` and `local` when the run starts is an abandoned build.
+  const state = { ...NO_STATE, claim: () => true, snapshot: () => ({ ended: { status: 1, at: 0 }, phase: { phase: 'development' }, tasks: done === null ? null : { done, total: 2 }, startedAt, lenses, agents: [], minutes: 1 }) };
+  const antigravity = agent === 'antigravity';
+  await runLocal({
+    issue: '42', config: { ...config, ...(files ? { tracker: 'files' } : {}), language, limits: { ...config.limits, run_max_tokens: 1000000 } }, runner, resume, retry, agent, rescue: () => ({ state: 'kept', detail: 'committed' }),
+    exists: () => kept, stateTracker: tracker, state, sleep: async () => {}, ...(stalled ? { recovery: () => ({ kind: 'none', stalled: { raise: [] }, branch: 'feature/42-counter' }) } : {}), ...(antigravity ? { prepareSettings: () => {}, removeSettings: () => {} } : {}),
+  });
+  return comments;
+}
+const MARKER = /<!-- relevo:stalled \{"turns":\d+,"minutes":\d+,"cost":(\d+|"none")\} -->/;
+
+test('Scenario: A resumed run cut at a limit with no task finished - the comment records the limits, on a turn or cost limit of Claude and a turn limit of Antigravity', async () => {
+  const cuts = [{ stdout: cutLine('error_max_turns') }, { stdout: cutLine('error_max_budget_usd') }, { agent: 'antigravity', status: 11, stdout: '' }, { done: null }];
+  for (const cut of cuts) {
+    const comments = await resumedCut(cut);
+    assert.equal(comments.length, 1, JSON.stringify(cut));
+    assert.equal(comments[0].n, '42');
+    assert.match(comments[0].body, /resuming again will not help/, JSON.stringify(cut));
+    assert.match(comments[0].body, MARKER, JSON.stringify(cut));
+  }
+  assert.match((await resumedCut({ language: 'es' }))[0].body, /reanudar de nuevo no ayudará/);
+});
+
+test('Scenario: A stop at a limit after a verdict of QA - a local run says that QA did not judge only when no lens report arrived in it', async () => {
+  const lens = (event, at) => ({ lens: 'code', attempt: 1, at, event });
+  const body = async (lenses, stalled) => (await resumedCut({ lenses, startedAt: 10, stalled, ...(stalled ? { done: 2 } : {}) }))[0].body;
+  // Both comments a local run writes itself: the record of a stall, and the one that supersedes it.
+  for (const stalled of [false, true]) {
+    assert.doesNotMatch(await body([lens('start', 11), lens('end', 12)], stalled), /did not judge/);
+    // A lens that only started, or a report of an earlier run that a kept worktree still holds, is no verdict of this run.
+    for (const none of [[], [lens('start', 11)], [lens('end', 5)]]) assert.match(await body(none, stalled), /QA did not judge the work/);
+  }
+});
+
+test('Scenario: A run cut while the specification is still being written - no stall is recorded', async () => {
+  for (const files of [false, true]) {
+    for (const resume of [true, false]) assert.deepEqual(await resumedCut({ files, resume, tasksFile: 'absent', done: null }), [], `files: ${files}, resume: ${resume}`);
+  }
+});
+
+test('Scenario: A resumed run that ends with another error - no stall is recorded', async () => {
+  const cases = {
+    'another error': { stdout: cutLine('error_during_execution') },
+    'no result': { stdout: '' },
+    'a task finished': { done: 2 },
+    'the run ended well': { status: 0 },
+    'the guard failed': { agent: 'antigravity', status: 1, stdout: '' },
+    'the token limit, that the record cannot hold': { agent: 'antigravity', status: 12, stdout: '' },
+    'the fixed time of the guard, that is no limit of relevo.yml': { agent: 'antigravity', status: 13, stdout: '' },
+  };
+  for (const [name, cut] of Object.entries(cases)) assert.deepEqual(await resumedCut(cut), [], name);
+});
+
+test('Scenario: A later local run makes progress or starts over - only then is a stall on record superseded', async () => {
+  const left = {
+    'no task finished': { stdout: cutLine('error_during_execution') },
+    'no tasks.md': { stdout: '', done: null },
+    'the token limit': { agent: 'antigravity', status: 12, stdout: '' },
+    'the fixed time of the guard': { agent: 'antigravity', status: 13, stdout: '' },
+    'a branch that cannot be fetched': { stdout: '', branch: 'unfetched', done: 2 },
+    'a remote that cannot be asked': { stdout: '', branch: 'unreachable', done: 2 },
+  };
+  for (const [name, cut] of Object.entries(left)) assert.deepEqual(await resumedCut({ ...cut, stalled: true }), [], name);
+  const superseding = { 'a task finished': { done: 2 }, 'a retry': { resume: false, retry: true }, 'no branch': { resume: false, branch: 'absent' }, 'only a stale tracking ref': { resume: false, branch: 'stale' } };
+  for (const [name, cut] of Object.entries(superseding)) {
+    const comments = await resumedCut({ ...cut, stalled: true });
+    assert.equal(comments.length, 1, name);
+    assert.doesNotMatch(comments[0].body, /relevo:stalled|resuming again will not help/, name);
+  }
+});
+
+// The entry paths: the flag, the labels, the kept worktree and where the branch is. `go` resumes what the resume check accepts.
+test('Scenario: A ready issue that resumes from its branch - every entry path records the stall exactly when go would resume', async () => {
+  const states = { ready: [NAMES.ready], queued: [NAMES.queued], 'build-failed': [NAMES['build-failed']], abandoned: [NAMES.building, NAMES.local] };
+  for (const files of [false, true]) {
+    for (const kept of [false, true]) {
+      for (const [name, labels] of Object.entries(states)) {
+        for (const flag of ['none', 'resume', 'retry']) {
+          for (const branch of ['resume', 'absent', 'changed', 'foreign']) {
+            const comments = await resumedCut({ files, kept, labels, resume: flag === 'resume', retry: flag === 'retry', branch });
+            // `--resume` is refused on a ready or queued issue, and `--retry` builds from the beginning.
+            const records = branch === 'resume' && flag !== 'retry' && !(flag === 'resume' && ['ready', 'queued'].includes(name));
+            const path = `files: ${files}, kept: ${kept}, ${name}, flag: ${flag}, branch: ${branch}`;
+            assert.equal(comments.length, records ? 1 : 0, path);
+            if (records) assert.match(comments[0].body, MARKER, path);
+          }
+        }
+      }
+    }
+  }
+});
+
+// ---------- --resume is named only where it is accepted (#311)
+
+test('Scenario: No recovery applies - the message says to commit or move the work, and names neither --resume nor deleting the folder', async () => {
+  for (const [language, expected] of [['en', /commit or move that work and run it again/], ['es', /commitea o mueve ese trabajo y ejecútalo de nuevo/]]) {
+    for (const retry of [false, true]) {
+      const r = await runLocal({ issue: '42', config: { ...config, language }, runner: fakeRunner({ porcelain: ' M a.js\n' }), retry, exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker([NAMES.ready]), recovery: () => ({ kind: 'none' }) });
+      const text = r.messages.join('\n');
+      assert.equal(r.status, 2);
+      assert.match(text, expected);
+      assert.match(text, /\.relevo-worktrees\/shop-42/);
+      assert.doesNotMatch(text, /--resume|git worktree remove|--retry/);
+    }
+  }
+});
+
+test('A kept worktree of an issue that does not exist is left as it is, and only the line of the recovery is said', async () => {
+  const stateTracker = { issueGet: () => { throw new Error('issue 42 not found'); }, stateSet: () => assert.fail('no label to move') };
+  for (const flags of [{}, { retry: true }, { resume: true }]) {
+    const runner = fakeRunner({ porcelain: ' M a.js\n' });
+    const r = await run(runner, { ...flags, exists: () => true, rescue: () => assert.fail('nothing is saved'), stateTracker, recovery: () => ({ kind: 'none', line: '#42: there is no such issue' }) });
+    assert.deepEqual([r.status, r.messages], [2, ['#42: there is no such issue']], JSON.stringify(flags));
+    assert.equal(runner.calls.filter((c) => c.kind !== 'capture' || c.args[0] === 'worktree' && c.args[1] !== 'list').length, 0);
+  }
+});
+
+test('With no kept worktree, an issue that does not exist gets no worktree and no agent; one that cannot be read for another reason runs as before', async () => {
+  const stateTracker = { issueGet: () => { throw new Error('issue 42 not found'); }, stateSet: () => assert.fail('no label to move') };
+  for (const flags of [{}, { retry: true }]) {
+    const runner = fakeRunner();
+    const r = await run(runner, { ...flags, stateTracker, recovery: () => ({ kind: 'none', line: '#42: there is no such issue' }) });
+    assert.deepEqual([r.status, r.worktree, r.messages], [2, null, ['#42: there is no such issue']], JSON.stringify(flags));
+    assert.equal(runner.calls.filter((c) => c.kind !== 'capture' || c.args[0] === 'worktree' && c.args[1] !== 'list').length, 0);
+  }
+  const runner = fakeRunner();
+  await run(runner, { stateTracker, recovery: () => ({ kind: 'undecided', line: 'cannot decide' }) });
+  assert.ok(runner.calls.some((c) => c.kind === 'stream'), 'the agent starts');
+});
+
+test('For uncommitted work on a failed build whose recovery refuses a resume, --resume is not named', async () => {
+  const r = await run(fakeRunner({ porcelain: ' M a.js\n' }), { retry: true, exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker([NAMES['build-failed']]), recovery: () => ({ kind: 'retry', line: 'retry it' }) });
+  assert.equal(r.status, 2);
+  assert.doesNotMatch(r.messages.join('\n'), /--resume/);
+  assert.match(r.messages.join('\n'), /To start over/);
 });

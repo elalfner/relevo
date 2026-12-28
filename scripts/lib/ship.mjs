@@ -35,7 +35,8 @@ export function latestReviews(reviews = []) {
 const MISSING_COMMAND = {
   built: '/relevo:review',
   'in-review': '/relevo:review',
-  'build-failed': '/relevo:fix',
+  // `go` chooses what follows a failed build (lib/recovery.mjs).
+  'build-failed': '/relevo:go',
   'changes-requested': '/relevo:fix',
 };
 const STATE_KEYS = ['ready', 'queued', 'building', 'built', 'in-review', 'pr-open', 'build-failed', 'changes-requested', 'needs-spec', 'blocked'];

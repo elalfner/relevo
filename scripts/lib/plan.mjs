@@ -34,6 +34,8 @@
 //   resume     { issue, by } | null  the person `by` resumes the `build-failed` issue `issue`, which has a branch: the same stand-in for `ready`. An issue
 //              carries `resume_check: { state, reason } | null` (the answer of resume-check.mjs for its branch) and `stalled: { turns, minutes, cost } | null`
 //              (the limits that a resume that finished no task recorded). Only a branch the check accepts, with a limit raised since a stall, is built.
+//   recovery   { issue, kind, command, line } | null  the answer of recovery.mjs for that issue. With no retry and no resume it chooses:
+//              `resume` and `rebuild` are planned; any other kind builds nothing and says `line`.
 //
 // Output: { decisions: [...], summary }, in the order the issues were processed.
 
@@ -44,6 +46,7 @@ import { issueHash } from './issue-hash.mjs';
 import { resolvePlatform } from './platform-of.mjs';
 import { EPISODE_MS } from './limit-retry.mjs';
 import { stallBlock } from './resume-gate.mjs';
+import { contradiction } from './retry-branch.mjs';
 import { labelsToWithdraw } from './edit-withdrawal.mjs';
 
 const MAY_TRIGGER = new Set(['admin', 'maintain', 'write']);
@@ -79,7 +82,7 @@ export function withoutCredential(decisions, issues = [], labelOverrides = {}) {
   });
 }
 
-export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null, canAsk = false }) {
+export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null, canAsk = false, recovery = null }) {
   if (place !== 'cloud' && place !== 'local') throw new Error(`unknown place "${place}": expected cloud or local`);
   const cloud = place === 'cloud';
   const names = resolveLabelNames(config.labels);
@@ -140,16 +143,21 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
   // the order is the time `ready` was applied.
   // A retry stands in for `ready`: the issue is `build-failed`, the person who runs it takes the place of who applied the label.
   // In the cloud the `go` label on a `build-failed` issue that left no branch is that retry, with `go_by` in place of the person.
-  const isGoRetry = (issue) => cloud && has(issue, 'go') && has(issue, 'build-failed') && issue.has_branch === false;
+  // The recovery, when the caller read one, replaces what the planner would derive.
+  const recovered = (issue) => (recovery && recovery.issue === issue.number && recovery.kind !== 'none' ? recovery : null);
+  const chosen = (issue) => (retry || resume ? null : recovered(issue)?.kind ?? null);
+  const isGoRetry = (issue) => cloud && has(issue, 'go') && has(issue, 'build-failed') && (recovered(issue) ? recovered(issue).kind === 'rebuild' : issue.has_branch === false);
   // A resume continues a build that stopped: the issue is `build-failed` and its branch is one the check accepts. With the `go` label it is the
   // same request as a rebuild, and the label is refused when a resume that finished no task has not been given a higher limit since.
   const stallOf = (issue) => stallBlock(issue.stalled, config.limits);
-  const isResumeMode = (issue) => Boolean(resume) && resume.issue === issue.number && has(issue, 'build-failed');
-  const isGoResume = (issue) => cloud && has(issue, 'go') && has(issue, 'build-failed') && issue.has_branch === true && issue.resume_check?.state === 'resume' && stallOf(issue) === null;
-  const isRetry = (issue) => (Boolean(retry) && retry.issue === issue.number && has(issue, 'build-failed')) || isGoRetry(issue) || isResumeMode(issue) || isGoResume(issue);
+  const isResumeMode = (issue) => has(issue, 'build-failed') && ((Boolean(resume) && resume.issue === issue.number) || (!cloud && chosen(issue) === 'resume'));
+  const isGoResume = (issue) => cloud && has(issue, 'go') && has(issue, 'build-failed') && issue.has_branch === true && issue.resume_check?.state === 'resume' && stallOf(issue) === null && (!recovered(issue) || recovered(issue).kind === 'resume');
+  const isLocalRebuild = (issue) => !cloud && has(issue, 'build-failed') && chosen(issue) === 'rebuild';
+  const isRetry = (issue) => (Boolean(retry) && retry.issue === issue.number && has(issue, 'build-failed')) || isGoRetry(issue) || isLocalRebuild(issue) || isResumeMode(issue) || isGoResume(issue);
   const startedBy = (issue) => {
     if (isGoRetry(issue) || isGoResume(issue)) return issue.go_by;
-    if (isResumeMode(issue)) return resume.by;
+    if (isResumeMode(issue)) return resume ? resume.by : person;
+    if (isLocalRebuild(issue)) return person;
     return isRetry(issue) ? retry.by : issue.ready_by;
   };
   // A request of the cloud: an approved issue with the `go` label.
@@ -164,6 +172,10 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
   let probeBusy = open.some((i) => has(i, 'building') && i.limit_retry && now - i.limit_retry.at <= EPISODE_MS);
 
   const candidates = open
+    .filter((i) => !(retry?.issue === i.number && !has(i, 'build-failed')))
+    // `--resume` never builds an issue that is not `build-failed`: it gets the answer below. `changes-requested` keeps the line of its
+    // recovery, and `building` what is said of a run in progress.
+    .filter((i) => !(resume?.issue === i.number && !['build-failed', 'changes-requested', 'building'].some((k) => has(i, k))))
     .filter((i) => (!cloud && only !== null
       ? i.number === only
       : (cloud ? isRequest(i) : has(i, 'ready')) || has(i, 'queued') || has(i, 'blocked') || isRetry(i) || isRefusal(i)))
@@ -246,7 +258,7 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
   const LOCAL_REPORTS = {
     building: 'the issue is being built already',
     already_built: 'the issue is already built',
-    build_failed: 'the issue is build-failed: correct it with /relevo:fix, or build it again with --retry when it has no branch',
+    build_failed: 'the issue is build-failed: /relevo:go on its number, with no flag, chooses what follows',
     needs_ready: 'the issue is not approved: it needs the ready label first',
   };
 
@@ -257,6 +269,27 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
         report(issue, config.trust === 'public' ? 'building needs maintain access in a public repository' : 'building needs write access to the repository', { report: 'no_permission' });
         return;
       }
+    }
+
+    // The wrong command changes nothing and says the recovery once.
+    const found = recovered(issue);
+    const wrongCase = found && !retry && (resume ? found.kind !== 'resume' : !['resume', 'rebuild'].includes(found.kind));
+    if (wrongCase && (has(issue, 'build-failed') || has(issue, 'changes-requested'))) {
+      if (!cloud) {
+        report(issue, found.line, { report: 'recovery', recovery: found.kind, command: found.command });
+        return;
+      }
+      // Cloud `go` says it in a comment. A branch not looked for changes nothing (below).
+      if (has(issue, 'go') && has(issue, 'build-failed') && issue.has_branch !== null) {
+        const kind = found.kind === 'raise-limit' ? 'go_resume_stalled' : 'go_use_fix';
+        decision(issue, 'refuse', found.line, {
+          comment: { kind, data: { issue: issue.number, ...(issue.go_by ? { actor: issue.go_by } : {}), recovery: found.kind, line: found.line, ...(kind === 'go_resume_stalled' ? { raise: (stallOf(issue)?.raise ?? []).join(',') } : {}) } },
+        });
+        return;
+      }
+    }
+
+    if (!cloud) {
       const state = localState(issue);
       if (state) {
         report(issue, LOCAL_REPORTS[state], { report: state });
@@ -267,7 +300,8 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
     if (isResumeMode(issue)) {
       // `--resume` builds only a branch the check accepts, and not again against the limits of a resume that finished no task.
       if (issue.resume_check?.state !== 'resume') {
-        report(issue, `the branch of the issue cannot be resumed${issue.resume_check?.reason ? `: ${issue.resume_check.reason}` : ''}`, { report: 'resume_refused' });
+        const why = issue.resume_check?.reason;
+        report(issue, recovered(issue)?.kind === 'resume' ? contradiction({ issue: issue.number, reason: why }) : `the branch of the issue cannot be resumed${why ? `: ${why}` : ''}`, { report: 'resume_refused' });
         return;
       }
       const block = stallOf(issue);
@@ -278,6 +312,10 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
     }
 
     if (isRefusal(issue)) {
+      if (recovered(issue)?.kind === 'resume' && issue.has_branch === true) {
+        report(issue, contradiction({ issue: issue.number, reason: issue.resume_check?.reason }), { report: 'resume_refused' });
+        return;
+      }
       const kind = refusal(issue);
       if (kind === null) {
         // A `build-failed` issue whose branch could not be looked for: nothing is built and nothing changes.
@@ -313,7 +351,14 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       const body = later(edit.at);
       const title = later(issue.title_edited_at);
       // On the web only the last change of the whole issue is known (`any_change`): it withdraws the approval the same way.
+      // A local recovery never withdraws approval: approved, or unchanged.
+      const recovering = has(issue, 'build-failed') && (cloud ? Boolean(retry) && retry.issue === issue.number : isRetry(issue));
+      const again = `/relevo:go ${issue.number}${retry ? ' --retry' : ''}`;
       if (body && edit.any_change === true) {
+        if (recovering) {
+          report(issue, `the issue changed after ready was applied (a session on the web sees only that something changed): nothing was deleted or built. Apply ready again on #${issue.number} (remove it first if it is there) and run ${again}`, { report: 'retry_edited' });
+          return;
+        }
         const remove = labelsToWithdraw(issue.labels, config.labels);
         decision(issue, 'unapproved', 'the issue changed after ready was applied', {
           labels: { add: [], remove },
@@ -324,12 +369,17 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       if (body || title) {
         const edited = body && title ? 'title and body' : body ? 'body' : 'title';
         // An interactive local `go` lets the person who may approve issues approve the text as it is now: nothing is changed
-        // and the skill asks. Only for an approved issue (a retry or a resume stands in for `ready` and is not asked about).
-        if (canAsk && !cloud && person && mayTrigger.has(permissions[person]) && (has(issue, 'ready') || has(issue, 'queued') || has(issue, 'blocked'))) {
+        // and the skill asks. For an approved issue and for a failed build that is recovered.
+        if (canAsk && !cloud && person && mayTrigger.has(permissions[person]) && (recovering || has(issue, 'ready') || has(issue, 'queued') || has(issue, 'blocked'))) {
           report(issue, `the ${edited === 'title and body' ? 'title and body were' : `${edited} was`} edited after ready was applied: the person may approve the text as it is now`, {
             report: 'approve_edited',
             approval: { edited, approver: issue.ready_by ?? null, approved_at: issue.ready_at ?? null, ...(body ? { body_edited_at: edit.at } : {}), ...(title ? { title_edited_at: issue.title_edited_at } : {}) },
           });
+          return;
+        }
+        // A recovery nobody can be asked about removes no label or branch.
+        if (recovering) {
+          report(issue, `the ${edited === 'title and body' ? 'title and body were' : `${edited} was`} edited after ready was applied: nothing was deleted or built. A person who may approve issues runs ${again} where they can answer`, { report: 'retry_edited' });
           return;
         }
         // Back to a draft: every lifecycle label and the request leave; overlays such as `urgent` stay with the issue.
@@ -561,11 +611,18 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
         targets: platform.entry.targets,
         // Only when the urgent label let the issue start over the assignee's capacity: the hand-off message says so.
         ...(cloud && overCapacity && urgent ? { urgent: true, built_waiting: built + 1 } : {}),
+        // A resume that the recovery chose, with no `--resume`.
+        ...(chosen(issue) === 'resume' && has(issue, 'build-failed') ? { resume: true } : {}),
         // Only when the wait for a shared file ended by its bound: the hand-off message lists the files.
         ...(sharedPassed.length > 0 ? { shared_files: sharedPassed } : {}),
       },
     });
   });
+
+  // An issue that does not exist is skipped with the line of its recovery, whatever was asked.
+  if (recovery?.kind === 'none' && recovery.line) {
+    decisions.push({ issue: recovery.issue, action: 'skip', reason: recovery.line, labels: { add: [], remove: [] }, comment: null, assign: null });
+  }
 
   // A resume of an issue that is not `build-failed` (or is not open) changes nothing.
   if (resume && !decisions.some((d) => d.issue === resume.issue)) {

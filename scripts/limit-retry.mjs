@@ -9,7 +9,9 @@
 
 import { decideRetry, retryMarker } from './lib/limit-retry.mjs';
 import { realGh } from './lib/github.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
+
+neverFails(() => console.log(JSON.stringify({ action: 'stop', reason: 'unreadable' })));
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
