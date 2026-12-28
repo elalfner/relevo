@@ -138,7 +138,7 @@ test('Scenario: fix continues from the kept work - the commit of a run that stop
   assert.deepEqual(r, { kept: true, found: false, finding: null, body: null });
   assert.equal(failureContext({ comments: [], subject: 'wip: stopped by limit (#38)', issue: 37 }).kept, false, 'another issue');
   assert.match(fix, /`wip: stopped by limit`/);
-  assert.match(fix, /no defect is known/);
+  assert.match(fix, /On any other kind change nothing, say its `line` once and stop/);
 });
 
 test('Scenario: A checkpoint is work in progress of its issue, and an own commit; the trailer carries the hash of the issue text', async () => {

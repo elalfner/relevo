@@ -86,8 +86,8 @@ const limitLog = (dir, resetsAt) => {
   writeFileSync(file, JSON.stringify([{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', ...(resetsAt ? { resetsAt } : {}) } }, { type: 'result', is_error: true, result: 'usage limit reached' }]));
   return file;
 };
-function runStep(dir, { log, rescue = 'nothing', branch = '', script = stepScript(go, 'no_outcome') }) {
-  const env = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, ISSUE: '7', JOB_STATUS: 'failure', RUN_URL: 'https://example.test/run/1', EXECUTION_FILE: log, RESCUE_STATE: rescue, RESCUE_BRANCH: branch, RESCUE_DETAIL: '', GITHUB_REPOSITORY: 'acme/app', GITHUB_OUTPUT: join(dir, 'out.txt'), RUNNER_TEMP: join(dir, 'tmp') };
+function runStep(dir, { log, rescue = 'nothing', branch = '', unfinished = '', script = stepScript(go, 'no_outcome') }) {
+  const env = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, ISSUE: '7', JOB_STATUS: 'failure', RUN_URL: 'https://example.test/run/1', EXECUTION_FILE: log, RESCUE_STATE: rescue, RESCUE_BRANCH: branch, RESCUE_DETAIL: '', RESCUE_UNFINISHED: unfinished, GITHUB_REPOSITORY: 'acme/app', GITHUB_OUTPUT: join(dir, 'out.txt'), RUNNER_TEMP: join(dir, 'tmp') };
   const r = spawnSync('bash', ['-e', '-c', script], { cwd: dir, env, encoding: 'utf8' });
   const read = (f) => { try { return readFileSync(join(dir, f), 'utf8'); } catch { return ''; } };
   return { status: r.status, stderr: r.stderr, gh: read('gh.log'), comment: read('comment.txt'), out: read('out.txt'), labels: read('labels.txt').split('\n').filter(Boolean).sort() };
@@ -119,6 +119,23 @@ test('Scenario: Work was kept - the comment names the branch and the issue is qu
   const r = runStep(dir, { log: limitLog(dir, future), rescue: 'kept', branch: 'feature/7-x' });
   assert.match(r.gh, /--add-label relevo:queued/);
   assert.match(r.comment, /on the branch `feature\/7-x` and the retry continues from it/);
+});
+
+test('Scenario: The kept branch holds only an unfinished specification - build-failed, not queued, and the comment gives the retry', { skip: !hasJq && 'jq is not installed' }, () => {
+  assert.match(go, /RESCUE_UNFINISHED: \$\{\{ steps\.rescue\.outputs\.unfinished \}\}/);
+  for (const [language, said, resumes] of [['en', /The specification was not finished.* Your next step: \/relevo:go 7 --retry/s, /resume/], ['es', /La especificación no se terminó.* Tu siguiente paso: \/relevo:go 7 --retry/s, /reanudar/]]) {
+    // At a usage limit, on the first stop and after the retries are used up, and at another cut.
+    for (const [comments, limit] of [[[], true], [[botComment(1, 300), botComment(2, 200), botComment(3, 20)], true], [[], false]]) {
+      const dir = world({ language, comments });
+      const log = limit ? limitLog(dir, future) : join(dir, 'none.json');
+      const r = runStep(dir, { log, rescue: 'kept', branch: 'feature/7-x', unfinished: 'true' });
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(r.labels, ['relevo:build-failed']);
+      assert.match(r.comment, said);
+      assert.doesNotMatch(r.comment, resumes);
+      assert.doesNotMatch(r.comment, /relevo:go`|relevo:retry/);
+    }
+  }
 });
 
 test('Scenario: Work could not be kept - build-failed and the comment says so', { skip: !hasJq && 'jq is not installed' }, () => {

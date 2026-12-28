@@ -160,7 +160,8 @@ export function readRecentBuilds({ gh, repo, workflow = 'relevo-go.yml', limit =
 }
 
 /**
- * Collect everything `planGo` needs. Returns { issues, completed, completedExternal, unreadable, running, permissions, recentBuilds } (the last one a function).
+ * Collect everything `planGo` needs. Returns { issues, completed, completedExternal, unreadable, running, permissions, recentBuilds } (the last one a function),
+ * and `unread` (the number of `only`) when that issue could not be read.
  * `running` is supplied by the caller (workflow runs in progress). `ghLinks` reads issues of linked repositories
  * (`config.links` only; a repository outside the list is never asked).
  */
@@ -177,12 +178,14 @@ export function gather({ gh, ghLinks = gh, repo, config, running = [], retry = n
   });
   // The issue named by --only is read whatever its state: a `go` label on a draft or on a `build-failed` issue is answered too,
   // and a local build of a draft is told that it needs `ready` first.
+  let unread;
   if (Number.isInteger(only) && !byNumber.has(only)) {
     try {
       const raw = apiJson(gh, `repos/${repo}/issues/${only}`);
       if (raw && !raw.pull_request && raw.state === 'open') byNumber.set(only, normalizeIssue(raw));
     } catch {
-      // An issue that cannot be read gets no decision, as before.
+      // An issue that cannot be read gets no decision; the caller asks the recovery whether there is one.
+      unread = only;
     }
   }
   const issues = [...byNumber.values()];
@@ -267,7 +270,7 @@ export function gather({ gh, ghLinks = gh, repo, config, running = [], retry = n
   });
 
   // The recent builds are read only if a queue comment needs them (planGo calls the function), so a plan that queues nothing pays no extra request.
-  return { issues, completed, completedExternal, unreadable, running, permissions, recentBuilds: () => readRecentBuilds({ gh, repo }) };
+  return { issues, completed, completedExternal, unreadable, running, permissions, recentBuilds: () => readRecentBuilds({ gh, repo }), ...(unread === undefined ? {} : { unread }) };
 }
 
 /** The `gh` commands that carry out one decision (labels, assignees and comment). Pure. */

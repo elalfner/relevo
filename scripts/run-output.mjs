@@ -5,12 +5,14 @@
 
 import { decideOutput } from './lib/run-output.mjs';
 import { loadConfig } from './lib/config.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
   return i === -1 ? undefined : process.argv[i + 1];
 };
+
+neverFails(() => console.log(JSON.stringify(decideOutput({ config: null, input: arg('input') }))));
 
 let config = null;
 try {

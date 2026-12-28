@@ -16,12 +16,15 @@ if (!changeDir || !existsSync(changeDir)) {
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 const lines = (text) => text.split('\n').filter(Boolean);
 
-const changedFiles = [...new Set([...lines(git('diff', '--name-only', 'HEAD')), ...lines(git('ls-files', '--others', '--exclude-standard'))])];
+// Names as they are, and both sides of a rename: a file moved into the change folder was edited outside it.
+const names = (text) => text.split('\0').filter(Boolean);
+const changedFiles = [...new Set([...names(git('diff', '--name-only', '--no-renames', '-z', 'HEAD')), ...names(git('ls-files', '--others', '--exclude-standard', '-z'))])];
 
 // Lines added to tracked files (diff against HEAD) plus every line of new, untracked files.
 const trackedAdded = (path) => lines(git('diff', '-U0', 'HEAD', '--', path)).filter((l) => l.startsWith('+') && !l.startsWith('+++'));
 const untrackedAdded = (prefix) => changedFiles
-  .filter((f) => (f === prefix || f.startsWith(prefix)) && git('ls-files', '--', f).trim() === '')
+  // The old name of a rename, or of a removal, is in the list and not on disk.
+  .filter((f) => (f === prefix || f.startsWith(prefix)) && existsSync(f) && git('ls-files', '--', f).trim() === '')
   .flatMap((f) => lines(readFileSync(f, 'utf8')).map((l) => `+${l}`));
 const added = (path, prefix) => [...trackedAdded(path), ...untrackedAdded(prefix)];
 

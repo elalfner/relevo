@@ -547,7 +547,7 @@ test('Scenario: Paused - the comment of the decide job says that a go label wait
 
 test('no comment of the workflow tells a person to apply ready again to build', () => {
   assert.doesNotMatch(workflow, /apply \\`relevo:ready\\` again\./);
-  assert.match(workflow, /apply \\`relevo:go\\` so that the cloud builds it again, or run \\`\/relevo:go \$ISSUE --retry\\` on your machine/);
+  assert.match(workflow, /apply \\`relevo:go\\` so that the cloud builds it again, or run \\`\/relevo:go \$ISSUE\\` on your machine/);
 });
 
 // ---------- a build that waits for a runner

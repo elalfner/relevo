@@ -6,7 +6,6 @@
 
 import { LABELS, resolveLabelNames } from './labels.mjs';
 import { pickLanguage } from './language.mjs';
-import { isRemote } from './gh-web.mjs';
 
 // command: the command to run (`{n}` is the issue number), or null when nobody has to act yet.
 // who:     the role that runs it; the words for each role are in WHO.
@@ -117,7 +116,12 @@ const TABLE = {
     },
   },
   'build-failed': {
-    // The recovery depends on what is on the branch.
+    // The recovery depends on the branch. With nothing read, `go` chooses.
+    choose: {
+      command: '/relevo:go {n}',
+      who: 'assignee',
+      hint: { en: 'it chooses what follows from what the branch holds (in the cloud, apply relevo:go)', es: 'elige cómo seguir según lo que tenga la rama (en la nube, ponle relevo:go)' },
+    },
     fix: {
       command: '/relevo:fix {n}',
       who: 'assignee',
@@ -134,7 +138,7 @@ const TABLE = {
     },
     // The build stopped before it finished (a limit, a cut) and its work was kept: nothing was rejected, so the build is continued, not corrected.
     resume: {
-      command: '/relevo:go {n} --resume',
+      command: '/relevo:go {n}',
       who: 'assignee',
       hint: {
         en: 'it continues the build from where it stopped and builds only the pending tasks (in the cloud, apply relevo:go); /relevo:fix {n} is for work that QA rejected',
@@ -155,8 +159,8 @@ const TABLE = {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'install the toolchain in the build job of relevo-go.yml (the template has the step for Flutter and Laravel, and /relevo:doctor checks it), then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} --retry on your machine',
-        es: 'instala el toolchain en el job de build de relevo-go.yml (la plantilla trae el paso para Flutter y Laravel, y /relevo:doctor lo comprueba), luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} --retry en tu máquina',
+        en: 'install the toolchain in the build job of relevo-go.yml (the template has the step for Flutter and Laravel, and /relevo:doctor checks it), then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} on your machine',
+        es: 'instala el toolchain en el job de build de relevo-go.yml (la plantilla trae el paso para Flutter y Laravel, y /relevo:doctor lo comprueba), luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} en tu máquina',
       },
     },
     // QA rejected and no finding can be corrected by the developer agent: the retries were skipped. The work that
@@ -199,51 +203,59 @@ const TABLE = {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'enable the step that installs the dependencies in the build job of relevo-go.yml (/relevo:doctor checks it), then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} --retry on your machine',
-        es: 'activa el paso que instala las dependencias en el job de build de relevo-go.yml (/relevo:doctor lo comprueba), luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} --retry en tu máquina',
+        en: 'enable the step that installs the dependencies in the build job of relevo-go.yml (/relevo:doctor checks it), then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} on your machine',
+        es: 'activa el paso que instala las dependencias en el job de build de relevo-go.yml (/relevo:doctor lo comprueba), luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} en tu máquina',
       },
     },
     'delete-branch': {
-      command: null,
+      command: '/relevo:go {n} --retry',
       who: 'assignee',
       hint: {
-        en: 'the branch holds only the specification: delete the remote branch{delete}, then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} --retry on your machine',
-        es: 'la rama solo tiene la especificación: borra la rama remota{delete}, luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} --retry en tu máquina',
+        en: 'the branch holds only the specification: it asks you once, deletes the branch and builds from the beginning',
+        es: 'la rama solo tiene la especificación: te pregunta una vez, borra la rama y construye desde el principio',
       },
     },
-    // A checkpoint was refused after earlier ones were pushed: the branch holds code, so it is corrected, not built again.
+    // A checkpoint was refused after earlier ones were pushed: the branch ends at a checkpoint, so the build is continued.
     partial: {
-      command: '/relevo:fix {n}',
+      command: '/relevo:go {n}',
       who: 'assignee',
       hint: {
-        en: 'the pushed groups are on the branch and the refused one is not: allow the path in the issue if it is right, then it checks and corrects the work that was kept (no description of the defect is needed)',
-        es: 'los grupos subidos están en la rama y el rechazado no: permite la ruta en el issue si es correcta, y luego verifica y corrige el trabajo que se guardó (no hace falta describir el defecto)',
+        en: 'the pushed groups are on the branch and the refused one is not: it continues the build from them and builds only the pending tasks',
+        es: 'los grupos subidos están en la rama y el rechazado no: continúa el build desde ellos y construye solo las tareas pendientes',
+      },
+      filesHint: {
+        en: 'the committed groups are on the branch and the refused one is not: it continues the build from them and builds only the pending tasks',
+        es: 'los grupos confirmados están en la rama y el rechazado no: continúa el build desde ellos y construye solo las tareas pendientes',
       },
     },
     // The first checkpoint of a local build was refused and nothing was pushed: the work is kept in the worktree of the run (stranded work),
     // and `--resume` adopts it once the cause is fixed. Three steps, by what was refused.
     stranded: {
-      command: '/relevo:go {n} --resume',
+      command: '/relevo:go {n}',
       who: 'assignee',
       hint: {
         en: 'the work is kept in the worktree of the run: add the line named above to the issue with /relevo:issue {n} if the path is right, then it commits that work, pushes the branch and builds only the pending tasks',
         es: 'el trabajo se guardó en el worktree de la ejecución: añade al issue la línea indicada arriba con /relevo:issue {n} si la ruta es correcta, y luego confirma ese trabajo, sube la rama y construye solo las tareas pendientes',
+      },
+      filesHint: {
+        en: 'the work is kept in the worktree of the run: add the line named above to the issue with /relevo:issue {n} if the path is right, then it commits that work and builds only the pending tasks',
+        es: 'el trabajo se guardó en el worktree de la ejecución: añade al issue la línea indicada arriba con /relevo:issue {n} si la ruta es correcta, y luego confirma ese trabajo y construye solo las tareas pendientes',
       },
     },
     'stranded-protected': {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'the work is kept in the worktree of the run, but it includes a protected path that no run may change: a person makes that edit on the base branch and reverts the change in the worktree, then runs /relevo:go {n} --resume',
-        es: 'el trabajo se guardó en el worktree de la ejecución, pero incluye una ruta protegida que ninguna ejecución puede cambiar: una persona hace esa edición en la rama base y revierte el cambio en el worktree, y luego ejecuta /relevo:go {n} --resume',
+        en: 'the work is kept in the worktree of the run, but it includes a protected path that no run may change: a person makes that edit on the base branch and reverts the change in the worktree, then runs /relevo:go {n}',
+        es: 'el trabajo se guardó en el worktree de la ejecución, pero incluye una ruta protegida que ninguna ejecución puede cambiar: una persona hace esa edición en la rama base y revierte el cambio en el worktree, y luego ejecuta /relevo:go {n}',
       },
     },
     'stranded-never': {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'the work is kept in the worktree of the run, but such a file (a restricted file, a temporary marker or a possible credential) is never adopted: take it out of the worktree, then run /relevo:go {n} --resume',
-        es: 'el trabajo se guardó en el worktree de la ejecución, pero un archivo así (restringido, con un marcador temporal o una posible credencial) nunca se adopta: sácalo del worktree y ejecuta /relevo:go {n} --resume',
+        en: 'the work is kept in the worktree of the run, but such a file (a restricted file, a temporary marker or a possible credential) is never adopted: take it out of the worktree, then run /relevo:go {n}',
+        es: 'el trabajo se guardó en el worktree de la ejecución, pero un archivo así (restringido, con un marcador temporal o una posible credencial) nunca se adopta: sácalo del worktree y ejecuta /relevo:go {n}',
       },
     },
     // Nothing was pushed, so there is no branch to correct: the cause is resolved first, then the issue is built again.
@@ -251,8 +263,12 @@ const TABLE = {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'nothing was pushed, so there is no branch to fix: resolve the cause named above, then build it again on your machine with /relevo:go {n} --retry, or apply relevo:go so that the cloud builds it again',
-        es: 'no se subió nada, así que no hay rama que corregir: resuelve la causa indicada arriba, luego constrúyelo de nuevo en tu máquina con /relevo:go {n} --retry, o ponle relevo:go para que la nube lo construya de nuevo',
+        en: 'nothing was pushed, so there is no branch to fix: resolve the cause named above, then build it again on your machine with /relevo:go {n}, or apply relevo:go so that the cloud builds it again',
+        es: 'no se subió nada, así que no hay rama que corregir: resuelve la causa indicada arriba, luego constrúyelo de nuevo en tu máquina con /relevo:go {n}, o ponle relevo:go para que la nube lo construya de nuevo',
+      },
+      filesHint: {
+        en: 'the run left no work on the branch to fix: resolve the cause named above, then build it again with /relevo:go {n}',
+        es: 'la ejecución no dejó en la rama trabajo que corregir: resuelve la causa indicada arriba y luego constrúyelo de nuevo con /relevo:go {n}',
       },
     },
     // Nothing was built: the base branch versions a file on the restricted list, which no command of Relevo can fix.
@@ -260,8 +276,8 @@ const TABLE = {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'a restricted file is versioned on the base branch: rotate any secret in it, remove it from the repository (git rm --cached) and keep it ignored, merge that into the base branch, then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} --retry on your machine',
-        es: 'un archivo restringido está versionado en la rama base: rota cualquier secreto que tenga, quítalo del repositorio (git rm --cached) y mantenlo ignorado, fusiona eso en la rama base, luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} --retry en tu máquina',
+        en: 'a restricted file is versioned on the base branch: rotate any secret in it, remove it from the repository (git rm --cached) and keep it ignored, merge that into the base branch, then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} on your machine',
+        es: 'un archivo restringido está versionado en la rama base: rota cualquier secreto que tenga, quítalo del repositorio (git rm --cached) y mantenlo ignorado, fusiona eso en la rama base, luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} en tu máquina',
       },
     },
     // Nothing was built: the OpenSpec schema of the change is not one Relevo reads, which no command of Relevo can change.
@@ -269,8 +285,8 @@ const TABLE = {
       command: null,
       who: 'assignee',
       hint: {
-        en: 'the OpenSpec schema is not spec-driven, which is the one Relevo builds with: set `schema: spec-driven` in openspec/config.yaml (and in the .openspec.yaml of the change if it names another), merge that into the base branch, then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} --retry on your machine',
-        es: 'el esquema de OpenSpec no es spec-driven, que es el que usa Relevo para construir: pon `schema: spec-driven` en openspec/config.yaml (y en el .openspec.yaml del cambio si nombra otro), fusiona eso en la rama base, luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} --retry en tu máquina',
+        en: 'the OpenSpec schema is not spec-driven, which is the one Relevo builds with: set `schema: spec-driven` in openspec/config.yaml (and in the .openspec.yaml of the change if it names another), merge that into the base branch, then apply relevo:go so that the cloud builds it again, or run /relevo:go {n} on your machine',
+        es: 'el esquema de OpenSpec no es spec-driven, que es el que usa Relevo para construir: pon `schema: spec-driven` en openspec/config.yaml (y en el .openspec.yaml del cambio si nombra otro), fusiona eso en la rama base, luego ponle relevo:go para que la nube la construya de nuevo, o ejecuta /relevo:go {n} en tu máquina',
       },
     },
   },
@@ -316,6 +332,88 @@ const TABLE = {
   },
 };
 
+// The recovery of a failed build (lib/recovery.mjs decides which one). `raise-limit` is the `stalled` variant of the table.
+const RECOVERY = {
+  resume: {
+    command: '/relevo:go {n}',
+    who: 'assignee',
+    hint: { en: 'it continues the build from where it stopped and builds only the pending tasks (in the cloud, apply relevo:go)', es: 'continúa el build desde donde se detuvo y construye solo las tareas pendientes (en la nube, ponle relevo:go)' },
+  },
+  rebuild: {
+    command: '/relevo:go {n}',
+    who: 'assignee',
+    hint: { en: 'no branch holds work of it, so it builds from the beginning (in the cloud, apply relevo:go)', es: 'ninguna rama tiene trabajo suyo, así que construye desde el principio (en la nube, ponle relevo:go)' },
+  },
+  fix: {
+    command: '/relevo:fix {n}',
+    who: 'assignee',
+    hint: { en: 'it corrects the finished work that was judged defective', es: 'corrige el trabajo terminado que se juzgó defectuoso' },
+  },
+  retry: {
+    command: '/relevo:go {n} --retry',
+    who: 'assignee',
+    hint: { en: 'the branch has nothing to continue for the issue as it is now; it asks you once, deletes the branch and builds from the beginning', es: 'la rama no tiene nada que continuar para el issue como está ahora; te pregunta una vez, borra la rama y construye desde el principio' },
+  },
+  undecided: {
+    command: null,
+    who: 'assignee',
+    hint: { en: 'Relevo cannot decide how #{n} continues; it saw: {facts}. Do you want to keep what is there, or start over?', es: 'Relevo no puede decidir cómo sigue #{n}; vio: {facts}. ¿Quieres conservar lo que hay o empezar de nuevo?' },
+  },
+};
+
+const RECOVERY_FACTS = {
+  en: {
+    state: (v) => `the issue is ${v}`,
+    'no-branch': () => 'there is no branch of the issue',
+    branch: (v) => `the branch is ${v}`,
+    tip: (v) => `its last commit is "${v}"`,
+    empty: () => 'it has no commit over the base',
+    foreign: (v) => `it has a commit that is not Relevo's: "${v}"`,
+    stranded: () => 'the kept worktree holds work that no commit has',
+    draft: (v) => `the specification was not finished: it is only in the kept worktree ${v}`,
+    reason: (v) => v,
+    // The whole line of an issue that does not exist, not one fact among others.
+    'no-issue-files': (v) => `#${v}: there is no such issue (no .relevo/issues/${v}.md)`,
+    'no-issue-github': (v) => `#${v}: there is no such issue, or this session cannot see it`,
+    unreadable: (v) => `${({ labels: 'the labels of the issue', branch: 'the branch of the issue', commits: 'the commits of the branch' })[v] ?? v} could not be read`,
+  },
+  es: {
+    state: (v) => `el issue está en ${v}`,
+    'no-branch': () => 'el issue no tiene rama',
+    branch: (v) => `la rama es ${v}`,
+    tip: (v) => `su último commit es "${v}"`,
+    empty: () => 'no tiene ningún commit sobre la base',
+    foreign: (v) => `tiene un commit que no es de Relevo: "${v}"`,
+    stranded: () => 'el worktree guardado tiene trabajo que ningún commit recoge',
+    draft: (v) => `la especificación no se terminó: solo está en el worktree guardado ${v}`,
+    reason: (v) => v,
+    'no-issue-files': (v) => `#${v}: no existe ese issue (no hay .relevo/issues/${v}.md)`,
+    'no-issue-github': (v) => `#${v}: no existe ese issue, o esta sesión no puede verlo`,
+    unreadable: (v) => `no se pudo leer ${({ labels: 'las etiquetas del issue', branch: 'la rama del issue', commits: 'los commits de la rama' })[v] ?? v}`,
+  },
+};
+
+export const recoveryFact = (id, value, language = 'en') => RECOVERY_FACTS[pickLanguage(language)][id](value);
+
+/** The next step of a recovery. `limits`: to raise (`raise-limit`); `facts`: `recoveryFact` sentences (`undecided`). */
+export function recoveryStep({ kind, issue, language = 'en', limits = null, facts = [] }) {
+  if (kind === 'raise-limit') {
+    const { command, who, hint, line } = nextStep({ state: 'build-failed', reason: 'stalled', issue, language, limits });
+    return { command, who, hint, line };
+  }
+  const chosen = RECOVERY[kind];
+  if (!chosen) throw new Error(`unknown recovery "${kind}"`);
+  const lang = pickLanguage(language);
+  const command = chosen.command === null ? null : fill(chosen.command, issue);
+  // The facts go in last, as they are: commit text is not a template.
+  const hint = fill(chosen.hint[lang], issue).replace('{facts}', () => facts.join('; '));
+  const who = WHO[lang][chosen.who];
+  const line = command === null
+    ? `${PREFIX[lang].act} (${who}): ${hint}`
+    : `${PREFIX[lang].act}: ${command} (${who}): ${hint}.`;
+  return { command, who: chosen.who, hint, line };
+}
+
 // The step after `init`. It is not the state of an issue, so it is not an entry of the table.
 const AFTER_INIT = {
   en: 'after the steps above, run /relevo:think to explore an idea, and then /relevo:issue to write the issue',
@@ -357,23 +455,20 @@ export const NEXT_STEP_REASONS = {
   building: ['agent', 'lost-runner'],
   'in-review': ['continue', 'local'],
   'needs-spec': ['missing', 'ambiguous', 'inputs', 'policy', 'conflict'],
-  'build-failed': ['fix', 'kept', 'resume', 'stalled', 'toolchain', 'installed', 'input', 'spec', 'policy', 'protected', 'delete-branch', 'restricted', 'rebuild', 'partial', 'stranded', 'stranded-protected', 'stranded-never', 'schema'],
+  'build-failed': ['choose', 'fix', 'kept', 'resume', 'stalled', 'toolchain', 'installed', 'input', 'spec', 'policy', 'protected', 'delete-branch', 'restricted', 'rebuild', 'partial', 'stranded', 'stranded-protected', 'stranded-never', 'schema'],
 };
 
-// `{delete}` is the command that deletes the branch when the branch is known, and nothing otherwise. A session on the web is not allowed
-// to delete a branch, so there it says where a person does it: the branches page of the repository on GitHub.
-const WEB_DELETE = { en: ' (on the branches page of the repository on GitHub)', es: ' (en la página de ramas del repositorio en GitHub)' };
-const fill = (text, issue, branch = null, { remote = false, lang = 'en' } = {}) => String(text).replaceAll('{n}', String(issue ?? '')).replaceAll('{delete}', branch ? (remote ? WEB_DELETE[lang] ?? WEB_DELETE.en : ` (\`git push origin --delete ${branch}\`)`) : '');
+const fill = (text, issue) => String(text).replaceAll('{n}', String(issue ?? ''));
 
 /**
  * The next step for an issue in `state`.
- * `branch` (optional) names the branch, so that `delete-branch` gives the command that deletes it.
  * `reason` picks the variant of `building` (`agent` by default, or `lost-runner`), of `in-review` (`continue` by default, or `local`
  * for a files project whose review passed), of `needs-spec` (`missing` by default, `ambiguous`, `inputs`, `policy` or `conflict`) and of `build-failed`
- * (`fix` by default, `kept` when the branch holds the work that QA rejected, `input`, `spec` or `policy` when that work was rejected for a finding that the developer agent cannot correct, `installed` when the dependencies of the platform were never installed, `delete-branch` when the branch holds only the specification, `protected` when the commit guard refused a protected path, `restricted` when the base branch versions a restricted file, `rebuild` when nothing was pushed, `partial` when a checkpoint was refused after earlier ones were pushed, `stranded`, `stranded-protected` or `stranded-never` when the first checkpoint of a local build was refused and its work is kept in the worktree, or `schema` when the OpenSpec schema of the change is not one Relevo reads).
+ * (`choose` by default; the others are in `NEXT_STEP_REASONS`).
+ * `files` picks the wording of a files project, which has no remote, where an entry has one.
  * Returns { state, reason, command, who, hint, line }; `command` is null when nobody has to act yet.
  */
-export function nextStep({ state, reason = null, issue = null, language = 'en', branch = null, env = process.env, limits = null } = {}) {
+export function nextStep({ state, reason = null, issue = null, language = 'en', limits = null, files = false } = {}) {
   const entry = TABLE[state];
   if (!entry) throw new Error(`unknown state "${state}": expected one of ${NEXT_STEP_STATES.join(', ')}`);
   const variants = NEXT_STEP_REASONS[state];
@@ -389,7 +484,7 @@ export function nextStep({ state, reason = null, issue = null, language = 'en', 
   if (needsIssue && (issue === null || issue === undefined || issue === '')) throw new Error(`the next step of "${state}" needs the issue number`);
 
   const command = chosen.command === null ? null : fill(chosen.command, issue);
-  const hint = fill(chosen.hint[lang], issue, branch, { remote: isRemote(env), lang }).replace('{limits}', joinLimits(limits, lang));
+  const hint = fill((files && chosen.filesHint ? chosen.filesHint : chosen.hint)[lang], issue).replace('{limits}', joinLimits(limits, lang));
   const who = WHO[lang][chosen.who];
   const person = who ? ` (${who})` : '';
   const line = command === null
@@ -397,12 +492,6 @@ export function nextStep({ state, reason = null, issue = null, language = 'en', 
     : `${PREFIX[lang].act}: ${command}${person}: ${hint}.`;
   return { state, reason: used, command, who: chosen.who, hint, line };
 }
-
-// The states whose step depends on why the issue is there, which the labels do not say.
-const FROM_COMMENT = {
-  'needs-spec': 'spec_writer',
-  'build-failed': 'assignee',
-};
 
 /** `limits.run_max_turns, limits.run_max_minutes or limits.run_max_cost` for the limits that can be raised (all three by default; a limit that is `none` is left out). */
 export function joinLimits(names, lang = 'en') {
@@ -423,16 +512,17 @@ export function stateOfLabels(labels = [], overrides = {}) {
 
 /**
  * The steps of an issue read from its labels: `{ state, steps }`, with a second step when `needs-reviewer` is on it.
- * A `needs-spec` or `build-failed` issue with no `reason` gets no command: a default would be a guess, so the step points
- * to the last comment of the issue, which was written knowing why.
+ * A `needs-spec` issue with no `reason` gets no command: a default would be a guess, so the step points to the last comment
+ * of the issue, which was written knowing why. A `build-failed` one names `/relevo:go <n>`, which chooses what follows.
  */
 export function stepsOfLabels({ labels = [], overrides = {}, reason = null, issue = null, language = 'en' } = {}) {
   const { state, reviewer } = stateOfLabels(labels, overrides);
   const lang = pickLanguage(language);
   let step;
-  if (reason === null && FROM_COMMENT[state]) {
+  // The labels do not say why the issue went back to the writer.
+  if (reason === null && state === 'needs-spec') {
     const hint = lang === 'es' ? 'lee el último comentario del issue, que dice qué hacer' : 'read the last comment of the issue, which says what to do';
-    const who = FROM_COMMENT[state];
+    const who = 'spec_writer';
     step = { state, reason: null, command: null, who, hint, line: `${PREFIX[lang].act}: ${hint} (${WHO[lang][who]}).` };
   } else {
     step = nextStep({ state, reason, issue, language: lang });

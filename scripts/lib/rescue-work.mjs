@@ -10,6 +10,8 @@
 // `git(args) -> stdout` is injected so the logic can be tested; it throws when git fails.
 
 import { commitChange, refusalText } from './commit-change.mjs';
+import { unfinished } from './resume-check.mjs';
+import { baseRef } from './base-ref.mjs';
 import { isCheckpoint, tasksOf, withIssueHash, withTasks, wipSubject } from './wip-commit.mjs';
 import { doneTaskIds } from './task-groups.mjs';
 import { readFileSync } from './guarded-fs.mjs';
@@ -19,21 +21,27 @@ import { changedSince } from './tree-baseline.mjs';
 const NOT_WORK = [/^node_modules\//, /^\.relevo-(receipt|plugin|design)\//];
 const NAME_RE = /^[A-Za-z0-9._/-]+$/;
 
-/** The paths of `git status --porcelain=v1 -z`: a renamed file gives its new path and its old one. */
-export function changedPaths(porcelainZ) {
+/**
+ * Every path of `git status --porcelain=v1 -z`: a renamed or copied file gives its new path and its old one. The mark is in either
+ * column: the second one for a file that was renamed and only marked with `git add --intent-to-add`.
+ */
+export function statusPaths(porcelainZ) {
   const parts = String(porcelainZ ?? '').split('\0');
   const paths = [];
   for (let i = 0; i < parts.length; i += 1) {
     const entry = parts[i];
     if (entry.length < 4) continue;
     paths.push(entry.slice(3));
-    if (entry[0] === 'R' || entry[0] === 'C') {
+    if (/[RC]/.test(entry.slice(0, 2))) {
       i += 1;
       if (parts[i]) paths.push(parts[i]);
     }
   }
-  return [...new Set(paths)].filter((p) => !NOT_WORK.some((re) => re.test(p)));
+  return [...new Set(paths)];
 }
+
+/** The `statusPaths` that are work: what tools and Relevo leave is out. */
+export const changedPaths = (porcelainZ) => statusPaths(porcelainZ).filter((p) => !NOT_WORK.some((re) => re.test(p)));
 
 /** The decision of the workflow is data: only what looks like a name or a number is read from it. */
 export function readDecision(b64) {
@@ -72,7 +80,7 @@ export function limitTasks({ git, decision, local = false }) {
 /**
  * Commit and push what a cut run left, or what a group of tasks just finished (a checkpoint). Returns
  * { state, branch, files, commit, detail }:
- *   kept        the work is on the branch of the issue on the remote
+ *   kept        the work is on the branch of the issue on the remote; with `unfinished`, it is only a specification with no tasks.md
  *   unsafe      a commit was refused (protected path, restricted file, marker or credential): nothing was pushed
  *   not_pushed  the commit was made (or there was one) but the push failed
  *   existing    the remote branch has commits that this branch lacks: it was not touched
@@ -169,14 +177,20 @@ export function rescueWork({ git, decision, rulesFile = null, platformPaths = []
     commit = committed.commit;
   }
 
-  if (remoteless) return result('not_pushed', { files: paths.length, commit, detail: 'there is no remote: the commits are kept in this repository' });
+  if (remoteless) {
+    // With no file left to commit, what the branch holds is already kept: there is nowhere to push it.
+    if (commit === null) return result('nothing', { detail: 'the commits of the branch are kept in this repository' });
+    return result('not_pushed', { files: paths.length, commit, detail: 'there is no remote: the commits are kept in this repository' });
+  }
 
   try {
     git(['push', '-u', 'origin', decision.branch]);
   } catch (error) {
     return result('not_pushed', { files: paths.length, commit, detail: `the push failed: ${firstLine(error)}` });
   }
-  return result('kept', { files: paths.length, commit, detail: commit ? `committed ${paths.length} file(s) as ${commit}` : 'the commits of the branch were pushed', ...checkpointsOf(git, decision, remoteless) });
+  // A run that was not on the branch of the issue keeps its work on another, which no later run reads.
+  const bare = decision.base !== null && !decision.branch.startsWith('rescue/') && unfinished({ git, range: `${baseRef({ tracker: 'github' }, decision.base)}...HEAD`, issue: decision.issue });
+  return result('kept', { files: paths.length, commit, detail: commit ? `committed ${paths.length} file(s) as ${commit}` : 'the commits of the branch were pushed', ...checkpointsOf(git, decision, remoteless), ...(bare ? { unfinished: true } : {}) });
 }
 
 /**

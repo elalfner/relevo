@@ -79,3 +79,28 @@ test('a file that is already tracked is accepted and unchanged', () => {
   assert.equal(r.status, 0);
   assert.equal(git(dir, 'status', '--short').trim(), '');
 });
+
+test('Scenario: A new file whose name is a pattern - marking it twice does not bring in the restricted file that the pattern matches', () => {
+  const dir = repo();
+  put(dir, 'relevo.yml', 'restricted_paths: [conf/j.js]\n');
+  put(dir, 'conf/j.js', 'secret\n');
+  put(dir, 'conf/[ij].js', 'mine\n');
+  for (const time of ['first', 'second']) {
+    const r = run(dir, 'conf/[ij].js');
+    assert.equal(r.status, 0, `${time}: ${r.stderr}`);
+    assert.equal(git(dir, 'status', '--porcelain', '--untracked-files=all', 'conf'), ' A conf/[ij].js\n?? conf/j.js\n', time);
+  }
+  assert.doesNotMatch(git(dir, 'diff'), /secret/);
+});
+
+test('Scenario: A new file whose name is a pattern - an ignored one is skipped, also when a tracked file matches it', () => {
+  const dir = repo();
+  put(dir, '.gitignore', 'build/\n\\[id\\].js\n');
+  put(dir, 'i.js', 'tracked\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'tracked');
+  put(dir, '[id].js', 'ignored\n');
+  const r = run(dir, '[id].js');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /marked 0 file\(s\) for the diff, skipped 1 ignored by git/);
+});

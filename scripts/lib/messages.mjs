@@ -9,9 +9,10 @@ import { shortHash } from './issue-hash.mjs';
 import { stalledMarker } from './stalled-marker.mjs';
 import { commitMarker } from './qa-commit.mjs';
 import { pickLanguage, SUPPORTED_LANGUAGES } from './language.mjs';
-import { joinLimits, nextStep, nextStepPrefix } from './next-step.mjs';
+import { joinLimits, nextStep, nextStepPrefix, recoveryStep } from './next-step.mjs';
 import { sharedWaitMarker } from './shared-wait.mjs';
 import { FIX_KINDS, recordMarker } from './qa-record.mjs';
+import { quote } from './resume-check.mjs';
 
 // Kept here as well so that existing imports keep working.
 export { pickLanguage, SUPPORTED_LANGUAGES };
@@ -67,9 +68,11 @@ const REQUIRED = {
   local_rescued: ['issue', 'detail'],
   local_rescue_failed: ['issue', 'detail'],
   local_worktree_has_work: ['worktree', 'issue'],
+  local_worktree_has_other_work: ['worktree'],
   local_resume_running: ['issue', 'minutes'],
   local_resume_no_state: ['issue'],
   local_resume_unknown: ['issue'],
+  local_building: ['issue'],
   run_waiting: [],
   run_failed_early: ['issue', 'job_status', 'run'],
   run_no_outcome: ['situation', 'issue', 'run'],
@@ -235,13 +238,13 @@ export const CATALOG = {
       'Applied by: @{{actor}}',
     ],
     go_use_fix: [
-      '#{{issue}} failed with work on its branch, so the go label was removed: the work is corrected, not built again.',
-      'Your next step: run `/relevo:fix {{issue}}`; to build from the start instead, delete the remote branch and apply go again.',
+      '#{{issue}} failed and has a branch, so the go label was removed and nothing was built.',
+      '{{next_line}}',
       'Applied by: @{{actor}}',
     ],
     go_resume_stalled: [
       '#{{issue}} was not resumed, so the go label was removed: the last resume stopped at a limit without finishing a task, and no limit is higher than it was.',
-      'Your next step: raise {{limits}} in relevo.yml, or split the issue, and then apply go again.',
+      '{{next_line}}',
       'Applied by: @{{actor}}',
     ],
     approval_withdrawn: [
@@ -346,12 +349,14 @@ export const CATALOG = {
     local_status: ['{{line}}', '{{change_line}}', '{{end_line}}', '{{usage_line}}'],
     local_no_build: ['There is no local build of #{{issue}} on this machine.'],
     local_progress_off: ['The progress of this build is not available (its folder could not be made or read); the build runs as usual.'],
-    local_rescued: ['The run of #{{issue}} was cut: {{detail}}. The issue is build-failed; continue it with go-local.mjs {{issue}} --resume (or --retry when no branch reached the remote).'],
+    local_rescued: ['The run of #{{issue}} was cut: {{detail}}. The issue is build-failed.', '{{next_line}}'],
     local_rescue_failed: ['The run of #{{issue}} was cut and its work was NOT saved: {{detail}}. Nothing was deleted: the worktree is kept as it is.'],
     local_worktree_has_work: ['{{worktree}} already exists and holds changes that are not committed: run go-local.mjs {{issue}} --resume, which saves that work before it continues.'],
+    local_worktree_has_other_work: ['{{worktree}} already exists and holds changes that are not committed: commit or move that work and run it again.'],
     local_resume_running: ['#{{issue}} cannot be resumed: a build seems to be running (its last change was {{minutes}} min ago). Nothing was changed; try again when it has been quiet for more than 15 minutes or has ended.'],
     local_resume_no_state: ['#{{issue}} is a local build that has no state on this machine: it runs on another machine, or its folder is gone. Nothing was changed.'],
     local_resume_unknown: ['#{{issue}} cannot be resumed: its labels could not be read, or it is neither build-failed nor a local build. Nothing was changed, and no worktree was touched.'],
+    local_building: ['#{{issue}} is already being built, so no agent was started and nothing was changed.', 'Its last change on this machine was {{minutes}} min ago: a build that was cut can be taken once it has been quiet for more than 15 minutes or has ended.'],
     run_waiting: [
       'Relevo build claimed: it waits for a runner',
       'The build starts as soon as a runner that can take it is free; nothing is lost while it waits, and the time it waits does not count against the limits of the run.',
@@ -515,13 +520,13 @@ export const CATALOG = {
       'Aplicada por: @{{actor}}',
     ],
     go_use_fix: [
-      '#{{issue}} falló con trabajo en su rama, así que se quitó la etiqueta go: ese trabajo se corrige, no se construye de nuevo.',
-      'Tu siguiente paso: ejecuta `/relevo:fix {{issue}}`; para construir desde el principio, borra la rama remota y vuelve a poner go.',
+      '#{{issue}} falló y tiene rama, así que se quitó la etiqueta go y no se construyó nada.',
+      '{{next_line}}',
       'Aplicada por: @{{actor}}',
     ],
     go_resume_stalled: [
       '#{{issue}} no se reanudó, así que se quitó la etiqueta go: la última reanudación se detuvo en un límite sin terminar ninguna tarea, y ningún límite es mayor que antes.',
-      'Tu siguiente paso: sube {{limits}} en relevo.yml, o parte el issue, y luego vuelve a poner go.',
+      '{{next_line}}',
       'Aplicada por: @{{actor}}',
     ],
     approval_withdrawn: [
@@ -626,12 +631,14 @@ export const CATALOG = {
     local_status: ['{{line}}', '{{change_line}}', '{{end_line}}', '{{usage_line}}'],
     local_no_build: ['No hay una construcción local de #{{issue}} en esta máquina.'],
     local_progress_off: ['El progreso de esta construcción no está disponible (no se pudo crear o leer su carpeta); la construcción sigue como siempre.'],
-    local_rescued: ['La ejecución de #{{issue}} se cortó: {{detail}}. El issue queda en build-failed; continúalo con go-local.mjs {{issue}} --resume (o --retry si no llegó a existir una rama en el remoto).'],
+    local_rescued: ['La ejecución de #{{issue}} se cortó: {{detail}}. El issue queda en build-failed.', '{{next_line}}'],
     local_rescue_failed: ['La ejecución de #{{issue}} se cortó y su trabajo NO se guardó: {{detail}}. No se borró nada: el worktree queda como está.'],
     local_worktree_has_work: ['{{worktree}} ya existe y tiene cambios sin commitear: ejecuta go-local.mjs {{issue}} --resume, que guarda ese trabajo antes de continuar.'],
+    local_worktree_has_other_work: ['{{worktree}} ya existe y tiene cambios sin commitear: commitea o mueve ese trabajo y ejecútalo de nuevo.'],
     local_resume_running: ['#{{issue}} no se puede reanudar: parece que una construcción está en marcha (su último cambio fue hace {{minutes}} min). No se cambió nada; vuelve a intentarlo cuando lleve más de 15 minutos quieta o haya terminado.'],
     local_resume_no_state: ['#{{issue}} es una construcción local sin estado en esta máquina: corre en otra máquina o su carpeta ya no existe. No se cambió nada.'],
     local_resume_unknown: ['#{{issue}} no se puede reanudar: no se pudieron leer sus etiquetas, o no está en build-failed ni es una construcción local. No se cambió nada y no se tocó ningún worktree.'],
+    local_building: ['#{{issue}} ya se está construyendo, así que no se arrancó ningún agente y no se cambió nada.', 'Su último cambio en esta máquina fue hace {{minutes}} min: una construcción cortada se puede tomar cuando lleve más de 15 minutos quieta o haya terminado.'],
     run_waiting: [
       'Construcción de Relevo reclamada: espera un runner',
       'La construcción empieza en cuanto un runner que pueda tomarla esté libre; no se pierde nada mientras espera, y el tiempo de espera no cuenta contra los límites de la ejecución.',
@@ -793,20 +800,57 @@ function tasksInfo(values, es) {
   return es ? ` (${values.tasks_done} de ${values.tasks_total} tareas hechas)` : ` (${values.tasks_done} of ${values.tasks_total} tasks done)`;
 }
 
+// The stops that keep work without a rejection by QA as their reason.
+const UNJUDGED = new Set(['run limit reached', 'tasks left unfinished']);
+
+// Whether a lens gave a verdict in the run. The QA record holds the rounds that were added up (a red gate never reached the lenses);
+// `lens_verdict` says that a report arrived which no round holds, or that the run has no record to read.
+const lensJudged = (values) => isTrue(values.lens_verdict) || Boolean(values.qa_record?.rounds?.some((r) => r.gate === 'green'));
+
 // The next step of a build_failed message when no recovery is given: what the branch holds decides it. When nothing was pushed
 // (`unsafe`, `not_pushed` or the older `pushed: false`) there is no branch to fix, so the issue is built again.
 function buildFailedReason(values) {
   // A build that stopped at a limit with its work kept was not rejected by anyone: it is continued. A resume that finished no task is not.
-  if (values.branch_state === 'kept' && values.reason === 'run limit reached') return isTrue(values.stalled) ? 'stalled' : 'resume';
+  if (values.branch_state === 'kept' && UNJUDGED.has(values.reason)) return isTrue(values.stalled) ? 'stalled' : 'resume';
   if (values.branch_state === 'kept') return 'kept';
+  // A branch that was there before this run is not this run's to judge: `go` with no flag chooses.
+  if (values.branch_state === 'existing') return 'choose';
   const state = values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed');
   return state === 'unsafe' || state === 'not_pushed' ? 'rebuild' : 'fix';
+}
+
+// Variants whose command is a recovery: another one replaces the line.
+const OWN_COMMAND = new Set(['choose', 'fix', 'kept', 'resume', 'stalled', 'input', 'partial', 'delete-branch', 'stranded']);
+
+// With `decided`, a variant keeps its explanation when it ends with that command.
+function decidedLine({ decided, step, line, issue }) {
+  if (!decided) return line;
+  if (OWN_COMMAND.has(step.reason)) {
+    // This comment's own stall is not on the issue yet: the recovery reads a resume.
+    if (step.reason === 'stalled' && ['resume', 'raise-limit'].includes(decided.kind)) return line;
+    return decided.command !== null && decided.command === step.command ? line : decided.line;
+  }
+  if (step.reason === 'rebuild' && decided.kind !== 'rebuild' && decided.kind !== 'resume') return decided.line;
+  // The others explain what a person does first, and name the command inside the explanation.
+  const go = new RegExp(`/relevo:go ${issue}(?!\\d| --)`, 'g');
+  if (decided.command !== null && new RegExp(`${decided.command}(?!\\d| --)`).test(line)) return line;
+  if (decided.command?.startsWith('/relevo:go ') && go.test(line)) return line.replace(go, decided.command);
+  return decided.line;
 }
 
 // The failures that the commit guard ends, not QA: the comment must not say that QA rejected the work. Only the protected path
 // is covered (issue #119); another refusal of the guard is one more entry here.
 const POLICY_STOPS = {
-  'protected path in the diff': { next: 'protected', en: 'an unattended run cannot edit a protected path, so the commit was refused and nothing was pushed; QA did not reject the work', es: 'una corrida sin supervisión no puede editar una ruta protegida, así que se rechazó el commit y no se subió nada; QA no rechazó el trabajo' },
+  'protected path in the diff': {
+    next: 'protected',
+    en: 'an unattended run cannot edit a protected path, so the commit was refused and nothing was pushed; QA did not reject the work',
+    es: 'una corrida sin supervisión no puede editar una ruta protegida, así que se rechazó el commit y no se subió nada; QA no rechazó el trabajo',
+    // A files project has no remote to push to.
+    files: {
+      en: 'an unattended run cannot edit a protected path, so the commit was refused; QA did not reject the work',
+      es: 'una corrida sin supervisión no puede editar una ruta protegida, así que se rechazó el commit; QA no rechazó el trabajo',
+    },
+  },
 };
 // A refused checkpoint after earlier checkpoints were pushed: the branch holds code, so "nothing was pushed" would be false.
 const partialPush = (values) => (values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed')) === 'unsafe' && present(values.pushed_groups);
@@ -819,10 +863,13 @@ const strandedPush = (values) => isTrue(values.stranded) && (values.branch_state
 const strandedReason = (values) => (present(values.allow_line) ? 'stranded' : /protected path/.test(String(values.refused_reason ?? values.reason ?? '')) ? 'stranded-protected' : 'stranded-never');
 
 // The branch line of a first refused checkpoint with the work kept: the branch was not pushed, the files stay in the worktree, and the path and its line.
-function strandedLine(values, es) {
+function strandedLine(values, es, files) {
+  const refusal = files
+    ? (es ? `El primer checkpoint de la rama ${values.branch} fue rechazado` : `The first checkpoint of the branch ${values.branch} was refused`)
+    : (es ? `La rama ${values.branch} NO se subió: el primer checkpoint fue rechazado` : `The branch ${values.branch} was NOT pushed: the first checkpoint was refused`);
   const head = es
-    ? `La rama ${values.branch} NO se subió: el primer checkpoint fue rechazado y su trabajo sigue sin commit en el worktree de la ejecución, donde se conserva. El estado no avanzó y no se abrió ningún pull request.`
-    : `The branch ${values.branch} was NOT pushed: the first checkpoint was refused and its work stays uncommitted in the worktree of the run, where it is kept. The state did not advance and no pull request was opened.`;
+    ? `${refusal} y su trabajo sigue sin commit en el worktree de la ejecución, donde se conserva. El estado no avanzó y no se abrió ningún pull request.`
+    : `${refusal} and its work stays uncommitted in the worktree of the run, where it is kept. The state did not advance and no pull request was opened.`;
   const path = present(values.refused_path)
     ? (es ? `\nRuta rechazada: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.` : `\nRefused path: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.`)
     : '';
@@ -832,13 +879,14 @@ function strandedLine(values, es) {
   return `${head}${path}${allow}`;
 }
 
-// The branch line of a partial push: which groups are on the remote and which one was refused, with the path and the line that allows it.
-function partialLine(values, es) {
+// The branch line of a partial push: which groups are on the branch and which one was refused, with the path and the line that allows it.
+function partialLine(values, es, files) {
   const of = present(values.of_groups) ? (es ? ` de ${values.of_groups}` : ` of ${values.of_groups}`) : '';
   const refused = present(values.refused_group) ? (es ? `el grupo ${values.refused_group}` : `group ${values.refused_group}`) : (es ? 'el grupo siguiente' : 'the next group');
+  const [saved, notSaved] = es ? (files ? ['confirmados', 'confirmó'] : ['subidos', 'subió']) : (files ? ['committed', 'committed'] : ['pushed', 'pushed']);
   const head = es
-    ? `La rama ${values.branch} tiene subidos como checkpoints los grupos ${values.pushed_groups}${of}; ${refused} NO se subió, y sus archivos siguen sin commit en el worktree de la ejecución. El estado no avanzó y no se abrió ningún pull request.`
-    : `The branch ${values.branch} has groups ${values.pushed_groups}${of} pushed as checkpoints; ${refused} was NOT pushed, and its files stay uncommitted in the worktree of the run. The state did not advance and no pull request was opened.`;
+    ? `La rama ${values.branch} tiene ${saved} como checkpoints los grupos ${values.pushed_groups}${of}; ${refused} NO se ${notSaved}, y sus archivos siguen sin commit en el worktree de la ejecución. El estado no avanzó y no se abrió ningún pull request.`
+    : `The branch ${values.branch} has groups ${values.pushed_groups}${of} ${saved} as checkpoints; ${refused} was NOT ${notSaved}, and its files stay uncommitted in the worktree of the run. The state did not advance and no pull request was opened.`;
   const path = present(values.refused_path)
     ? (es ? `\nRuta rechazada: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.` : `\nRefused path: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.`)
     : '';
@@ -876,13 +924,20 @@ function stalledRaisable(values) {
 }
 
 // A resume that stopped at a limit with no task finished: what to say, and the hidden marker that the planner reads (stalled-marker.mjs).
+/** The stall that a `build_failed` comment records ({ turns, minutes, cost }), or null when it records none. */
+export function recordedStall(values) {
+  if (!isTrue(values.stalled) || values.reason !== 'run limit reached') return null;
+  const asLimit = (v) => (String(v) === 'none' ? 'none' : Number(v));
+  return { turns: asLimit(values.limit_turns), minutes: Number(values.limit_minutes), cost: asLimit(values.limit_cost) };
+}
+
 function stallParts(values, es) {
-  if (!isTrue(values.stalled) || values.reason !== 'run limit reached') return { stall_line: '', stalled_marker: '' };
+  const stall = recordedStall(values);
+  if (!stall) return { stall_line: '', stalled_marker: '' };
   for (const name of ['limit_turns', 'limit_minutes', 'limit_cost']) {
     if (!present(values[name])) throw new Error(`message "build_failed" needs "${name}" when the resume finished no task`);
   }
-  const asLimit = (v) => (String(v) === 'none' ? 'none' : Number(v));
-  const marker = stalledMarker({ turns: asLimit(values.limit_turns), minutes: Number(values.limit_minutes), cost: asLimit(values.limit_cost) });
+  const marker = stalledMarker(stall);
   // A limit that is `none` is not shown as a number and is not asked to be raised.
   const named = [['turns', values.limit_turns], ['minutes', values.limit_minutes], ['cost', values.limit_cost]]
     .filter(([, value]) => String(value) !== 'none')
@@ -939,8 +994,8 @@ function contradictionLine(values, es) {
 const RETRY = '`relevo:build-failed`';
 // How a failed build that left nothing to correct is built again: the cloud rebuilds it with `go`, a machine with --retry.
 const REBUILD = {
-  en: (n) => `apply \`relevo:go\` so that the cloud builds it again, or run \`/relevo:go ${n} --retry\` on your machine`,
-  es: (n) => `pon \`relevo:go\` para que la nube lo construya de nuevo, o ejecuta \`/relevo:go ${n} --retry\` en tu máquina`,
+  en: (n) => `apply \`relevo:go\` so that the cloud builds it again, or run \`/relevo:go ${n}\` on your machine`,
+  es: (n) => `pon \`relevo:go\` para que la nube lo construya de nuevo, o ejecuta \`/relevo:go ${n}\` en tu máquina`,
 };
 // How a build is started again from an approval: the approval first, then the request or a local build.
 const READY_AGAIN = {
@@ -986,9 +1041,12 @@ function runNoOutcome(values, es) {
       : present(values.checkpoints) && saved === 0
         ? { en: 'resume from the work kept on the branch (no checkpoint was saved yet)', es: 'reanudar desde el trabajo guardado en la rama (todavía no hay ningún checkpoint)' }
         : { en: 'resume from the last point saved on the branch', es: 'reanudar desde el último punto guardado en la rama' };
-    const next = own
-      ? (es ? ` La ejecución no estaba en la rama del issue, así que el trabajo está en una rama aparte: cámbiate a ella y revísalo, o constrúyelo desde el principio (${REBUILD.es(values.issue)}):` : ` The run was not on the branch of the issue, so the work is on a branch of its own: check it out and review it, or build from the start (${REBUILD.en(values.issue)}):`)
-      : (es ? ` Ejecuta \`/relevo:go ${values.issue} --resume\` para continuarlo (en la nube, pon \`relevo:go\`): va a ${resume.es}. Si el texto del issue cambió o una persona hizo un commit en la rama, se rechaza y dice por qué; para empezar de cero, borra la rama remota y usa \`--retry\`:` : ` Run \`/relevo:go ${values.issue} --resume\` to continue it (in the cloud, apply \`relevo:go\`): it will ${resume.en}. If the text of the issue changed or a person committed to the branch, it is refused and says why; to start over, delete the remote branch and use \`--retry\`:`);
+    // A branch with only an unfinished specification is not continued: the recovery is said instead.
+    const next = !own && isTrue(values.rescue_unfinished)
+      ? (es ? ' La especificación no se terminó: la rama no tiene `tasks.md` ni código, así que no se puede continuar.' : ' The specification was not finished: the branch holds no `tasks.md` and no code, so it cannot be continued.') + ` ${recoveryStep({ kind: 'retry', issue: values.issue, language: es ? 'es' : 'en' }).line}`
+      : own
+        ? (es ? ` La ejecución no estaba en la rama del issue, así que el trabajo está en una rama aparte: cámbiate a ella y revísalo, o constrúyelo desde el principio (${REBUILD.es(values.issue)}):` : ` The run was not on the branch of the issue, so the work is on a branch of its own: check it out and review it, or build from the start (${REBUILD.en(values.issue)}):`)
+        : (es ? ` Ejecuta \`/relevo:go ${values.issue}\` para continuarlo (en la nube, pon \`relevo:go\`): va a ${resume.es}. Si no se puede continuar (cambió el texto del issue o una persona hizo un commit en la rama), el mismo comando dice qué hacer:` : ` Run \`/relevo:go ${values.issue}\` to continue it (in the cloud, apply \`relevo:go\`): it will ${resume.en}. If it cannot be continued (the text of the issue changed or a person committed to the branch), the same command says what to do:`);
     return es
       ? `${mention(values)}La ejecución se detuvo antes de terminar (${why}). El trabajo hecho antes de detenerse se guardó en la rama \`${values.rescue_branch}\` como un commit de trabajo en curso.${next} ${values.run}`
       : `${mention(values)}The run stopped before it finished (${why}). The work done before the stop was kept on the branch \`${values.rescue_branch}\` as a work-in-progress commit.${next} ${values.run}`;
@@ -998,7 +1056,7 @@ function runNoOutcome(values, es) {
   if (values.situation === 'usage_limit_stopped') {
     const max = present(values.max) ? values.max : 3;
     const keptBranch = values.rescue_state === 'kept' && present(values.rescue_branch)
-      ? (es ? ` El trabajo hecho está en la rama \`${values.rescue_branch}\`: \`/relevo:go ${values.issue} --resume\` continúa desde ahí.` : ` The work done is on the branch \`${values.rescue_branch}\`: \`/relevo:go ${values.issue} --resume\` continues from it.`)
+      ? (es ? ` El trabajo hecho está en la rama \`${values.rescue_branch}\`: \`/relevo:go ${values.issue}\` continúa desde ahí.` : ` The work done is on the branch \`${values.rescue_branch}\`: \`/relevo:go ${values.issue}\` continues from it.`)
       : kept;
     return es
       ? `${mention(values)}La ejecución volvió a detenerse por el límite de uso (o el crédito) de la cuenta del modelo, tras ${max} reintentos automáticos. Los reintentos se detuvieron aquí para no gastar la cuota que esperan. El código no tiene ningún problema: cuando la cuota esté disponible, ${REBUILD.es(values.issue)}. ${values.run}${keptBranch}`
@@ -1069,12 +1127,17 @@ export function renderMessage(kind, data = {}, language = 'en') {
   if (!REQUIRED[kind]) throw new Error(`unknown message kind "${kind}"`);
   const values = { ...data };
   // A files project has one person and no GitHub account to mention: `local: true` makes the mentions optional and leaves them out.
+  // It has no remote either; a run on GitHub that only lacks a login says `remote: true` too.
   const local = values.local === true;
+  const files = local && values.remote !== true;
   delete values.local;
+  delete values.remote;
   if (local) MENTIONS.forEach((field) => { if (!present(values[field])) values[field] = NOBODY; });
   REQUIRED[kind].forEach((field) => {
     if (!present(values[field])) throw new Error(`message "${kind}" needs "${field}"`);
   });
+  // A branch name is text that anyone with a push can write, and these messages are posted.
+  ['branch', 'rescue_branch'].forEach((field) => { if (present(values[field])) values[field] = quote(values[field], 200); });
   const language_ = pickLanguage(language);
   const es = language_ === 'es';
   // The person who applied the label is mentioned when the run knows who it was.
@@ -1191,17 +1254,26 @@ export function renderMessage(kind, data = {}, language = 'en') {
   // The limits that a refused resume asks to raise: the names in `raise` (comma separated, as the planner gives them), or the three of them.
   if (kind === 'go_resume_stalled') values.limits = joinLimits(present(values.raise) ? String(values.raise).split(',').map((n) => n.trim()).filter(Boolean) : null, language_);
 
+  // A refused `go` label says the line of the recovery.
+  if (kind === 'go_use_fix') values.next_line = present(values.line) ? values.line : es ? `Tu siguiente paso: ejecuta \`/relevo:fix ${values.issue}\`.` : `Your next step: run \`/relevo:fix ${values.issue}\`.`;
+  if (kind === 'go_resume_stalled') {
+    values.next_line = present(values.line) ? values.line : es ? `Tu siguiente paso: sube ${values.limits} en relevo.yml, o parte el issue, y luego vuelve a poner go.` : `Your next step: raise ${values.limits} in relevo.yml, or split the issue, and then apply go again.`;
+  }
+
   // The next step comes from one table. needs-spec depends on why the issue came back, build-failed on what the branch holds.
   if (STATE_OF[kind]) {
     const reason = kind === 'needs_spec' ? values.reason ?? 'missing' : kind === 'build_failed' ? values.recovery ?? (partialPush(values) ? 'partial' : null) ?? (strandedPush(values) ? strandedReason(values) : null) ?? classReason(values) ?? policyStop(values)?.next ?? buildFailedReason(values) : kind === 'toolchain_missing' ? 'toolchain' : kind === 'installed_missing' ? 'installed' : null;
-    const step = nextStep({ state: STATE_OF[kind], reason, issue: values.issue, language: language_, branch: present(values.branch) ? values.branch : null, limits: kind === 'build_failed' ? stalledRaisable(values) : null });
+    const step = nextStep({ state: STATE_OF[kind], reason, issue: values.issue, language: language_, limits: kind === 'build_failed' ? stalledRaisable(values) : null, files });
     if (!present(values.command) && step.command) values.command = step.command;
     if (kind === 'toolchain_missing' || kind === 'installed_missing') values.next_line = `${nextStepPrefix(language_)}: ${step.hint}.`;
     if (kind === 'needs_spec') values.next_line = `${nextStepPrefix(language_)}: ${step.command}: ${step.hint}.`;
     if (kind === 'build_failed') {
       // For kept work the next step says what the command does and the other way forward; the others are the bare command.
-      const kept = ['kept', 'resume', 'input', 'spec', 'policy', 'protected', 'partial', 'stranded', 'stranded-protected', 'stranded-never'].includes(step.reason);
-      values.next_line = step.command ? `${nextStepPrefix(language_)}: ${values.command ?? step.command}${kept ? ` (${step.hint})` : ''}` : `${nextStepPrefix(language_)}: ${step.hint}.`;
+      const kept = ['choose', 'kept', 'resume', 'input', 'spec', 'policy', 'protected', 'delete-branch', 'partial', 'stranded', 'stranded-protected', 'stranded-never'].includes(step.reason);
+      // A read recovery gives the command, not what the caller typed.
+      const command = values.decided ? step.command : values.command ?? step.command;
+      const own = step.command ? `${nextStepPrefix(language_)}: ${command}${kept ? ` (${step.hint})` : ''}` : `${nextStepPrefix(language_)}: ${step.hint}.`;
+      values.next_line = decidedLine({ decided: values.decided, step, line: own, issue: values.issue });
     }
   }
   // A build in progress is a wait; an issue that is already built or fixed has the next step of the state it is in.
@@ -1226,9 +1298,10 @@ export function renderMessage(kind, data = {}, language = 'en') {
     // `pushed: false` is the older way to say that the branch was not pushed because of a credential or a marker.
     const state = values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed');
     if (!['pushed', 'unsafe', 'not_pushed', 'existing', 'kept'].includes(state)) throw new Error(`message "build_failed" has an unknown branch_state "${state}"`);
-    if (state === 'existing' && !present(values.recovery)) throw new Error('message "build_failed" needs "recovery" when the branch already existed');
-    // A run that stopped at a limit was not judged by QA: the text says so instead of saying that QA rejected it.
+    // A stop at a limit is not a rejection, so the text does not say that QA rejected the work. It says that QA did not judge it only
+    // when no lens gave a verdict: a limit can also be reached after a rejection, or after a pass.
     const stoppedAtLimit = values.reason === 'run limit reached';
+    const unjudged = lensJudged(values) ? '' : es ? ' QA no juzgó el trabajo.' : ' QA did not judge the work.';
     values.headline = stopsNotQa(values) ? (es ? 'se detuvo ❌' : 'stopped ❌') : (es ? 'no pasó QA ❌' : 'failed QA ❌');
     const branchLines = {
       pushed: es
@@ -1240,7 +1313,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
       not_pushed: es
         ? `La rama ${values.branch} no se subió; el estado no avanzó y no se abrió ningún pull request.`
         : `The branch ${values.branch} was not pushed; the state did not advance and no pull request was opened.`,
-      kept: stoppedAtLimit
+      kept: UNJUDGED.has(values.reason)
         ? (es
           ? `La rama ${values.branch} tiene el trabajo hecho antes de detenerse${tasksInfo(values, es)}; se guardó como trabajo en curso para que no se pierda. El estado no avanzó y no se abrió ningún pull request.`
           : `The branch ${values.branch} holds the work done before the stop${tasksInfo(values, es)}; it was kept as work in progress so nothing is lost. The state did not advance and no pull request was opened.`)
@@ -1251,7 +1324,17 @@ export function renderMessage(kind, data = {}, language = 'en') {
         ? `La rama ${values.branch} ya existía en el remoto, así que no se tocó; el estado no avanzó y no se abrió ningún pull request.`
         : `The branch ${values.branch} already existed on the remote, so it was not touched; the state did not advance and no pull request was opened.`,
     };
-    values.branch_line = partialPush(values) ? partialLine(values, es) : strandedPush(values) ? strandedLine(values, es) : branchLines[state];
+    // With no remote there is nothing to say of a push: `kept` names none already.
+    const filesLines = {
+      pushed: es ? `La rama ${values.branch} está en esta máquina` : `The branch ${values.branch} is on this machine`,
+      unsafe: es
+        ? `Se encontró una posible credencial, un marcador temporal, una ruta protegida o un archivo restringido, así que no se confirmó en la rama ${values.branch}`
+        : `A possible credential, a temporary marker, a protected path or a restricted file was found, so it was not committed to the branch ${values.branch}`,
+      not_pushed: es ? `Lo que se haya confirmado en la rama ${values.branch} está en esta máquina` : `Anything committed to the branch ${values.branch} is on this machine`,
+      existing: es ? `La rama ${values.branch} ya existía, así que no se tocó` : `The branch ${values.branch} already existed, so it was not touched`,
+    };
+    const filesLine = filesLines[state] && `${filesLines[state]}; ${es ? 'el estado no avanzó.' : 'the state did not advance.'}`;
+    values.branch_line = partialPush(values) ? partialLine(values, es, files) : strandedPush(values) ? strandedLine(values, es, files) : (files && filesLine) || branchLines[state];
     values.reason_suffix = present(values.reason) ? ` (${values.reason})` : '';
     // When no finding could be corrected by the developer agent the retries were never run, so the line says that.
     // QA passed, but the base branch could not be integrated before the hand-off, or the checks failed once it was.
@@ -1263,10 +1346,18 @@ export function renderMessage(kind, data = {}, language = 'en') {
         ? 'QA aprobó, pero tras fusionar la rama base las comprobaciones automáticas fallaron. La rama se subió con la fusión hecha.'
         : 'QA passed, but the automated checks failed after the base branch was merged. The branch was pushed with the merge done.',
     }[values.reason];
-    values.happened = integration ?? (stoppedAtLimit
-      ? (es ? `La ejecución se detuvo en un límite antes de terminar${values.reason_suffix}.` : `The run stopped at a limit before it finished${values.reason_suffix}.`)
+    const filesIntegration = {
+      'conflict with the base branch': es
+        ? 'QA aprobó, pero no se pudo fusionar la rama base en esta rama sin conflictos (el detalle está en el hallazgo). La rama quedó sin la fusión.'
+        : 'QA passed, but the base branch could not be merged into this branch cleanly (the details are in the finding). The branch was left without the merge.',
+      'automated validation failed after merging the base branch': es
+        ? 'QA aprobó, pero tras fusionar la rama base las comprobaciones automáticas fallaron. La rama quedó con la fusión hecha.'
+        : 'QA passed, but the automated checks failed after the base branch was merged. The branch was left with the merge done.',
+    }[values.reason];
+    values.happened = (files ? filesIntegration : null) ?? integration ?? (stoppedAtLimit
+      ? (es ? `La ejecución se detuvo en un límite antes de terminar${values.reason_suffix}.${unjudged}` : `The run stopped at a limit before it finished${values.reason_suffix}.${unjudged}`)
       : policyStop(values)
-      ? `${es ? 'La ejecución se detuvo' : 'The run stopped'}${values.reason_suffix}: ${policyStop(values)[es ? 'es' : 'en']}.`
+      ? `${es ? 'La ejecución se detuvo' : 'The run stopped'}${values.reason_suffix}: ${((files && policyStop(values).files) || policyStop(values))[es ? 'es' : 'en']}.`
       : stopsNotQa(values)
       ? (es ? `La ejecución se detuvo${values.reason_suffix}. QA no rechazó el trabajo.` : `The run stopped${values.reason_suffix}. QA did not reject the work.`)
       : contradicted(values)

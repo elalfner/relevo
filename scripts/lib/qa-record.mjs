@@ -8,6 +8,7 @@ import { appendFileSync } from 'node:fs';
 import { readFileSync } from './guarded-fs.mjs';
 import { CLASSES } from './qa-aggregate.mjs';
 import { redact } from './redact.mjs';
+import { trusted } from './qa-commit.mjs';
 
 /** The kinds of correction that `fix` makes. Only `defect` is something QA could have caught. */
 export const FIX_KINDS = ['defect', 'spec-gap', 'change', 'integration', 'unfinished'];
@@ -17,7 +18,6 @@ export const TEXTS_KEPT = 20;
 const MARKER_RE = /^<!-- relevo:qa-record (\{.*\}) -->[ \t\r]*$/gm;
 // A lens or a class is a short name; anything else in a marker was not written by this file.
 const NAME_RE = /^[a-z][a-z-]{0,23}$/;
-const ROLES = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
 /** One attempt of the aggregation (or a red gate) as the log keeps it. The texts are bounded when the marker is built. */
 export function attemptOf({ gate = 'green', findings = [], advisory = [] } = {}) {
@@ -95,12 +95,9 @@ export function recordMarker({ command, passed, rounds, kind = null, withText = 
   return `<!-- relevo:qa-record ${JSON.stringify(record).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')} -->`;
 }
 
-/**
- * The record of a comment as the REST API gives it, or null. It counts from a bot or from a person with a role in the
- * repository (local builds are posted by people), and only when the comment holds exactly one valid marker.
- */
+/** The record of a `trusted` comment as the REST API gives it, or null. It needs exactly one valid marker. */
 export function parseRecord(comment) {
-  if (comment?.user?.type !== 'Bot' && !ROLES.includes(comment?.author_association)) return null;
+  if (!trusted(comment)) return null;
   const found = [...String(comment.body ?? '').matchAll(MARKER_RE)];
   if (found.length !== 1) return null;
   let data;

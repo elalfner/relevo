@@ -8,7 +8,7 @@
 //   exit 0: printed   exit 2: bad arguments
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 import { sharedFiles, sharedLine } from './lib/shared-code.mjs';
 
 const arg = (name) => {
@@ -16,6 +16,7 @@ const arg = (name) => {
   return i === -1 ? undefined : process.argv[i + 1];
 };
 const base = arg('base');
+neverFails((why) => console.log(JSON.stringify({ base, shared: [], line: '', notes: [`${why}, so the shared code was not listed`] })));
 if (!base) {
   console.error('usage: shared-code.mjs --base <branch> [--repo-root <folder>] [--shared <globs, comma separated>]');
   process.exit(2);

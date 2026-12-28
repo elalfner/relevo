@@ -3,6 +3,7 @@
 //
 // `git(args) -> stdout` is injected (it throws when the command fails) so the logic is tested without a repository.
 
+import { unquoteGit } from './scan.mjs';
 import { ROLES } from './stack-profile.mjs';
 
 export const SKILL_DIRS = ['.agents/skills', '.claude/skills'];
@@ -48,7 +49,9 @@ function listTree(git, ref, dir) {
   }
   return String(out).split('\n').filter(Boolean).map((line) => {
     const [meta, path] = line.split('\t');
-    return { mode: meta.split(' ')[0], path };
+    // git quotes an unusual name, and a quoted `x.sh` would not end in `.sh`.
+    const quoted = /^"(.*)"$/.exec(path);
+    return { mode: meta.split(' ')[0], path: quoted ? unquoteGit(quoted[1]) : path };
   });
 }
 

@@ -6,7 +6,7 @@ What happens to an issue whose cloud run stopped because the account reached its
 ## Requirements
 
 ### Requirement: A run stopped by a usage limit returns to the queue with a retry time
-When a cloud run ends because the usage limit, the quota, capacity, or the credit of the model account was reached — including Claude rate-limit/quota errors and Antigravity/Gemini errors (`exhausted your quota`, `MODEL_CAPACITY_EXHAUSTED`, `prepaid balance is insufficient`) in a failed result or guard summary — the final step SHALL return the issue to `queued` (not `build-failed`) and post one comment that says when it will retry. The comment SHALL carry a hidden marker with the retry time and the attempt number, and SHALL mention the assignee. The retry time is a minimum wait: the queue looks every 2 hours and after every build, so the retry starts at the first look after that time.
+When a cloud run ends because the usage limit, the quota, capacity, or the credit of the model account was reached — including Claude rate-limit/quota errors and Antigravity/Gemini errors (`exhausted your quota`, `MODEL_CAPACITY_EXHAUSTED`, `prepaid balance is insufficient`) in a failed result or guard summary — the final step SHALL return the issue to `queued` (not `build-failed`), unless the work it kept is a specification that was not finished, which no run can continue, and post one comment that says when it will retry. The comment SHALL carry a hidden marker with the retry time and the attempt number, and SHALL mention the assignee. The retry time is a minimum wait: the queue looks every 2 hours and after every build, so the retry starts at the first look after that time.
 
 #### Scenario: The log names the reset
 - **WHEN** a run ends at a usage limit and the rate-limit event of its log gives a reset time in the future
@@ -27,6 +27,10 @@ When a cloud run ends because the usage limit, the quota, capacity, or the credi
 #### Scenario: The retry starts at the next look
 - **WHEN** the retry time passes between two looks of the queue
 - **THEN** the retry starts at the first look after the time, up to about 2 hours later
+
+#### Scenario: A usage limit over an unfinished specification
+- **WHEN** a run ends at a usage limit and the branch it kept holds no code and no `tasks.md` for its change
+- **THEN** the issue is `build-failed`, not `queued`, no retry is scheduled, and the comment gives `/relevo:go <n> --retry`
 
 ### Requirement: A queued issue waits for its retry time
 The planner SHALL NOT start a `queued` issue whose retry marker is in the future, and SHALL NOT take a free agent slot for it or post a comment about it. The queue and the decision of the `go` workflow SHALL both apply this. A marker counts only when it is in a comment of a bot.

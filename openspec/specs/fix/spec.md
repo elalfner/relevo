@@ -86,15 +86,15 @@ When QA still rejects after the retries, `fix` SHALL save the working tree in a 
 - **THEN** it is dropped only after their written confirmation
 
 ### Requirement: A branch without implementation is not corrected
-`fix` SHALL tell a branch whose only differences from the base branch are inside the change folder from one that holds implementation, and for the first SHALL stop and say to delete the remote branch and build the issue again: with the `go` label where the cloud can build, or with `/relevo:go <n> --retry` on a machine. It SHALL NOT tell the person to apply `ready` again.
+When the branch of an issue holds only the specification, `fix` SHALL change nothing and SHALL show the line of the recovery, which starts over with `/relevo:go <n> --retry` after one confirmation. It SHALL NOT ask the person to delete the branch by hand.
 
 #### Scenario: Branch with only the specification
-- **WHEN** every file that differs from the base branch is under `openspec/changes/<change>/`
-- **THEN** `fix` changes nothing and tells the person to delete the remote branch and then apply `relevo:go` or run `/relevo:go <n> --retry`
+- **WHEN** `fix` runs on an issue whose branch differs from the base only under its change folder
+- **THEN** it changes nothing and says the recovery's line
 
 #### Scenario: Branch with code
-- **WHEN** a file outside the change folder differs from the base branch
-- **THEN** `fix` goes on
+- **WHEN** the branch differs from the base outside the change folder
+- **THEN** `fix` goes on as the recovery allows
 
 ### Requirement: The task list is checked around a fix
 Before the developer runs, the only unchecked tasks in `tasks.md` SHALL be those of the correction section just added. After QA passes, no task SHALL be unchecked. The section SHALL include a task for a regression test, unless every correction is marked as visible only on a device.
@@ -172,11 +172,11 @@ When `fix` saves the working tree in a stash and some new files are marked with 
 - **THEN** that step does not unstage it
 
 ### Requirement: A build interrupted at a checkpoint is closed without a description of the defect
-When the last commit of the branch is the checkpoint of a build that did not finish (`wip: checkpoint <k>/<n>`), the failure-comment lookup SHALL report the work as kept, so that `fix` treats the tasks still open as what is left and does not ask the person to describe a defect.
+When the last commit of the branch is the checkpoint of a build that did not finish (`wip: checkpoint <k>/<n>`), the failure-comment lookup SHALL report the work as kept, so that no one is asked to describe a defect. Such a build is resumed: `fix` changes nothing and says the line of the recovery.
 
 #### Scenario: The last commit is a checkpoint
 - **WHEN** the subject of the last commit is `wip: checkpoint 3/4 (#20)` and the issue has a failure comment
-- **THEN** the lookup reports `kept` and `fix` does not ask what is wrong
+- **THEN** the lookup reports `kept`, and `fix` asks nothing, changes nothing and gives `/relevo:go 20`
 
 #### Scenario: The last commit is a person's commit
 - **WHEN** the last commit is not a commit that `go` made
@@ -188,17 +188,6 @@ When the last commit of the branch is the checkpoint of a build that did not fin
 #### Scenario: Corrections of an iteration
 - **WHEN** `fix` launches the developer for the corrections of iteration 2
 - **THEN** the launch is one foreground call whose description names iteration 2
-
-### Requirement: Fix says when the work is an unfinished build that resume continues
-When the last commit of the branch is `wip: stopped by limit (#N)` or a checkpoint (`wip: checkpoint <k>/<n>`), `fix` SHALL tell the person, before it corrects anything, that the build did not finish and that `/relevo:go <n> --resume` continues it, and SHALL go on with the correction only when the person wants to correct the work instead. For work that QA rejected, `fix` SHALL NOT say it.
-
-#### Scenario: The branch ends at a limit commit
-- **WHEN** `fix` runs on a branch whose last commit is `wip: stopped by limit (#42)`
-- **THEN** it says that the build did not finish and that `/relevo:go 42 --resume` continues it, and it corrects only if the person says so
-
-#### Scenario: The branch ends at a QA rejection
-- **WHEN** the last commit is `wip: rejected by QA`
-- **THEN** `fix` reads the finding as before and does not mention `--resume`
 
 ### Requirement: Fix works in the folder of the issue
 `fix` SHALL work in the folder that `issue-folder` chooses for the issue: the one that holds its branch or open review, the current checkout when it is not occupied, or a worktree it creates. It SHALL say which folder in one line when it is not the current one. A worktree it created and in which nothing would be lost SHALL be removed when it ends well.

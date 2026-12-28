@@ -21,7 +21,7 @@ import { checkRestricted, formatRestricted, restrictedInDiff, restrictedListFrom
 import { formatFindings } from './lib/scan.mjs';
 import { EXCEPTIONS_FILE, formatExceptionReport, scanWithExceptions } from './lib/scan-exceptions.mjs';
 import { EXIT, RECEIPT_DIR, RECEIPT_FILE, buildReceipt, couldNotStart, overallStatus, toolOf } from './lib/validation-gate.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { readFileSync, runList } from './lib/guarded-fs.mjs';
 
 const argv = process.argv.slice(2);
 const has = (n) => argv.includes(`--${n}`);
@@ -35,7 +35,7 @@ if (!ctx.ok) bad(ctx.error);
 const { platform, profile, root, configPath } = ctx;
 
 const git = (args) => gitIn(root, args);
-const list = restrictedListFromText(readFileSync(configPath, 'utf8'));
+const list = runList(restrictedListFromText(readFileSync(configPath, 'utf8')));
 
 try {
   const files = (opt('files') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -75,7 +75,7 @@ try {
   const report = formatExceptionReport({ applied, refused });
   const scanDetail = [findings.length ? formatFindings(findings) : 'none', report].filter(Boolean).join('\n');
   scans.push({ name: 'temporary markers and credentials', ok: findings.length === 0, detail: scanDetail });
-  const versioned = checkRestricted(git(['ls-files']).split('\n').filter(Boolean), list).violations.map((v) => v.path);
+  const versioned = checkRestricted(git(['ls-files', '-z']).split('\0').filter(Boolean), list).violations.map((v) => v.path);
   scans.push({ name: 'restricted files versioned', ok: versioned.length === 0, detail: versioned.length ? versioned.join('\n') : 'none' });
 
   const status = overallStatus(commands, scans);

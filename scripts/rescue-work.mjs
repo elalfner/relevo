@@ -5,13 +5,16 @@
 // of Relevo, and pushes it to the branch of the issue. It never pushes after a refusal, never force-pushes and never
 // overwrites a remote branch: a push is made only when it is a fast-forward of what the remote has. The decision is the
 // one the workflow gave the agent.
-// Prints one line of JSON { state, branch, files, commit, detail }, plus `checkpoints` when the work was kept and they could be counted; with --github-output it also appends `state=`,
-// `branch=` and `detail=` (and `checkpoints=`) to that file, for the step that reports the run.
+// Prints one line of JSON { state, branch, files, commit, detail }, plus `checkpoints` when the work was kept and they could be counted,
+// and `unfinished` when the kept branch holds only a specification with no tasks.md; with --github-output it also appends `state=`,
+// `branch=` and `detail=` (and `checkpoints=`, `unfinished=`) to that file, for the step that reports the run.
 // It never fails: exit 0 always, so the step that calls it cannot fail a run that was already cut.
 
 import { appendFileSync } from 'node:fs';
 import { readDecision } from './lib/rescue-work.mjs';
 import { runRescue } from './lib/rescue-run.mjs';
+import { recordProblem } from './lib/run-list.mjs';
+import { progressDir } from './lib/worktree-path.mjs';
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -27,14 +30,16 @@ function emit(result) {
     try {
       // `checkpoints=` only when it was counted: an empty or missing value means unknown, and 0 means none.
       const counted = Number.isInteger(result.checkpoints) ? `checkpoints=${result.checkpoints}\n` : '';
-      appendFileSync(out, `state=${result.state}\nbranch=${flat(result.branch)}\ndetail=${flat(result.detail)}\n${counted}`);
+      appendFileSync(out, `state=${result.state}\nbranch=${flat(result.branch)}\ndetail=${flat(result.detail)}\n${counted}${result.unfinished ? 'unfinished=true\n' : ''}`);
     } catch { /* the step that reads it simply finds nothing */ }
   }
 }
 
 try {
   const decision = readDecision(arg('decision'));
-  if (!decision) emit({ state: 'nothing', branch: null, files: 0, commit: null, detail: 'the decision of the run could not be read' });
+  const damaged = recordProblem(progressDir());
+  if (damaged) emit({ state: 'not_pushed', branch: null, files: 0, commit: null, detail: damaged });
+  else if (!decision) emit({ state: 'nothing', branch: null, files: 0, commit: null, detail: 'the decision of the run could not be read' });
   else emit(runRescue({ decision, configPath: arg('config') ?? 'relevo.yml' }));
 } catch (error) {
   process.stderr.write(`rescue-work: ${error.message}\n`);
