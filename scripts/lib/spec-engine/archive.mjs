@@ -189,7 +189,7 @@ function move(from, to) {
   // Made here, so that what is removed after a failure is only what this run wrote.
   mkdirSync(to);
   try {
-    cpSync(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+    cpSync(from, to, { recursive: true, verbatimSymlinks: true });
   } catch (err) {
     try {
       rmSync(to, { recursive: true, force: true });
