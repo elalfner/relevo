@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { resumeState } from '../scripts/lib/resume-check.mjs';
+import { resumeState, UNFINISHED } from '../scripts/lib/resume-check.mjs';
 import { restGit } from '../scripts/lib/resume-rest.mjs';
 
 const CLI = fileURLToPath(new URL('../scripts/resume-check.mjs', import.meta.url));
@@ -35,8 +35,8 @@ function remoteWith(commits) {
   git(maker, 'push', '-q', 'origin', 'dev');
   if (commits) {
     git(maker, 'checkout', '-q', '-b', 'feature/7-x');
-    commits.forEach(([subject, hash], i) => {
-      put(maker, `file-${i}.txt`, `${i}\n`);
+    commits.forEach(([subject, hash, file], i) => {
+      put(maker, file ?? `file-${i}.txt`, `${i}\n`);
       git(maker, 'add', '.');
       git(maker, 'commit', '-qm', hash ? `${subject}\n\nIssue-hash: ${hash}` : subject);
     });
@@ -87,10 +87,12 @@ test('Scenario: The issue text changed - existing', () => {
   assert.equal(check(remoteWith([SPEC, CP1, CP2]), '').state, 'existing', 'the decision has no hash');
 });
 
-test('a tip with no hash, a tip that is only the specification, and a branch with no commit are not resumed', () => {
+test('a tip with no hash and a tip that is only the specification are not resumed, and a branch with no commit is empty', () => {
   assert.match(check(remoteWith([SPEC, CP1, ['wip: checkpoint 2/3 (#7)', null]])).reason, /carries no hash/);
   assert.match(check(remoteWith([SPEC])).reason, /tip of the branch is not a checkpoint/);
-  assert.match(check(remoteWith([])).reason, /no commit over the base/);
+  const none = check(remoteWith([]));
+  assert.equal(none.state, 'empty');
+  assert.match(none.reason, /no commit over the base/);
 });
 
 test('Scenario: The work was rejected by QA - existing, the recovery is fix', () => {
@@ -118,7 +120,7 @@ const fakeGit = (commits) => (args) => {
   // newest first, as `git log` prints them
   return commits.map(([subject, hash], i) => `sha${i}\x1f${subject}\x1f${hash ? `Issue-hash: ${hash}` : ''}\x1e`).reverse().join('');
 };
-const restOf = (commits, { missing = false, fail = false, total = null } = {}) => (args) => {
+const restOf = (commits, { missing = false, fail = false, total = null, files } = {}) => (args) => {
   const path = args[1];
   if (fail) throw new Error('HTTP 500');
   if (path.includes('/git/ref/heads/')) {
@@ -127,7 +129,7 @@ const restOf = (commits, { missing = false, fail = false, total = null } = {}) =
   }
   if (path.includes('/compare/')) {
     const list = commits.map(([subject, hash], i) => ({ sha: `sha${i}`, commit: { message: hash ? `${subject}\n\nIssue-hash: ${hash}` : subject } }));
-    return JSON.stringify({ total_commits: total ?? list.length, commits: list });
+    return JSON.stringify({ total_commits: total ?? list.length, commits: list, files });
   }
   throw new Error(`unexpected call ${args.join(' ')}`);
 };
@@ -165,4 +167,49 @@ test('the adapter refuses a branch with more commits than the comparison returne
 test('the adapter only accepts plain branch and base names, as the check does', () => {
   const git = restGit({ gh: restOf([SPEC]), repo: 'o/r' });
   assert.throws(() => git(['log', '--format=%H', 'origin/dev..origin/feature/7-x; rm']));
+});
+
+// --- a specification that was not finished ---
+const FOLDER = 'openspec/changes/7-x';
+const spec = (subject, file) => [subject, HASH, `${FOLDER}/${file}`];
+const LIMIT_SPEC = spec('wip: stopped by limit (#7)', 'README.md');
+const CHECKPOINT_SPEC = spec('wip: checkpoint 1/1 (#7)', '.openspec.yaml');
+
+test('Scenario: A branch whose specification was not finished - a limit commit or a checkpoint on a change folder with no tasks.md is not resumed', () => {
+  for (const tip of [LIMIT_SPEC, CHECKPOINT_SPEC]) {
+    assert.deepEqual(check(remoteWith([tip])), { state: 'existing', reason: UNFINISHED, unfinished: true }, tip[0]);
+    // With its tasks.md, or with code, there is something to continue.
+    assert.equal(check(remoteWith([spec(SPEC[0], 'tasks.md'), tip])).state, 'resume', tip[0]);
+    assert.equal(check(remoteWith([['wip: checkpoint 1/2 (#7)', HASH, 'src/a.js'], tip])).state, 'resume', tip[0]);
+    // The tasks.md of another change is not the one of this issue, and its folder is not only a specification.
+    assert.equal(check(remoteWith([['wip: checkpoint 1/2 (#7)', HASH, 'openspec/changes/8-y/README.md'], tip])).state, 'resume', tip[0]);
+  }
+});
+
+test('Scenario: A branch whose specification was not finished - no setting of the git of the user hides the code of the branch', () => {
+  const runner = remoteWith([LIMIT_SPEC]);
+  const maker = join(runner, '..', 'maker');
+  git(maker, 'update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},vendor/lib`);
+  git(maker, 'commit', '-qm', `wip: checkpoint 1/2 (#7)\n\nIssue-hash: ${HASH}`);
+  git(maker, 'push', '-q', 'origin', 'feature/7-x');
+  git(runner, 'config', 'diff.ignoreSubmodules', 'all');
+  git(runner, 'config', 'diff.relative', 'true');
+  assert.equal(check(runner).state, 'resume');
+});
+
+test('Scenario: A branch whose specification was not finished - the adapter reads the files of the comparison, the old name of a rename included', () => {
+  const only = [{ filename: `${FOLDER}/README.md` }, { filename: `${FOLDER}/specs/counter/spec.md` }];
+  assert.deepEqual(through([CP1], { files: only }), { state: 'existing', reason: UNFINISHED, unfinished: true });
+  assert.equal(through([CP1], { files: [...only, { filename: `${FOLDER}/tasks.md` }] }).state, 'resume');
+  assert.equal(through([CP1], { files: [{ filename: `${FOLDER}/notes.md`, previous_filename: 'src/notes.md' }] }).state, 'resume');
+});
+
+test('Scenario: A branch whose tasks cannot be read - the branch is not taken as unfinished', () => {
+  const partial = Array.from({ length: 300 }, (_, i) => ({ filename: `${FOLDER}/specs/c${i}/spec.md` }));
+  for (const [what, files] of [['no list of files', undefined], ['a part of the files', partial]]) assert.equal(through([CP1], { files }).state, 'resume', what);
+  const git = (args) => {
+    if (args[0] === 'diff') throw new Error('fatal: no merge base');
+    return fakeGit([CP1])(args);
+  };
+  assert.equal(resumeState({ git, base: 'dev', branch: 'feature/7-x', issue: 7, issueHash: HASH }).state, 'resume');
 });

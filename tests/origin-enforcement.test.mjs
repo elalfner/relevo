@@ -25,7 +25,7 @@ const ALLOWED = {
   'scripts/integrate-base.mjs': 2,
   'scripts/lib/base-ref.mjs': 2,
   'scripts/lib/branch-worktree.mjs': 6,
-  'scripts/lib/go-local.mjs': 1,
+  'scripts/lib/go-local.mjs': 3, // two are the fetch and the lookup of the branch a resume continues, skipped in a files project
   'scripts/lib/go-worktree.mjs': 1,
   'scripts/lib/issue-folder.mjs': 1, // the fetch of the branch, skipped in a files project
   'scripts/lib/rescue-work.mjs': 5,
@@ -35,14 +35,13 @@ const ALLOWED = {
   'scripts/resume-check.mjs': 2,
   'scripts/role-skills.mjs': 1,
   'scripts/shared-code.mjs': 1, // tries origin/<base> and then <base>
+  'scripts/start-branch.mjs': 1, // the fetch of the branch, skipped in a files project
   // GitHub-only features: a files project never runs them.
   'scripts/gate-selftest.mjs': 1,
   'scripts/lib/gate-selftest.mjs': 2,
-  'scripts/go-plan.mjs': 1, // the remote branch of a rebuild; the files path looks at local branches
-  'scripts/lib/retry-refusal.mjs': 4,
+  'scripts/lib/retry-branch.mjs': 2, // the remote branch of a retry; a files project lists and deletes local ones
   'scripts/lib/doctor.mjs': 1,
   'scripts/lib/gh-web.mjs': 1,
-  'scripts/lib/next-step.mjs': 1,
   'scripts/lib/progress.mjs': 1,
   'scripts/lib/ship-unattended.mjs': 8,
   // Skills and agents: the github text, and the sentence of each that says what a files project reads instead.

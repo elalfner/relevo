@@ -12,11 +12,14 @@
 import { existsSync, mkdirSync, readFileSync as readPlain, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { loadConfig } from './lib/config.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 import { madeNoProgress } from './lib/stalled-marker.mjs';
 import { progressDir } from './lib/worktree-path.mjs';
 
 const [command, ...args] = process.argv.slice(2);
+neverFails(() => {
+  if (command === 'check') console.log(JSON.stringify({ stalled: false }));
+});
 const arg = (name) => {
   const i = args.indexOf(`--${name}`);
   return i === -1 ? undefined : args[i + 1];

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recordPhase, writeClass } from '../scripts/lib/phase-log.mjs';
@@ -81,6 +81,27 @@ test('Scenario: Unreadable state - the call is allowed', () => {
   assert.equal(guard(temp(), subagent), null);
   assert.equal(guard(build(16), 'not json'), null);
   assert.equal(guard(join(temp(), 'missing'), subagent), null);
+});
+
+test('Scenario: A damaged record and the tool hook - the call goes through and the time limit still holds', () => {
+  const trees = join(temp(), '.relevo-worktrees');
+  const worktree = join(trees, 'repo-7');
+  const dir = join(trees, '.state', 'repo-7');
+  for (const folder of [worktree, dir]) mkdirSync(folder, { recursive: true });
+  writeFileSync(join(worktree, 'relevo.yml'), 'limits:\n  run_max_cost: 5\n');
+  recordPhase(dir, { phase: 'planning' }, Date.now() - 6 * MIN);
+  writeRunLimits(dir, { run_max_minutes: 5 });
+  writeFileSync(join(dir, 'restricted.json'), '["vault.t');
+  // In the worktree, and in another folder with the variable set.
+  for (const [cwd, progress] of [[worktree, ''], [temp(), dir]]) {
+    const run = (call) => spawnSync(process.execPath, [GUARD], { cwd, encoding: 'utf8', input: JSON.stringify({ cwd, ...call }), env: { ...process.env, RELEVO_PROGRESS_DIR: progress } });
+    const passed = run(subagent);
+    assert.equal(passed.status, 0, passed.stderr);
+    assert.equal(passed.stdout, '');
+    const refused = run(launch);
+    assert.equal(refused.status, 0, refused.stderr);
+    assert.match(refused.stdout, /minutes limit of this Relevo run \(5\)/);
+  }
 });
 
 test('the plugin ships the hook and the package holds it', () => {

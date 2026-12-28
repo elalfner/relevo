@@ -16,10 +16,14 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig } from './lib/config.mjs';
 import { budgetStatus, recordAgent, wholeNumber } from './lib/run-budget.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 import { writeRunLimits } from './lib/time-limit.mjs';
 
 const [command, ...args] = process.argv.slice(2);
+const unknown = (notes) => console.log(JSON.stringify({ known: false, stop: false, reason: null, notes }));
+neverFails((why) => {
+  if (command === 'check') unknown([why]);
+});
 const arg = (name) => {
   const i = args.indexOf(`--${name}`);
   return i === -1 ? undefined : args[i + 1];
@@ -80,5 +84,5 @@ try {
   }
 } catch (error) {
   process.stderr.write(`run-budget: ${error.message}\n`);
-  if (command === 'check') console.log(JSON.stringify({ known: false, stop: false, reason: null, notes: [] }));
+  if (command === 'check') unknown([]);
 }

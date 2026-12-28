@@ -8,11 +8,13 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig } from './lib/config.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { cleanupWorktrees } from './lib/worktree-cleanup.mjs';
 import { clearMarker, listMarkers } from './lib/worktree-marker.mjs';
 import { git, removalDeps } from './lib/worktree-removal-deps.mjs';
+
+neverFails();
 
 const args = process.argv.slice(2);
 const configAt = args.indexOf('--config');

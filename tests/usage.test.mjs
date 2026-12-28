@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { checksFromReceipt, limitReset, replicaReasonsFromJson, withReplicaReasons, limitsExceeded, parseUsageMarker, quotaOf, reachedUsageLimit, readUsage, runnerCut, sumUsage, mainAgentShare, usageLine, usageMarker } from '../scripts/lib/run-usage.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'relevo-usage-'));
@@ -125,7 +125,11 @@ test('Scenario: Log without usage - no marker, and run-usage.mjs prints nothing'
 });
 
 test('run-usage.mjs prints the sentence, a blank line and the marker, with notional true under a subscription', () => {
-  const run = (...flags) => spawnSync('node', [CLI('run-usage.mjs'), '--file', write('b.json', ARRAY), ...flags], { encoding: 'utf8' });
+  // Outside this checkout, so the state folder of a worktree does not add the times of its checks.
+  const run = (...flags) => {
+    const file = write('b.json', ARRAY);
+    return spawnSync('node', [CLI('run-usage.mjs'), '--file', file, ...flags], { cwd: dirname(file), env: { ...process.env, RELEVO_PROGRESS_DIR: '' }, encoding: 'utf8' });
+  };
   const [sentence, blank, marker, ...rest] = run().stdout.split('\n');
   assert.match(sentence, /^This run used 37 turns/);
   assert.equal(blank, '');

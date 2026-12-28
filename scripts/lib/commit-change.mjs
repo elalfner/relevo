@@ -29,7 +29,10 @@ const restrictedViolations = (paths, list) => checkRestricted(paths, list).viola
  */
 export function commitChange({ git, message, paths, allow = [], rulesFile = null, platformPaths = [], within = null, change = null, restricted = BASE_PATTERNS, allowEmpty = false, dryRun = false }) {
   if (!String(message ?? '').trim()) throw new Error('give a commit message');
-  const addArgs = explicitStageArgs(paths);
+  explicitStageArgs(paths); // refuses an empty list, "." and "-A"
+  // git reads a path as a pattern: `app/[id].js` would also name `app/i.js`.
+  const literal = (list) => list.map((path) => `:(literal)${path}`);
+  const specs = literal(paths);
 
   // A path that is protected, or restricted, is refused before anything is staged.
   const named = checkProtected(paths, { allow, rulesFile, platformPaths });
@@ -37,11 +40,20 @@ export function commitChange({ git, message, paths, allow = [], rulesFile = null
   if (namedRestricted.length > 0) return { ok: false, commit: null, findings: [], violations: [...namedRestricted, ...named.violations.filter((v) => v.tier === 'hard')] };
   if (named.violations.some((v) => v.tier === 'hard')) return { ok: false, commit: null, findings: [], violations: named.violations };
 
-  git(addArgs);
-  const unstage = () => git(['reset', '-q', '--', ...paths]);
+  // A file whose removal is already staged (`git mv`, `git rm`) and that is not there again has nothing to add, and `git add`
+  // fails on a name that neither the tree nor the index holds.
+  const removed = String(git(['diff', '--cached', '--name-only', '--no-renames', '-z', '--diff-filter=D', '--', ...specs])).split('\0').filter(Boolean);
+  if (removed.length > 0) {
+    const back = new Set(String(git(['ls-files', '-z', '--others', '--', ...literal(removed)])).split('\0'));
+    const gone = new Set(removed.filter((path) => !back.has(path)));
+    const toAdd = paths.filter((path) => !gone.has(path));
+    if (toAdd.length > 0) git(['add', '--', ...literal(toAdd)]);
+  } else git(['add', '--', ...specs]);
+  const unstage = () => git(['reset', '-q', '--', ...specs]);
 
   // The folders named above may hold protected files: check what is really staged under them.
-  const staged = git(['diff', '--cached', '--name-only', '--', ...paths]).split('\n').filter(Boolean);
+  // Names as they are (git quotes an unusual one, and no rule would match it) and both sides of a rename: the old one is removed.
+  const staged = git(['diff', '--cached', '--name-only', '--no-renames', '-z', '--', ...specs]).split('\0').filter(Boolean);
   // A restricted file under a named folder is found by its name, and its content is never scanned or printed.
   const stagedRestricted = restrictedViolations(staged, restricted);
   if (stagedRestricted.length > 0) {
@@ -55,7 +67,7 @@ export function commitChange({ git, message, paths, allow = [], rulesFile = null
   // The reviewed exceptions are read from the last commit, never from the working tree, which an unattended run can change.
   let exceptionsText = null;
   try { exceptionsText = git(['show', `HEAD:${EXCEPTIONS_FILE}`]); } catch { /* no list, or no commit yet: nothing is excused */ }
-  const { findings, applied, refused } = scanWithExceptions(git(['diff', '--cached', '-U0', '--', ...paths]), exceptionsText);
+  const { findings, applied, refused } = scanWithExceptions(git(['diff', '--cached', '-U0', '--', ...specs]), exceptionsText);
   const exceptions = { applied, refused };
   if (violations.length > 0 || findings.length > 0) {
     unstage();
@@ -74,7 +86,7 @@ export function commitChange({ git, message, paths, allow = [], rulesFile = null
   }
 
   // `--` with paths commits only those paths, so files staged for another reason are left alone.
-  git(['commit', '-q', '-m', message, '--', ...paths]);
+  git(['commit', '-q', '-m', message, '--', ...specs]);
   return { ok: true, commit: git(['rev-parse', '--short', 'HEAD']).trim(), findings: [], violations: [], exceptions };
 }
 

@@ -17,7 +17,7 @@ export const LABELS = [
   { key: 'pr-open', name: 'relevo:pr-open', color: '0075ca', kind: 'state', description: 'Pull request open. Next: /relevo:ship <n>, once someone else approves it' },
   { key: 'needs-spec', name: 'relevo:needs-spec', color: 'd93f0b', kind: 'exit', description: 'The spec needs work. Next: /relevo:issue <n>; the comment says the rest' },
   { key: 'blocked', name: 'relevo:blocked', color: 'b60205', kind: 'exit', description: 'Waiting for the issues it depends on to be merged. Nothing to do' },
-  { key: 'build-failed', name: 'relevo:build-failed', color: 'e11d21', kind: 'exit', description: 'Build failed. Next: /relevo:go <n> --resume or /relevo:fix <n>; the comment says which' },
+  { key: 'build-failed', name: 'relevo:build-failed', color: 'e11d21', kind: 'exit', description: 'Build failed. Next: /relevo:go <n> or /relevo:fix <n>; the comment says which' },
   { key: 'changes-requested', name: 'relevo:changes-requested', color: 'f9d0c4', kind: 'exit', description: 'The reviewer asked for changes. Next: /relevo:fix <n>' },
   { key: 'needs-reviewer', name: 'relevo:needs-reviewer', color: 'fef2c0', kind: 'overlay', description: 'No reviewer or review overdue. Next: the spec writer assigns one or asks someone; no command' },
   // A request, not a state: the ship workflow merges the pull request and always removes it.

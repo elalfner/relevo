@@ -88,7 +88,7 @@ const KINDS = {
       { ...run, situation: 'usage_limit_stopped' },
       { ...run, situation: 'no_result', job_status: 'cancelled' },
     ],
-    own(/`\/relevo:go 1 (--resume|--retry)`/, /`\/relevo:go 1 (--resume|--retry)`/),
+    own(/`\/relevo:go 1`/, /`\/relevo:go 1`/),
   ),
   usage_limit_retry: wait([{ ...run, attempt: 1, max: 3, at: '2026-11-12T13:01:00.000Z', reason: 'reset' }], own(/retries by itself/, /se reintenta solo/)),
   local_progress: info(),
@@ -98,15 +98,17 @@ const KINDS = {
   local_rescued: info(),
   local_rescue_failed: info(),
   local_worktree_has_work: info(),
+  local_worktree_has_other_work: info(),
   local_resume_running: info(),
   local_resume_no_state: info(),
   local_resume_unknown: info(),
+  local_building: info(),
   qa_passed: info(),
 };
 
 // The closed list of the kinds that need no next step: what the terminal prints about a local build, and the closing of the
 // progress comment, which only says where the result is.
-const INFO = ['local_no_build', 'local_progress', 'local_progress_off', 'local_rescue_failed', 'local_rescued', 'local_resume_no_state', 'local_resume_running', 'local_resume_unknown', 'local_status', 'local_worktree_has_work', 'qa_passed', 'run_progress_closed'];
+const INFO = ['local_building', 'local_no_build', 'local_progress', 'local_progress_off', 'local_rescue_failed', 'local_rescued', 'local_resume_no_state', 'local_resume_running', 'local_resume_unknown', 'local_status', 'local_worktree_has_other_work', 'local_worktree_has_work', 'qa_passed', 'run_progress_closed'];
 
 const unclassified = (kinds) => kinds.filter((kind) => !KINDS[kind]);
 

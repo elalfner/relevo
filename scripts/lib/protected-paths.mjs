@@ -45,7 +45,8 @@ function globToRegExp(pattern) {
     else if (c === '?') re += '[^/]';
     else re += escapeRe(c);
   }
-  return new RegExp(`^${anyDepth ? '(?:.*/)?' : ''}${re}$`);
+  // `s`: a folder name may hold a line break, and `.` must match it.
+  return new RegExp(`^${anyDepth ? '(?:.*/)?' : ''}${re}$`, 's');
 }
 
 /** Does `path` match `pattern`? */

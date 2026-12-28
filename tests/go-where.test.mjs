@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -123,3 +123,66 @@ function fakeGh() {
   chmodSync(gh, 0o755);
   return dir;
 }
+
+test('Scenario: go in a session on the web for a failed build - the line of the recovery, and --here only when it is to resume', () => {
+  for (const local of [false, true]) {
+    for (const kind of ['fix', 'retry', 'raise-limit', 'undecided']) {
+      const recovery = { kind, command: null, line: `the line of ${kind}` };
+      const r = whereGoRuns({ env: WEB, ...CLOUD_UP, local, issue: '42', recovery });
+      assert.match(r.message, new RegExp(`the line of ${kind}`));
+      assert.doesNotMatch(r.message, /--here`|`go` label/);
+      assert.deepEqual(r.recovery, recovery);
+    }
+    const r = whereGoRuns({ env: WEB, ...CLOUD_UP, local, issue: '42', recovery: { kind: 'resume', command: '/relevo:go 42', line: 'the line of resume' } });
+    assert.match(r.message, /the line of resume[\s\S]*`\/relevo:go 42 --here`[\s\S]*`go` label/);
+  }
+});
+
+test('Scenario: go in a session on the web for a failed build - go-where.mjs reads the recovery over REST, and only for a failed build', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'go-where-failed-'));
+  writeFileSync(join(dir, 'relevo.yml'), 'limits:\n  run_max_cost: 5\n');
+  const labels = { 7: 'relevo:changes-requested', 8: 'relevo:build-failed', 9: 'relevo:ready' };
+  const issues = Object.entries(labels).map(([n, label]) => `  repos/o/r/issues/${n}) echo '{"number":${n},"title":"T","body":"","state":"open","labels":[{"name":"${label}"}]}';;`);
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh\ncase "$2" in\n${issues.join('\n')}\n  */actions/secrets) echo '{"secrets":[{"name":"ANTHROPIC_API_KEY"}]}';;\n  */variables/*) exit 1;;\n  */matching-refs/*) echo '[]';;\n  */comments*) echo '[[]]';;\n  *) echo '{}';;\nesac\n`);
+  chmodSync(join(dir, 'gh'), 0o755);
+  const bin = fileURLToPath(new URL('../scripts/go-where.mjs', import.meta.url));
+  const run = (issue) => JSON.parse(execFileSync('node', [bin, '--repo', 'o/r', '--issue', issue], { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_REMOTE: 'true', PATH: `${dir}:${process.env.PATH}` } }));
+  const fix = run('7');
+  assert.equal(fix.recovery.kind, 'fix');
+  assert.equal(fix.message, fix.recovery.line);
+  assert.match(fix.message, /\/relevo:fix 7/);
+  const again = run('8');
+  assert.equal(again.recovery.kind, 'retry');
+  assert.match(again.message, /apply ready again on #8/);
+  assert.doesNotMatch(again.message, /--here/);
+  const ready = run('9');
+  assert.equal(ready.recovery, null);
+  assert.match(ready.message, /`\/relevo:go 9 --here`/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('Scenario: An issue that does not exist - a session on the web shows the line of the recovery and offers no way to build it', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'go-where-missing-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'relevo.yml'), 'limits:\n  run_max_cost: 5\n');
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh\ncase "$2" in\n  repos/o/r/issues/99) echo '{"message":"Not Found"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1;;\n  repos/o/r/issues/98) echo 'gh: Server Error (HTTP 502)' >&2; exit 1;;\n  */actions/secrets) echo '{"secrets":[{"name":"ANTHROPIC_API_KEY"}]}';;\n  */variables/*) exit 1;;\n  *) echo '{}';;\nesac\n`);
+  chmodSync(join(dir, 'gh'), 0o755);
+  const bin = fileURLToPath(new URL('../scripts/go-where.mjs', import.meta.url));
+  const run = (issue, ...flags) => JSON.parse(execFileSync('node', [bin, '--repo', 'o/r', '--issue', issue, ...flags], { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_REMOTE: 'true', PATH: `${dir}:${process.env.PATH}` } }));
+  const line = '#99: there is no such issue, or this session cannot see it';
+  const missing = { kind: 'none', command: null, line };
+  for (const flags of [[], ['--here'], ['--local'], ['--local', '--here']]) {
+    const r = run('99', ...flags);
+    assert.deepEqual(r.recovery, missing, flags.join(' '));
+    assert.doesNotMatch(r.message ?? '', /\/relevo:go|`go` label/, flags.join(' '));
+  }
+  assert.equal(run('99').message, line);
+  assert.ok(run('99', '--local').message.endsWith(`\n${line}`));
+  // Any other failure is answered as before, with the ways out.
+  const unread = run('98');
+  assert.equal(unread.recovery, null);
+  assert.match(unread.message, /`\/relevo:go 98 --here`[\s\S]*`go` label/);
+  // A number that no issue can have is not asked about.
+  assert.equal(run('0').recovery, null);
+});
+

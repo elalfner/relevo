@@ -106,8 +106,7 @@ test('Scenario: Nothing the developer can fix - fix does not retry, stashes the 
 
 test('Scenario: Branch with only the specification - fix stops and says to start again', () => {
   assert.match(body, /branch-work\.mjs --base <base> --change <change>/);
-  assert.match(body, /delete the remote branch and then build the issue again, with the label relevo:go where the cloud builds or with `\/relevo:go <issue> --retry` on a machine/);
-  assert.match(body, /never by applying relevo:ready again/);
+  assert.match(body, /change nothing, show the `line` of the recovery and stop \(never tell the person to apply relevo:ready again\)/);
   assert.match(body, /`<change>` is the name of the folder, `<issue>-<slug>`, not its path/);
 });
 
@@ -176,11 +175,11 @@ test('Scenario: Files project - the fix skill reads the local base and pushes no
   assert.match(section, /use the local `<base>` and `<branch>`, and skip every `git fetch`, `git pull` and `git push`/);
 });
 
-test('Scenario: Fix says that --resume continues an unfinished build, and only for the commits of a build that did not finish (resume-a-cut-build)', () => {
-  assert.match(body, /`\/relevo:go <issue> --resume`/);
-  assert.match(body, /wip: stopped by limit.*checkpoint|checkpoint.*wip: stopped by limit/s);
-  assert.match(body, /goes on with the correction only if the person wants to correct the work instead|only if the person wants to correct/);
-  assert.match(body, /For `wip: rejected by QA`[^.]*(does not|never|not) mention `--resume`|rejected by QA[^.]*no `--resume`/s);
+test('Scenario: Every command shows the recovery - fix asks recovery.mjs and changes nothing unless it says fix', () => {
+  assert.match(body, /scripts\/recovery\.mjs --issue <issue>/);
+  assert.match(body, /On `kind` `fix`, or `none` with no `line`, go on as usual\. On any other kind change nothing, say its `line` once and stop/);
+  assert.match(body, /A `none` with a `line` says that there is no such issue: change nothing, say that `line` once and stop too/);
+  assert.doesNotMatch(body, /--resume|delete the remote branch/);
 });
 
 test('Scenario: Fix finishes - the comment gets the state, the assignee is told with no ask, and no step is written by hand', () => {
@@ -235,4 +234,12 @@ test('Scenario: the local instance - fix prepares before the developer and offer
   assert.match(body, /When the command fails here, launch no developer agent and use no attempt/);
   assert.match(body, /The notice does not change the retries/);
   assert.match(body, /Offer it even if the person had said no/);
+});
+
+test('Scenario: fix with no description, on a build that is not to be fixed - nothing is asked before the recovery', () => {
+  assert.doesNotMatch(body, /before doing anything else/);
+  const intro = body.slice(0, body.indexOf('## Files project'));
+  assert.match(intro, /Ask nothing about the defect before step 0 has asked the recovery: on a recovery other than `fix` or `none`, or a `none` with a line, say its line and stop\./);
+  assert.match(intro, /Only when the fix goes on with no description, ask the person what is wrong in step 1/);
+  assert.ok(body.indexOf('scripts/recovery.mjs') < body.indexOf('### 1. Understand the defect'));
 });

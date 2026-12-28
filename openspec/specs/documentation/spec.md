@@ -430,7 +430,7 @@ The pages that describe `go`, the commands and the failure comments, in English 
 
 #### Scenario: A person reads the commands page
 - **WHEN** a person looks for what to run after a build stopped at a limit
-- **THEN** the page names `--resume`, says that it keeps the branch, and says that `--retry` is for a build with no branch
+- **THEN** the page names `--resume`, says that it keeps the branch, and says that `--retry` starts from the beginning and asks once before it deletes a branch, and that `go` with no flag chooses
 
 #### Scenario: Both languages
 - **WHEN** one language has the section on resume
