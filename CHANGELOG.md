@@ -4,7 +4,9 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
-## [0.27.0] - 2026-12-28
+## [0.27.1] - 2026-12-28
+
+0.27.0 was tagged and never reached npm: its release workflow failed on Node 24. This version holds everything listed for it.
 
 ### Changed
 
