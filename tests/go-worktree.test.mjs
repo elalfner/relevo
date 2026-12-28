@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../scripts/lib/config.mjs';
@@ -167,8 +168,6 @@ test('go-local and go-worktree name the worktree the same way', () => {
 
 // ---------- restricted files stay out of the tree that is built
 
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 
 test('Scenario: A restricted file is not in the tree - an ignored .env in the main folder is not in the worktree, and nothing copies or links it', () => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'relevo-wt-restricted-')));
@@ -341,4 +340,30 @@ test('Scenario: Nothing was installed or the state folder is missing - no baseli
   assert.deepEqual(calls, []);
   const r = createWorktree({ issue: '42', config, runner: fakeRunner(), dependencies: () => ({ status: 'installed', messages: [] }), baseline: () => { throw new Error('boom'); } });
   assert.equal(r.status, EXIT.ok);
+});
+
+test('create makes and enters no worktree for an issue that does not exist, and says the line of the recovery', () => {
+  const labelsOf = () => { throw new Error('issue 42 not found'); };
+  const recovery = () => ({ kind: 'none', line: '#42: there is no such issue' });
+  for (const kept of [false, true]) {
+    const runner = fakeRunner();
+    const r = createWorktree({ issue: '42', config, runner, labelsOf, recovery, exists: () => kept, claim: () => assert.fail('nothing is claimed') });
+    assert.deepEqual([r.status, r.worktree, r.messages], [kept ? EXIT.exists : EXIT.usage, kept ? WORKTREE : null, ['#42: there is no such issue']], String(kept));
+    assert.ok(!gitCalls(runner).some((a) => a.startsWith('fetch') || /^worktree (add|prune|remove)/.test(a)));
+  }
+  // A read that fails for another reason stops nothing.
+  assert.equal(createWorktree({ issue: '42', config, runner: fakeRunner(), labelsOf, recovery: () => ({ kind: 'undecided', line: 'cannot decide' }) }).status, EXIT.ok);
+});
+
+test('the command makes no worktree for an issue a files project has not', (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), 'relevo-gw-absent-'));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const dir = join(scratch, 'project');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'relevo.yml'), 'tracker: files\ngit_provider: local\nbranches:\n  base: main\nlimits:\n  run_max_cost: 5\n');
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  for (const args of [['init', '-q', '-b', 'main'], ['add', 'relevo.yml'], ['commit', '-q', '-m', 'init']]) execFileSync('git', args, { cwd: dir, env });
+  const r = spawnSync(process.execPath, [`${root}scripts/go-worktree.mjs`, 'create', '99'], { cwd: dir, env, encoding: 'utf8' });
+  assert.deepEqual([r.status, r.stdout, r.stderr.trim()], [EXIT.usage, '', '#99: there is no such issue (no .relevo/issues/99.md)']);
+  assert.ok(!existsSync(join(scratch, '.relevo-worktrees')), 'no worktree is made');
 });

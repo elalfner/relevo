@@ -198,11 +198,17 @@ if (flag('resume') && !Number.isInteger(resumeIssue)) fail('--resume needs --onl
 // On the web the comment of a failed build is a change after `ready`, and a retry has no branch to compare with:
 // it needs a new `ready`. `--resume` compares the hash on the branch.
 if (retryIssue !== null && isRemote(process.env)) {
+  const webRepo = arg('repo') ?? process.env.GITHUB_REPOSITORY;
+  // An issue that does not exist is said first: it takes no `ready`.
+  if (webRepo && retryIssue > 0) {
+    const found = recoveryFor(retryIssue, { gh: ghClient(), repo: webRepo });
+    if (found.kind === 'none' && found.line) fail(found.line);
+  }
   let branch = null;
   try {
     [branch = null] = issueBranches({ issue: retryIssue });
   } catch { /* without the branch the message is the one of a retry with none */ }
-  fail(`--retry is not available in a session on the web. ${webRetry({ issue: retryIssue, branch, repo: arg('repo') ?? process.env.GITHUB_REPOSITORY })}`);
+  fail(`--retry is not available in a session on the web. ${webRetry({ issue: retryIssue, branch, repo: webRepo })}`);
 }
 
 const running = (arg('running') ?? '').split(',').filter(Boolean).map(Number);
@@ -235,6 +241,11 @@ if (arg('input')) {
   if (retryIssue !== null) retry = { issue: retryIssue, by: person ?? whoAmI() };
   if (resumeIssue !== null) resume = { issue: resumeIssue, by: person ?? whoAmI() };
   state = gather({ gh: realGh, ghLinks: realGhLinks(), repo, config, running, retry: retry ?? (resume ? { issue: resume.issue } : null), only: Number.isInteger(onlyArg) ? onlyArg : null, person });
+  // An `--only` issue that could not be read: when there is none, its recovery says so, whatever was asked.
+  if (state.unread > 0) {
+    const found = recoveryFor(state.unread, { gh: ghClient(), repo });
+    if (found.kind === 'none' && found.line) state.recovery = found;
+  }
   // `go` on a `build-failed` issue: a rebuild when nothing was pushed, `fix` when there is a branch. The API is asked
   // (`decide` has no checkout); if it fails, nothing is built.
   const names = resolveLabelNames(config.labels);

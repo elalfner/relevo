@@ -172,3 +172,7 @@ _Avoid_: workaround, guessed next step
 ## Corrections after iteration 33
 
 A branch with no `tasks.md` cannot be finished by a resume, because a resumed run writes no artifact. The recovery answers it with `--retry`, which asks once and loses only the unfinished specification. Completing a partial specification on resume was left out: it changes what a resumed run does. A `tasks.md` cut halfway is not covered. This replaces the count of 0 tasks of iteration 33.
+
+## Corrections after iteration 34
+
+- An issue that the tracker says it has not (`issue N not found` in a files project, a 404 on the issue in a GitHub one) is not an unreadable fact: the recovery answers `none` with a line that says so. It asked "keep or start over?" about nothing. Any other failure to read the issue stays `undecided`. A GitHub 404 also means a token that cannot see the repository, so the line says both.

@@ -264,6 +264,11 @@ export async function runLocal({
   // `--resume` needs labels that say `build-failed`, or `building` and `local`: else the planner refuses after the
   // work was moved.
   const labels = stateTracker ? labelsOf() : null;
+  // Nothing is made, saved, moved or built for an issue that does not exist: the recovery says there is none.
+  if (stateTracker && !labels) {
+    const found = recovery({ worktree: plan.worktree });
+    if (found?.kind === 'none' && found.line) return { status: 2, worktree: exists(plan.worktree) ? plan.worktree : null, removed: false, messages: [found.line] };
+  }
   if (resume && stateTracker && (!labels || !(labels.includes(names['build-failed']) || isLocalBuilding(labels)))) {
     return { status: 2, worktree: null, removed: false, messages: [renderMessage('local_resume_unknown', { issue }, language)] };
   }

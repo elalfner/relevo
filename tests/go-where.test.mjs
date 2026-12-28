@@ -160,3 +160,29 @@ test('Scenario: go in a session on the web for a failed build - go-where.mjs rea
   assert.match(ready.message, /`\/relevo:go 9 --here`/);
   rmSync(dir, { recursive: true, force: true });
 });
+
+test('Scenario: An issue that does not exist - a session on the web shows the line of the recovery and offers no way to build it', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'go-where-missing-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'relevo.yml'), 'limits:\n  run_max_cost: 5\n');
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh\ncase "$2" in\n  repos/o/r/issues/99) echo '{"message":"Not Found"}'; echo 'gh: Not Found (HTTP 404)' >&2; exit 1;;\n  repos/o/r/issues/98) echo 'gh: Server Error (HTTP 502)' >&2; exit 1;;\n  */actions/secrets) echo '{"secrets":[{"name":"ANTHROPIC_API_KEY"}]}';;\n  */variables/*) exit 1;;\n  *) echo '{}';;\nesac\n`);
+  chmodSync(join(dir, 'gh'), 0o755);
+  const bin = fileURLToPath(new URL('../scripts/go-where.mjs', import.meta.url));
+  const run = (issue, ...flags) => JSON.parse(execFileSync('node', [bin, '--repo', 'o/r', '--issue', issue, ...flags], { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_REMOTE: 'true', PATH: `${dir}:${process.env.PATH}` } }));
+  const line = '#99: there is no such issue, or this session cannot see it';
+  const missing = { kind: 'none', command: null, line };
+  for (const flags of [[], ['--here'], ['--local'], ['--local', '--here']]) {
+    const r = run('99', ...flags);
+    assert.deepEqual(r.recovery, missing, flags.join(' '));
+    assert.doesNotMatch(r.message ?? '', /\/relevo:go|`go` label/, flags.join(' '));
+  }
+  assert.equal(run('99').message, line);
+  assert.ok(run('99', '--local').message.endsWith(`\n${line}`));
+  // Any other failure is answered as before, with the ways out.
+  const unread = run('98');
+  assert.equal(unread.recovery, null);
+  assert.match(unread.message, /`\/relevo:go 98 --here`[\s\S]*`go` label/);
+  // A number that no issue can have is not asked about.
+  assert.equal(run('0').recovery, null);
+});
+

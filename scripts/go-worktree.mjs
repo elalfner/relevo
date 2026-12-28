@@ -3,7 +3,7 @@
 //   node scripts/go-worktree.mjs create <issue> [--config relevo.yml]   prints {"worktree","base","state","run"} as JSON (`reused: true` for a kept one)
 //   node scripts/go-worktree.mjs remove <issue>
 //   node scripts/go-worktree.mjs abandon <issue> --run <run>   the session could not enter it: ends that run, removes nothing
-//   exit 0: done   1: git failed   2: bad usage   3: the worktree of the issue already exists, or is left as it is   4: already in a linked worktree
+//   exit 0: done   1: git failed   2: bad usage, or there is no such issue   3: the worktree of the issue already exists, or is left as it is   4: already in a linked worktree
 //   5: the dependencies could not be installed   6: `worktree.setup` failed (both remove a new worktree and say why)
 // The skill reads exit 3 and 5 as "stop" and exit 4 as "build where you are".
 // An ended run's worktree may be entered again (createWorktree): at the base, or as is with `stranded: true`.

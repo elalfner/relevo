@@ -221,3 +221,8 @@ When the branch has commits that are not Relevo's, or a fact cannot be read, the
 #### Scenario: The glossary on uncommitted work
 - **WHEN** a person reads Resume in `GLOSSARY.md`
 - **THEN** it says that uncommitted work kept in a worktree is continued after the text changed, once the current text is approved
+
+#### Scenario: An issue that does not exist
+- **WHEN** the recovery is asked about a number that the tracker answers it has no issue for
+- **THEN** its kind is `none`, it names no command, asks no question and says that there is no such issue (for a GitHub project, that it does not exist or the session cannot see it), in the language of the repository; an issue that exists and cannot be read is still answered as one the recovery cannot decide
+- **AND** `go` shows that line and stops: it makes no worktree and starts no agent, with or without `--local`, `--resume` or `--retry`, and the planner skips the issue with that line

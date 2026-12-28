@@ -3,7 +3,7 @@
 // of building, or builds in the session when the person typed --here. Read-only.
 //   node scripts/go-where.mjs [--repo owner/name] [--config relevo.yml] [--here] [--local] [--issue n] [--language xx]
 //   prints {"remote":true,"cloud":{"builds":true,"reason":null,"credential":"present"},"recovery":null,"mode":"offer","note":null,"message":"..."}
-//   recovery: {kind, command, line} of a `build-failed` or `changes-requested` --issue on the web (lib/recovery.mjs), else null
+//   recovery: {kind, command, line} of a `build-failed`, `changes-requested` or nonexistent (`none`) --issue on the web (lib/recovery.mjs), else null
 //   mode: build_here (web and --here), offer (web), refuse_local (web and --local, with or without --here), machine (not web; note here_not_needed with --here)
 //   reason: no_workflow (the go workflow is not on the default branch), no_credential, paused (RELEVO_CLOUD_GO is off)
 //   exit 0: answered   exit 2: no repository
@@ -49,12 +49,12 @@ if (existsSync(configPath)) {
 const language = arg('language') ?? config?.language ?? 'en';
 const issue = /^\d+$/.test(arg('issue') ?? '') ? arg('issue') : null;
 
-// For a failed build the recovery decides what a session on the web says, as everywhere else.
+// For a failed build, or an issue that does not exist, the recovery decides what a session on the web says, as everywhere else.
 let recovery = null;
-if (config && issue && isRemote(process.env)) {
+if (config && Number(issue) > 0 && isRemote(process.env)) {
   const cwd = dirname(configPath);
   const known = gatherFacts({ issue: Number(issue), config, ...recoveryClients({ config, cwd, repo }), cwd, configPath });
-  if (['build-failed', 'changes-requested'].includes(known.state)) {
+  if (known.absent || ['build-failed', 'changes-requested'].includes(known.state)) {
     const { kind, command, line } = decideRecovery(known, { language });
     recovery = { kind, command, line };
   }

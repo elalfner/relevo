@@ -704,6 +704,13 @@ test('Scenario: The cloud cannot build - the skill applies nothing and says the 
   ['no_workflow', 'no_credential', 'paused'].forEach((r) => assert.ok(remote.includes(`\`${r}\``), r));
 });
 
+test('Scenario: An issue that does not exist - a session on the web shows the line and stops, in any mode and with any flag', () => {
+  const missing = remote.split('\n').find((l) => l.startsWith('**An issue that does not exist**'));
+  assert.match(missing, /`recovery\.kind` is `none`/);
+  assert.match(missing, /in any `mode`[^\n]*\(`--here`, `--local`, `--resume`, `--retry`\), show that `line`, apply nothing, ask nothing and stop\./);
+  assert.ok(remote.indexOf('**An issue that does not exist**') < remote.indexOf('- **`machine`**'), 'it comes before the modes');
+});
+
 test('Scenario: go in a session on the web for a failed build - the skill lets the recovery decide and asks for the go label only to resume', () => {
   const failed = remote.split('\n').find((l) => l.startsWith('**A failed build.**'));
   assert.ok(failed, 'the web section says nothing about a failed build');
@@ -952,4 +959,9 @@ test('Scenario: A stop at a limit after a verdict of QA - the failure path gives
   const failure = body.slice(body.indexOf('## Failure path'), body.indexOf('## Steps'));
   assert.match(failure, /`qa_log` \(the path of the QA record of step 5/);
   assert.match(failure, /`lens_verdict` \(only for the reason `run limit reached`: `true` when a lens of this run answered `QA PASSED` or `QA REJECTED`, also when `qa-aggregate\.mjs` never ran on that answer/);
+});
+
+test('Scenario: An issue that does not exist - go shows the line and stops before a worktree or go-local, whatever the flag', () => {
+  const recovery = body.split('\n').find((l) => l.startsWith('**The recovery of a failed build.**'));
+  assert.match(recovery, /A `none` with a `line` says that there is no such issue: whatever `\$ARGUMENTS` has \(`--local`, `--resume`, `--retry`\), show that `line` once and stop, before any worktree is made and before `go-local\.mjs`\./);
 });

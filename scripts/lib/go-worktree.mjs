@@ -216,6 +216,16 @@ export function createWorktree({ issue, config, runner, exists = () => false, cl
   }
   const base = config.branches.base;
   const { home, worktree } = locate({ ctx, issue, runner, exists });
+  // Nothing is made or entered for an issue that does not exist: the recovery says there is none.
+  if (labelsOf) {
+    try {
+      labelsOf();
+    } catch {
+      const found = recovery({ worktree });
+      // A kept one is left as it is.
+      if (found?.kind === 'none' && found.line) return exists(worktree) ? { status: EXIT.exists, worktree, messages: [found.line] } : fail(EXIT.usage, found.line);
+    }
+  }
   // Nothing in a new worktree.
   let held = [];
   const keepBaseline = (dir) => {

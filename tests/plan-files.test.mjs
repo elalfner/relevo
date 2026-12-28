@@ -55,7 +55,18 @@ test('an issue that is not approved, was edited after ready, or is closed does n
   const c = issue(p, 'C');
   p.tracker.issueClose(c);
   assert.equal(one(p, c).reason, 'the issue is closed');
-  assert.match(one(p, 99).reason, /there is no issue 99/);
+  rmSync(p.dir, { recursive: true });
+});
+
+test('Scenario: An issue that does not exist - a files project skips it with the line of the recovery, in the language of the repository', () => {
+  const p = project();
+  for (const [language, line] of [['en', '#99: there is no such issue (no .relevo/issues/99.md)'], ['es', '#99: no existe ese issue (no hay .relevo/issues/99.md)']]) {
+    for (const flags of [{}, { retry: true }, { resume: true }]) {
+      const d = one(p, 99, { ...flags, config: { ...p.config, language } });
+      assert.deepEqual([d.action, d.reason], ['skip', line], `${language} ${Object.keys(flags)}`);
+    }
+  }
+  assert.equal(one(p, 0).reason, 'there is no issue 0: no .relevo/issues/0.md');
   rmSync(p.dir, { recursive: true });
 });
 

@@ -372,6 +372,9 @@ const RECOVERY_FACTS = {
     stranded: () => 'the kept worktree holds work that no commit has',
     draft: (v) => `the specification was not finished: it is only in the kept worktree ${v}`,
     reason: (v) => v,
+    // The whole line of an issue that does not exist, not one fact among others.
+    'no-issue-files': (v) => `#${v}: there is no such issue (no .relevo/issues/${v}.md)`,
+    'no-issue-github': (v) => `#${v}: there is no such issue, or this session cannot see it`,
     unreadable: (v) => `${({ labels: 'the labels of the issue', branch: 'the branch of the issue', commits: 'the commits of the branch' })[v] ?? v} could not be read`,
   },
   es: {
@@ -384,6 +387,8 @@ const RECOVERY_FACTS = {
     stranded: () => 'el worktree guardado tiene trabajo que ningún commit recoge',
     draft: (v) => `la especificación no se terminó: solo está en el worktree guardado ${v}`,
     reason: (v) => v,
+    'no-issue-files': (v) => `#${v}: no existe ese issue (no hay .relevo/issues/${v}.md)`,
+    'no-issue-github': (v) => `#${v}: no existe ese issue, o esta sesión no puede verlo`,
     unreadable: (v) => `no se pudo leer ${({ labels: 'las etiquetas del issue', branch: 'la rama del issue', commits: 'los commits de la rama' })[v] ?? v}`,
   },
 };

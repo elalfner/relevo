@@ -177,7 +177,8 @@ test('Scenario: Files project - the fix skill reads the local base and pushes no
 
 test('Scenario: Every command shows the recovery - fix asks recovery.mjs and changes nothing unless it says fix', () => {
   assert.match(body, /scripts\/recovery\.mjs --issue <issue>/);
-  assert.match(body, /On `kind` `fix` or `none`, go on as usual\. On any other kind change nothing, say its `line` once and stop/);
+  assert.match(body, /On `kind` `fix`, or `none` with no `line`, go on as usual\. On any other kind change nothing, say its `line` once and stop/);
+  assert.match(body, /A `none` with a `line` says that there is no such issue: change nothing, say that `line` once and stop too/);
   assert.doesNotMatch(body, /--resume|delete the remote branch/);
 });
 
@@ -238,7 +239,7 @@ test('Scenario: the local instance - fix prepares before the developer and offer
 test('Scenario: fix with no description, on a build that is not to be fixed - nothing is asked before the recovery', () => {
   assert.doesNotMatch(body, /before doing anything else/);
   const intro = body.slice(0, body.indexOf('## Files project'));
-  assert.match(intro, /Ask nothing about the defect before step 0 has asked the recovery: on a recovery other than `fix` or `none`, say its line and stop\./);
+  assert.match(intro, /Ask nothing about the defect before step 0 has asked the recovery: on a recovery other than `fix` or `none`, or a `none` with a line, say its line and stop\./);
   assert.match(intro, /Only when the fix goes on with no description, ask the person what is wrong in step 1/);
   assert.ok(body.indexOf('scripts/recovery.mjs') < body.indexOf('### 1. Understand the defect'));
 });

@@ -51,7 +51,7 @@ function waysOut({ cloud, language, issue = null }) {
 
 /**
  * What the skill does in this session. `here` and `local` are the options of the command; `recovery` is that of a failed build
- * ({ kind, line }), else null: its line is shown, and the ways out only when it is to resume.
+ * or of an issue that does not exist ({ kind, line }), else null: its line is shown, and the ways out only when it is to resume.
  *   mode 'machine'      not a web session: build as usual (`note: 'here_not_needed'` and its line when `here` was typed)
  *   mode 'build_here'   a web session and `--here` without `--local`: build in this session
  *   mode 'refuse_local' a web session and `--local`, with or without `--here`: nothing is built

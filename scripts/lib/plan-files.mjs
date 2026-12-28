@@ -9,6 +9,7 @@ import { checkIssueDraft } from './issue-check.mjs';
 import { issueHash } from './issue-hash.mjs';
 import { parseIssueBody } from './issue-parse.mjs';
 import { resolveLabelNames } from './labels.mjs';
+import { recoveryFact } from './next-step.mjs';
 import { resolvePlatform } from './platform-of.mjs';
 import { stallBlock } from './resume-gate.mjs';
 import { contradiction } from './retry-branch.mjs';
@@ -30,7 +31,9 @@ export function planFiles({ config, tracker, only = null, retry = false, resume 
   const has = (issue, key) => issue.labels.some((l) => l.name === names[key]);
 
   if (only !== null && issues.length === 0) {
-    return { decisions: [{ issue: only, action: 'skip', reason: `there is no issue ${only}: no .relevo/issues/${only}.md`, labels: { add: [], remove: [] } }], summary: { skip: 1 } };
+    // The line of the recovery; a number that no issue can have is not asked about.
+    const reason = only > 0 ? recoveryFact('no-issue-files', only, config.language) : `there is no issue ${only}: no .relevo/issues/${only}.md`;
+    return { decisions: [{ issue: only, action: 'skip', reason, labels: { add: [], remove: [] } }], summary: { skip: 1 } };
   }
 
   for (const issue of issues) {

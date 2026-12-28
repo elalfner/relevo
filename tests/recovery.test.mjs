@@ -205,6 +205,39 @@ test('the command prints the recovery of a files project from its local branch',
   assert.match(found.line, /a change by hand/);
 });
 
+test('Scenario: An issue that does not exist - a files project says there is none; one that cannot be read is undecided', (t) => {
+  const { dir } = filesProject(t);
+  for (const [args, line] of [[[], '#99: there is no such issue (no .relevo/issues/99.md)'], [['--language', 'es'], '#99: no existe ese issue (no hay .relevo/issues/99.md)']]) {
+    const r = run(dir, '--issue', '99', ...args);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout), { kind: 'none', command: null, line, facts: [], branch: null });
+  }
+  // The file is there and cannot be read: a folder in its place.
+  mkdirSync(join(dir, '.relevo/issues/8.md'));
+  assert.equal(JSON.parse(run(dir, '--issue', '8').stdout).kind, 'undecided');
+});
+
+test('Scenario: An issue that does not exist - a 404 or an unresolved number on GitHub says so; any other failure is undecided', () => {
+  const answering = (stderr, extra = {}) => recoveryOf({ issue: 7, config, gh: () => { throw Object.assign(new Error('Command failed'), { stderr }); }, repo: 'o/r', git: () => '', env: {}, stranded: () => false, ...extra });
+  // A session on the web (gh-web.mjs), then the two wordings of `gh`.
+  for (const stderr of ['HTTP 404: Not Found\n', 'GraphQL: Could not resolve to an issue or pull request with the number of 7. (repository.issue)\n', 'GraphQL: Could not resolve to an Issue with the number of 7.\n']) {
+    // Also when the caller knows the state, as the failure comment does.
+    for (const extra of [{}, { state: 'build-failed' }]) {
+      const found = answering(stderr, extra);
+      assert.deepEqual([found.kind, found.command, found.line], ['none', null, '#7: there is no such issue, or this session cannot see it'], stderr);
+    }
+  }
+  assert.equal(answering('HTTP 404: Not Found\n', { language: 'es' }).line, '#7: no existe ese issue, o esta sesión no puede verlo');
+  // Over REST a deleted issue answers 410; a repository with issues disabled answers 410 too, and that is not a missing issue.
+  assert.equal(answering('HTTP 410: This issue was deleted\n').kind, 'none');
+  for (const stderr of ['HTTP 410: Issues are disabled for this repo\n', 'HTTP 410: Issues has been disabled in this repository.\n']) {
+    assert.equal(answering(stderr).kind, 'undecided', stderr);
+  }
+  for (const stderr of ['HTTP 401: Bad credentials\n', 'HTTP 502: Bad Gateway\n', 'error connecting to api.github.com\n', "GraphQL: Could not resolve to a Repository with the name 'o/r'. (repository)\n", 'HTTP 404: Not Found (https://ghe.example/api/graphql)\n']) {
+    assert.equal(answering(stderr).kind, 'undecided', stderr);
+  }
+});
+
 test('the command refuses bad arguments and a folder with no relevo.yml', (t) => {
   const { dir } = filesProject(t);
   const bad = run(dir, '--issue', 'x');

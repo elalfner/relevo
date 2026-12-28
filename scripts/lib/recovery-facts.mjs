@@ -17,6 +17,13 @@ import { findStranded } from './stranded-run.mjs';
 import { filesBackend } from './tracker/files.mjs';
 import { createTracker } from './tracker/index.mjs';
 
+// What each tracker answers for a number it has no issue for. A 404 of GitHub is also what a token that cannot see the repository gets,
+// and REST answers 410 for a deleted issue (and for a repository with issues disabled, which is not this).
+const isAbsent = (error, issue, tracker) => {
+  const said = String(error?.stderr ?? '').trim();
+  return tracker === 'files' ? said === `issue ${issue} not found` : /^HTTP 404: Not Found$|^HTTP 410: This issue was deleted$|Could not resolve to an (?:issue or pull request|Issue) with the number of/.test(said);
+};
+
 const once = (git) => {
   const seen = new Map();
   return (args) => {
@@ -43,7 +50,8 @@ export function gatherFacts({ issue, config, git, gh = null, repo = null, cwd = 
     const labels = found.labels.map((l) => l.name ?? l);
     facts.state = state ?? (String(found.state).toUpperCase() === 'CLOSED' ? 'closed' : stateOfLabels(labels, config.labels).state);
     text = { title: found.title ?? '', body: found.body ?? '' };
-  } catch {
+  } catch (error) {
+    if (isAbsent(error, issue, config.tracker)) return { ...facts, absent: config.tracker === 'files' ? 'files' : 'github' };
     facts.unreadable.push('labels');
   }
   if (facts.state !== null && facts.state !== 'build-failed') return facts;

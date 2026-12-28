@@ -1126,6 +1126,29 @@ test('Scenario: No recovery applies - the message says to commit or move the wor
   }
 });
 
+test('A kept worktree of an issue that does not exist is left as it is, and only the line of the recovery is said', async () => {
+  const stateTracker = { issueGet: () => { throw new Error('issue 42 not found'); }, stateSet: () => assert.fail('no label to move') };
+  for (const flags of [{}, { retry: true }, { resume: true }]) {
+    const runner = fakeRunner({ porcelain: ' M a.js\n' });
+    const r = await run(runner, { ...flags, exists: () => true, rescue: () => assert.fail('nothing is saved'), stateTracker, recovery: () => ({ kind: 'none', line: '#42: there is no such issue' }) });
+    assert.deepEqual([r.status, r.messages], [2, ['#42: there is no such issue']], JSON.stringify(flags));
+    assert.equal(runner.calls.filter((c) => c.kind !== 'capture' || c.args[0] === 'worktree' && c.args[1] !== 'list').length, 0);
+  }
+});
+
+test('With no kept worktree, an issue that does not exist gets no worktree and no agent; one that cannot be read for another reason runs as before', async () => {
+  const stateTracker = { issueGet: () => { throw new Error('issue 42 not found'); }, stateSet: () => assert.fail('no label to move') };
+  for (const flags of [{}, { retry: true }]) {
+    const runner = fakeRunner();
+    const r = await run(runner, { ...flags, stateTracker, recovery: () => ({ kind: 'none', line: '#42: there is no such issue' }) });
+    assert.deepEqual([r.status, r.worktree, r.messages], [2, null, ['#42: there is no such issue']], JSON.stringify(flags));
+    assert.equal(runner.calls.filter((c) => c.kind !== 'capture' || c.args[0] === 'worktree' && c.args[1] !== 'list').length, 0);
+  }
+  const runner = fakeRunner();
+  await run(runner, { stateTracker, recovery: () => ({ kind: 'undecided', line: 'cannot decide' }) });
+  assert.ok(runner.calls.some((c) => c.kind === 'stream'), 'the agent starts');
+});
+
 test('For uncommitted work on a failed build whose recovery refuses a resume, --resume is not named', async () => {
   const r = await run(fakeRunner({ porcelain: ' M a.js\n' }), { retry: true, exists: () => true, rescue: () => ({ state: 'nothing' }), stateTracker: labelTracker([NAMES['build-failed']]), recovery: () => ({ kind: 'retry', line: 'retry it' }) });
   assert.equal(r.status, 2);

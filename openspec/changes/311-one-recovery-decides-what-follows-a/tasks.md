@@ -229,3 +229,15 @@
 
 - [x] 37.1 The resume check and the recovery answer a branch with no tasks.md and no code with retry, never resume or raise-limit, in go, go-local, status, fix and the failure comment, with a remote and in a files project; a read that fails is not taken as unfinished; the now unused count of 0 in go-local is removed
 - [x] 37.2 Test: a limit commit on a branch with no tasks.md gives /relevo:go <n> --retry from the recovery and from status, and --resume builds nothing; a branch with tasks.md still resumes; fails without the fix
+
+## 38. Review corrections [Iteration 35]
+
+- [x] 38.1 The recovery of an issue that does not exist answers `none` with a line that says so (files and GitHub, en/es), with no command and no question; every command that shows the recovery shows that line or goes on to its own "not found" answer; an issue that exists and cannot be read stays `undecided` (scripts/lib/recovery-facts.mjs, scripts/lib/recovery.mjs)
+- [x] 38.2 Test: a regression test that fails without the fix for a missing issue in a files project and a 404 on GitHub, and that a read that fails otherwise is still `undecided`
+
+## 39. Review corrections [Iteration 36]
+
+- [x] 39.1 In a session on the web, /relevo:go <n> on an issue that does not exist shows the recovery's line and stops, with any flag: it offers no --here and no go label
+- [x] 39.2 In a files project the planner skips a missing issue with the recovery's line, in the language of the repository
+- [x] 39.3 go-plan --only with a number that is not a positive integer answers as before this change, with no uncaught error
+- [x] 39.4 Test: a regression test for each of the three corrections above, failing without the fix

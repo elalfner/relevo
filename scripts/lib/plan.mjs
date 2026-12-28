@@ -619,6 +619,11 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
     });
   });
 
+  // An issue that does not exist is skipped with the line of its recovery, whatever was asked.
+  if (recovery?.kind === 'none' && recovery.line) {
+    decisions.push({ issue: recovery.issue, action: 'skip', reason: recovery.line, labels: { add: [], remove: [] }, comment: null, assign: null });
+  }
+
   // A resume of an issue that is not `build-failed` (or is not open) changes nothing.
   if (resume && !decisions.some((d) => d.issue === resume.issue)) {
     decisions.push({ issue: resume.issue, action: 'skip', reason: 'only an open issue labelled build-failed can be resumed', labels: { add: [], remove: [] }, comment: null, assign: null });

@@ -18,10 +18,11 @@ export const staysPut = (kind) => ['fix', 'raise-limit', 'undecided'].includes(k
 
 /**
  * { kind, command, line, facts, branch }. `kind`: `resume`, `rebuild`, `fix`, `retry`, `raise-limit`, `undecided` or `none` (no failed
- * build). On the web `retry` and `rebuild` are a `retry` with no command.
+ * build, with no `line`; or no such issue, with one). `absent` is the tracker (`files`, `github`) that has no such issue. On the web `retry` and `rebuild` are a `retry` with no command.
  * `unreadable` names `labels`, `branch`, `commits`; `commits` are those over the base, newest first.
  */
-export function decideRecovery({ issue, state = null, base = null, branch = null, commits = null, resume = null, stalled = null, stranded = false, unreadable = [], web = false, repo = null, abandoned = false }, { language = 'en' } = {}) {
+export function decideRecovery({ issue, state = null, base = null, branch = null, commits = null, resume = null, stalled = null, stranded = false, unreadable = [], web = false, repo = null, abandoned = false, absent = null }, { language = 'en' } = {}) {
+  if (absent) return { kind: 'none', command: null, line: recoveryFact(`no-issue-${absent}`, issue, language), facts: [], branch: null };
   const subjects = Array.isArray(commits) ? commits.map((c) => String(c.subject ?? '').trim()) : null;
   const facts = [];
   const saw = (id, value) => facts.push(recoveryFact(id, value, language));
