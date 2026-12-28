@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change 311-one-recovery-decides-what-follows-a. Update Purpose after archive.
+Decides what follows a build that failed or was cut: one recovery that `status`, `go`, `fix` and the failure comment share, so they recommend the same command. It chooses between resuming, correcting and starting over, asks once before deleting a branch, and says when it cannot decide.
 
 ## Requirements
 
