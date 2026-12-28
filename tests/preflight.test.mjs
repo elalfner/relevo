@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { formatPreflight, porcelainPath, runPreflight } from '../scripts/lib/preflight.mjs';
+import { formatPreflight, runPreflight } from '../scripts/lib/preflight.mjs';
 
 const VALID = 'limits:\n  run_max_cost: 5\n';
 const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
@@ -15,7 +15,7 @@ const world = (over = {}) => (command, args) => {
   const answers = {
     'openspec --version': ok('1.14.3'),
     'openspec list --json': ok('{"changes":[],"root":{"path":"/r","source":"nearest"}}'),
-    'git status --porcelain': ok(''),
+    'git status --porcelain=v1 -z --untracked-files=all': ok(''),
     'gh auth status': ok(),
     ...over,
   };
@@ -77,8 +77,8 @@ test('Scenario: No OpenSpec root - "root": null is the answer, even when the com
 });
 
 test('Scenario: Uncommitted changes - the first files are listed and the rest counted', () => {
-  const dirty = Array.from({ length: 7 }, (_, i) => ` M file${i}.dart`).join('\n');
-  const r = check({ 'git status --porcelain': ok(`${dirty}\n`) }, ['clean-tree']);
+  const dirty = Array.from({ length: 7 }, (_, i) => ` M file${i}.dart`).join('\0');
+  const r = check({ 'git status --porcelain=v1 -z --untracked-files=all': ok(`${dirty}\0`) }, ['clean-tree']);
   assert.equal(r.ok, false);
   const text = formatPreflight(r);
   assert.match(text, /the working tree has uncommitted changes:/);
@@ -88,15 +88,15 @@ test('Scenario: Uncommitted changes - the first files are listed and the rest co
 });
 
 test('Scenario: the install step rewrote files before the agent - they do not count as uncommitted work', () => {
-  const dirty = ' M analysis_options.yaml\n M pubspec.lock\n';
-  const run = world({ 'git status --porcelain': ok(dirty) });
+  const dirty = ' M analysis_options.yaml\0 M pubspec.lock\0';
+  const run = world({ 'git status --porcelain=v1 -z --untracked-files=all': ok(dirty) });
   const installed = (path) => path === 'analysis_options.yaml' || path === 'pubspec.lock';
   assert.equal(runPreflight({ checks: ['clean-tree'], readConfig: () => VALID, run, installed }).ok, true);
   assert.equal(runPreflight({ checks: ['clean-tree'], readConfig: () => VALID, run }).ok, false, 'without the hook every change counts');
 });
 
 test('Scenario: a file changed after the install step still stops the run, and only it is listed', () => {
-  const run = world({ 'git status --porcelain': ok(' M pubspec.lock\n M lib/main.dart\n') });
+  const run = world({ 'git status --porcelain=v1 -z --untracked-files=all': ok(' M pubspec.lock\0 M lib/main.dart\0') });
   const r = runPreflight({ checks: ['clean-tree'], readConfig: () => VALID, run, installed: (path) => path === 'pubspec.lock' });
   assert.equal(r.ok, false);
   const text = formatPreflight(r);
@@ -104,10 +104,11 @@ test('Scenario: a file changed after the install step still stops the run, and o
   assert.doesNotMatch(text, /pubspec\.lock/);
 });
 
-test('porcelainPath reads the new name of a rename and drops the quotes', () => {
-  assert.equal(porcelainPath(' M lib/a.dart'), 'lib/a.dart');
-  assert.equal(porcelainPath('R  old.dart -> new.dart'), 'new.dart');
-  assert.equal(porcelainPath('?? "with space.txt"'), 'with space.txt');
+test('a rename is named by its new name, and a name with a line break stays on one line', () => {
+  const r = check({ 'git status --porcelain=v1 -z --untracked-files=all': ok('R  new.dart\0old.dart\0?? a\nb\0') }, ['clean-tree']);
+  const text = formatPreflight(r);
+  assert.match(text, /R {2}new\.dart\n {2}\?\? "a\\nb"/);
+  assert.doesNotMatch(text, /old\.dart/);
 });
 
 test('the GitHub login is only checked when asked for', () => {
@@ -119,7 +120,7 @@ test('the GitHub login is only checked when asked for', () => {
 });
 
 test('every failing check is reported, not only the first', () => {
-  const r = runPreflight({ readConfig: () => 'x: [', run: world({ 'git status --porcelain': ok(' M a\n'), 'openspec --version': bad() }) });
+  const r = runPreflight({ readConfig: () => 'x: [', run: world({ 'git status --porcelain=v1 -z --untracked-files=all': ok(' M a\0'), 'openspec --version': bad() }) });
   assert.equal(r.results.filter((x) => !x.ok).length, 3);
 });
 
@@ -186,6 +187,26 @@ test('the command tolerates the files recorded by the baseline, and still stops 
   assert.equal(noBaseline.status, 1, 'a local run has no baseline: every change counts');
 });
 
+test('Scenario: The preparation made a link - a linked node_modules passes the preflight until it names another target', () => {
+  const s = sandbox();
+  const progress = mkdtempSync(join(tmpdir(), 'relevo-pre-progress-'));
+  const env = { ...s.env, RELEVO_PROGRESS_DIR: progress };
+  writeFileSync(join(s.dir, '.gitignore'), 'node_modules/\n');
+  execFileSync('git', ['add', '.gitignore'], { cwd: s.dir });
+  execFileSync('git', ['-c', 'user.email=a@b', '-c', 'user.name=t', 'commit', '-qm', 'ignore'], { cwd: s.dir });
+  const link = join(s.dir, 'node_modules');
+  symlinkSync(mkdtempSync(join(tmpdir(), 'relevo-pre-deps-')), link);
+  assert.equal(spawnSync('node', [new URL('../scripts/tree-baseline.mjs', import.meta.url).pathname, 'record'], { cwd: s.dir, env, encoding: 'utf8' }).status, 0);
+  const check = () => spawnSync('node', [CLI, '--checks', 'clean-tree'], { cwd: s.dir, env, encoding: 'utf8' });
+  const same = check();
+  assert.equal(same.status, 0, same.stderr);
+  unlinkSync(link);
+  symlinkSync(mkdtempSync(join(tmpdir(), 'relevo-pre-other-')), link);
+  const again = check();
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /node_modules/);
+});
+
 test('Scenario: the sign-in status fails but the token reads the repository - the gh check passes in a web session', () => {
   const run = world({ 'gh auth status': bad(), 'gh api repos/o/r --jq .full_name': ok('o/r\n'), 'git remote get-url origin': ok('https://github.com/o/r.git\n') });
   const r = runPreflight({ checks: ['gh'], readConfig: () => VALID, run, env: { CLAUDE_CODE_REMOTE: 'true' } });
@@ -203,4 +224,38 @@ test('Scenario: a terminal - gh auth status is still the check', () => {
   const r = runPreflight({ checks: ['gh'], readConfig: () => VALID, run: world({ 'gh auth status': bad() }), env: {} });
   assert.equal(r.ok, false);
   assert.match(formatPreflight(r), /not signed in/);
+});
+
+test('Scenario: A name with accents - it is compared with the record, and a folder with more than 1 MiB of names is reported as changes', () => {
+  const s = sandbox();
+  const progress = mkdtempSync(join(tmpdir(), 'relevo-pre-progress-'));
+  const env = { ...s.env, RELEVO_PROGRESS_DIR: progress };
+  mkdirSync(join(s.dir, 'conf'));
+  writeFileSync(join(s.dir, 'conf', 'configuración "a".json'), '{}\n');
+  assert.equal(spawnSync('node', [new URL('../scripts/tree-baseline.mjs', import.meta.url).pathname, 'record'], { cwd: s.dir, env, encoding: 'utf8' }).status, 0);
+  const check = () => spawnSync('node', [CLI, '--checks', 'clean-tree'], { cwd: s.dir, env, encoding: 'utf8' });
+  const same = check();
+  assert.equal(same.status, 0, same.stderr);
+  mkdirSync(join(s.dir, 'vendor'));
+  for (let i = 0; i < 5000; i += 1) writeFileSync(join(s.dir, 'vendor', `${'n'.repeat(230)}${i}`), '');
+  const big = check();
+  assert.equal(big.status, 1);
+  assert.match(big.stderr, /the working tree has uncommitted changes/);
+  assert.match(big.stderr, /and 4995 more/);
+});
+
+test('Scenario: A restricted file that the configuration allows - the preflight compares it with the record', () => {
+  const s = sandbox();
+  const progress = mkdtempSync(join(tmpdir(), 'relevo-pre-progress-'));
+  const env = { ...s.env, RELEVO_PROGRESS_DIR: progress };
+  writeFileSync(join(s.dir, 'relevo.yml'), `${VALID}restricted_paths_allow: [google-services.json]\n`);
+  writeFileSync(join(s.dir, 'google-services.json'), '{}\n');
+  assert.equal(spawnSync('node', [new URL('../scripts/tree-baseline.mjs', import.meta.url).pathname, 'record'], { cwd: s.dir, env, encoding: 'utf8' }).status, 0);
+  const check = () => spawnSync('node', [CLI, '--checks', 'clean-tree'], { cwd: s.dir, env, encoding: 'utf8' });
+  const same = check();
+  assert.equal(same.status, 0, same.stderr);
+  writeFileSync(join(s.dir, 'google-services.json'), '{"a":1}\n');
+  const edited = check();
+  assert.equal(edited.status, 1);
+  assert.match(edited.stderr, /google-services\.json/);
 });

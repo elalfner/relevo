@@ -45,7 +45,7 @@ test('progress.mjs records the phase and the class, and does nothing without its
   assert.equal(readClass(dir), 'qa-non-fixable');
   const env2 = { ...process.env };
   delete env2.RELEVO_PROGRESS_DIR;
-  assert.equal(spawnSync('node', [PROGRESS, 'class', 'built'], { env: env2 }).status, 0);
+  assert.equal(spawnSync('node', [PROGRESS, 'class', 'built'], { env: env2, cwd: fresh() }).status, 0);
 });
 
 test('only the classes of the specification are written', () => {

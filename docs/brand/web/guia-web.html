@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Relevo en la web · Guía de identidad</title>
+<style>
+@font-face{font-family:Nunito;src:url(fonts/Nunito.ttf) format("truetype");font-weight:200 1000}
+@font-face{font-family:"IBM Plex Mono";src:url(fonts/Plex-Regular.ttf);font-weight:400}
+@font-face{font-family:"IBM Plex Mono";src:url(fonts/Plex-Medium.ttf);font-weight:500}
+@font-face{font-family:"IBM Plex Mono";src:url(fonts/Plex-Bold.ttf);font-weight:700}
+@page{size:297mm 210mm;margin:0}
+:root{--ink:#0b0b0b;--paper:#fff;--muted:#6d6d6a;--line:#e6e6e3;--soft:#f5f5f3;
+--dink:#f3f3f0;--dpaper:#0d0d0d;--dmuted:#9b9b96;--dline:#262625;--dsoft:#161615}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html,body{margin:0;padding:0}
+body{font-family:Nunito,sans-serif;color:var(--ink);background:#fff;font-size:11pt;line-height:1.5}
+.pg{width:297mm;height:210mm;padding:16mm 20mm 14mm;position:relative;overflow:hidden;page-break-after:always;break-after:page;display:flex;flex-direction:column}
+.pg:last-child{page-break-after:auto;break-after:auto}
+.pg.dark{background:var(--dpaper);color:var(--dink)}
+.run{position:absolute;left:20mm;right:20mm;bottom:9mm;display:flex;justify-content:space-between;font-size:8pt;color:var(--muted);letter-spacing:.04em}
+.dark .run{color:var(--dmuted)}
+.eyebrow{font-size:8.5pt;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:700;margin:0 0 3mm}
+.dark .eyebrow{color:var(--dmuted)}
+h1{font-size:44pt;line-height:1.02;font-weight:700;margin:0;letter-spacing:-.01em}
+h2{font-size:26pt;line-height:1.1;font-weight:700;margin:0 0 2mm}
+h3{font-size:12.5pt;font-weight:700;margin:0 0 1.5mm}
+p{margin:0}
+.lead{font-size:13pt;color:var(--muted);max-width:150mm}
+.dark .lead{color:var(--dmuted)}
+.mut{color:var(--muted)}
+.dark .mut{color:var(--dmuted)}
+.mono{font-family:"IBM Plex Mono",monospace}
+.cmd i{font-style:normal;color:var(--muted)}.cmd b{font-weight:700}
+.dark .cmd i{color:var(--dmuted)}
+.head{margin-bottom:9mm}
+.grow{flex:1;min-height:0}
+.card{border:1px solid var(--line);border-radius:5mm;padding:5mm}
+.dark .card{border-color:var(--dline)}
+.tile{border:1px solid var(--line);border-radius:3.5mm;display:grid;place-items:center}
+.dark .tile{border-color:var(--dline)}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8mm}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:6mm}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:5mm}
+ul{margin:0;padding-left:5mm}li{margin:0 0 1.6mm}li::marker{color:var(--muted)}
+.num{font-size:40pt;font-weight:800;line-height:1}
+.small{font-size:9pt}
+/* cover */
+.cover{justify-content:space-between}
+.cover .big{width:150mm;height:auto;align-self:center;margin-top:10mm}
+.cover h1{font-size:54pt}
+/* swatches */
+.sw{border:1px solid var(--line);border-radius:4mm;overflow:hidden;display:flex;flex-direction:column}
+.sw .c{height:62mm;padding:3.5mm 4mm;font-weight:700;font-size:10pt;display:flex;align-items:flex-end}
+.sw .m{padding:3.5mm 4mm;font-size:9.5pt;line-height:1.45;border-top:1px solid var(--line)}
+.sw .m b{display:block;font-size:9.5pt}
+.dark .sw,.dark .sw .m{border-color:var(--dline)}
+/* type */
+.aa{font-size:120pt;line-height:.9;font-weight:700;letter-spacing:-.02em}
+.scale div{display:flex;align-items:baseline;gap:6mm;border-top:1px solid var(--line);padding:2.2mm 0}
+.scale span.k{width:34mm;flex:none;font-size:8.5pt;color:var(--muted)}
+/* spacing */
+.bar{background:var(--ink);height:5mm;border-radius:1mm}
+.sp{display:grid;grid-template-columns:16mm 1fr;align-items:center;gap:4mm;margin-bottom:2.4mm;font-size:9pt}
+/* components */
+.btn{display:inline-flex;align-items:center;font-weight:700;height:11mm;padding:0 6mm;border-radius:999px;border:1px solid var(--ink);font-size:11pt}
+.btn.solid{background:var(--ink);color:var(--paper)}
+.code{border:1px solid var(--line);border-radius:3.5mm;background:var(--soft);padding:4mm 4.5mm;font:9pt/1.7 "IBM Plex Mono",monospace;white-space:pre}
+.focus{outline:.6mm solid var(--ink);outline-offset:.9mm}
+.anno{font-size:8pt;color:var(--muted);margin-top:2mm}
+/* donts */
+.dont{position:relative}
+.dont .tile{height:38mm;padding:4mm}
+.x{position:absolute;right:2.5mm;top:2.5mm;width:6mm;height:6mm;border-radius:50%;background:#d92d20;color:#fff;font-size:8pt;font-weight:800;display:grid;place-items:center}
+.ok{position:absolute;right:2.5mm;top:2.5mm;width:6mm;height:6mm;border-radius:50%;background:var(--ink);color:#fff;font-size:8pt;font-weight:800;display:grid;place-items:center}
+.shot{border:1px solid var(--line);border-radius:4mm;display:block}
+</style>
+</head>
+<body>
+
+<!-- 1 PORTADA -->
+<section class="pg cover">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <img src="../svg/relevo-lockup-horizontal-black.svg" style="height:9mm" alt="relevo">
+    <span class="eyebrow" style="margin:0">Guía de identidad · Web</span>
+  </div>
+  <img class="big" src="../svg/relevo-mark-black.svg" alt="">
+  <div>
+    <h1>Relevo en la web</h1>
+    <p class="lead" style="margin-top:3mm">La misma marca, en pantalla. Complemento de la guía de uso del logo.</p>
+    <p class="small mut" style="margin-top:6mm">Versión 1 · Diciembre de 2026 · Propuesta del acuerdo del sitio, todavía fuera del repositorio</p>
+  </div>
+</section>
+
+<!-- 2 INTRO -->
+<section class="pg">
+  <div class="head"><p class="eyebrow">Para qué sirve</p><h2>El logo ya existe.<br>Esto es todo lo demás.</h2></div>
+  <div class="g2 grow">
+    <div>
+      <p class="lead" style="color:var(--ink)">La guía de uso dice qué es el logo y cómo no romperlo. Esta guía dice cómo se ve Relevo cuando hay texto, botones, código y páginas: el sitio, su landing, sus docs y cualquier pantalla que hable en su nombre.</p>
+      <p class="lead" style="margin-top:5mm">Donde las dos hablan de lo mismo, manda la guía de uso.</p>
+    </div>
+    <div class="card" style="align-self:start">
+      <p class="eyebrow">Contenido</p>
+      <table style="width:100%;border-collapse:collapse;font-size:10pt">
+        <tr><td>Principios</td><td class="mut" style="text-align:right">3</td></tr>
+        <tr><td>El testigo</td><td class="mut" style="text-align:right">4</td></tr>
+        <tr><td>Color</td><td class="mut" style="text-align:right">5</td></tr>
+        <tr><td>Tipografía</td><td class="mut" style="text-align:right">6–7</td></tr>
+        <tr><td>Espacio y medidas</td><td class="mut" style="text-align:right">8</td></tr>
+        <tr><td>Iconos de estado</td><td class="mut" style="text-align:right">9</td></tr>
+        <tr><td>Componentes</td><td class="mut" style="text-align:right">10</td></tr>
+        <tr><td>La landing</td><td class="mut" style="text-align:right">11–12</td></tr>
+        <tr><td>Tema oscuro</td><td class="mut" style="text-align:right">13</td></tr>
+        <tr><td>Las docs</td><td class="mut" style="text-align:right">14–15</td></tr>
+        <tr><td>Movimiento y accesibilidad</td><td class="mut" style="text-align:right">16</td></tr>
+        <tr><td>La firma: polvo en ondas</td><td class="mut" style="text-align:right">17</td></tr>
+        <tr><td>Qué no hacer</td><td class="mut" style="text-align:right">18</td></tr>
+        <tr><td>Tokens</td><td class="mut" style="text-align:right">19</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>2</span></div>
+</section>
+
+<!-- 3 PRINCIPIOS -->
+<section class="pg">
+  <div class="head"><p class="eyebrow">Principios</p><h2>Tres reglas antes que cualquier medida</h2></div>
+  <div class="g3 grow" style="align-items:start">
+    <div class="card">
+      <div class="tile" style="height:92mm;display:flex;gap:0;padding:0;overflow:hidden"><div style="flex:1;height:100%;background:var(--ink)"></div><div style="flex:1;height:100%;background:#fff"></div></div>
+      <p class="mut small" style="margin-top:5mm">01</p><h3>Un solo color</h3>
+      <p class="small">Tinta sobre papel, o papel sobre tinta. Los grises salen de la tinta. No hay color de acento, ni degradados, ni sombras.</p>
+    </div>
+    <div class="card">
+      <div class="tile" style="height:92mm;display:flex;gap:10mm"><img src="../states/relevo-state-think-black.svg" style="width:30mm"><img src="../states/relevo-state-go-black.svg" style="width:30mm"></div>
+      <p class="mut small" style="margin-top:5mm">02</p><h3>El testigo</h3>
+      <p class="small">Lleno: una persona tiene el testigo. Vacío: trabajan los agentes. La regla del logo llevada a la página. Nunca al revés.</p>
+    </div>
+    <div class="card">
+      <div class="tile" style="height:92mm;flex-direction:column;gap:6mm;display:flex;justify-content:center"><span style="font-size:15pt;text-decoration:underline;text-underline-offset:1mm">Leer la guía</span><span class="btn focus" style="font-size:10pt;height:9mm">Instalar</span></div>
+      <p class="mut small" style="margin-top:5mm">03</p><h3>Se entiende sin color</h3>
+      <p class="small">Todo se distingue por forma: enlaces subrayados, foco con contorno, lo activo en negrita. Si solo se entendería con color, está mal resuelto.</p>
+    </div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>3</span></div>
+</section>
+
+<!-- 4 TESTIGO -->
+<section class="pg">
+  <div class="head"><p class="eyebrow">El testigo</p><h2>Quién tiene el testigo, a simple vista</h2></div>
+  <div class="g2 grow" style="grid-template-columns:1.2fr 1fr;align-items:center">
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <figure style="margin:0;text-align:center"><img src="../states/relevo-state-think-black.svg" style="width:48mm"><figcaption class="small" style="margin-top:2mm"><b>Tú piensas</b><br><span class="mut">lleno</span></figcaption></figure>
+      <span class="mut" style="font-size:20pt">→</span>
+      <figure style="margin:0;text-align:center"><img src="../states/relevo-state-go-black.svg" style="width:48mm"><figcaption class="small" style="margin-top:2mm"><b>Los agentes entregan</b><br><span class="mut">vacío</span></figcaption></figure>
+      <span class="mut" style="font-size:20pt">→</span>
+      <figure style="margin:0;text-align:center"><img src="../states/relevo-state-review-black.svg" style="width:48mm"><figcaption class="small" style="margin-top:2mm"><b>Tú decides</b><br><span class="mut">lleno</span></figcaption></figure>
+    </div>
+    <div style="padding-left:6mm">
+      <p class="lead" style="color:var(--ink)">El negro aparece solo cuando una persona toma el testigo, para pensar y para revisar. Lo vacío es el espacio donde trabajan los agentes.</p>
+      <ul class="small" style="margin-top:6mm">
+        <li>Es la única manera de marcar quién actúa: nunca con color, nunca con un badge.</li>
+        <li>Se lee de izquierda a derecha, como el logo: el issue entra, la feature sale.</li>
+        <li>En tema oscuro, "lleno" se rellena de papel. El significado no cambia.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>4</span></div>
+</section>
+
+<!-- 5 COLOR -->
+<section class="pg">
+  <div class="head"><p class="eyebrow">Color</p><h2>Tinta, papel y tres grises</h2><p class="mut small">Los valores son los de la guía de uso interactiva (guia-de-uso.html). Un gris cálido, apenas tibio, que no compite con la tinta.</p></div>
+  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4mm">
+    <div class="sw"><div class="c" style="background:#0b0b0b;color:#fff">Tinta</div><div class="m"><b>--relevo-ink</b>#0B0B0B · oscuro #F3F3F0<br>Texto, títulos, iconos, bordes de controles<br>19,7:1</div></div>
+    <div class="sw"><div class="c" style="background:#fff;color:#0b0b0b">Papel</div><div class="m"><b>--relevo-paper</b>#FFFFFF · oscuro #0D0D0D<br>Fondo<br>—</div></div>
+    <div class="sw"><div class="c" style="background:#6d6d6a;color:#fff">Muted</div><div class="m"><b>--relevo-muted</b>#6D6D6A · oscuro #9B9B96<br>Texto secundario, prefijo /relevo:<br>5,2:1 · 7:1</div></div>
+    <div class="sw"><div class="c" style="background:#f5f5f3">Soft</div><div class="m"><b>--relevo-soft</b>#F5F5F3 · oscuro #161615<br>Fondo del código<br>nunca lleva texto suelto</div></div>
+    <div class="sw"><div class="c" style="background:#e6e6e3">Line</div><div class="m"><b>--relevo-line</b>#E6E6E3 · oscuro #262625<br>Bordes de tarjetas, separadores<br>decorativo</div></div>
+  </div>
+  <div class="g3" style="margin-top:7mm">
+    <p class="small"><b>El texto</b> solo usa tinta y muted. Ambos pasan el 4,5:1 en papel y en soft.</p>
+    <p class="small"><b>Un control</b> (botón, campo) lleva borde de tinta: line no llega al 3:1 que necesita.</p>
+    <p class="small"><b>Sin colores</b> de aviso, error o éxito. Si hacen falta, icono y borde de tinta. El rojo solo marca los "no" de esta guía.</p>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>5</span></div>
+</section>
+
+<!-- 6 TIPOGRAFIA ESPECIMEN -->
+<section class="pg">
+  <div class="head"><p class="eyebrow">Tipografía</p><h2>Una letra que habla, otra que se teclea</h2></div>
+  <div class="g2 grow">
+    <div class="card" style="display:flex;flex-direction:column;justify-content:space-between">
+      <div><p class="eyebrow">Nunito · SIL OFL 1.1</p><div class="aa">Aa</div></div>
+      <div>
+        <p style="font-size:15pt;font-weight:400">Regular — Exploras la idea con la IA.</p>
+        <p style="font-size:15pt;font-weight:600">SemiBold — relevo, el nombre</p>
+        <p style="font-size:15pt;font-weight:700">Bold — Deja de cuidar al agente.</p>
+        <p class="small mut" style="margin-top:3mm">La letra del nombre y de todo el texto: la página suena como el logo. Redonda como los extremos del trazo.</p>
+      </div>
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;justify-content:space-between">
+      <div><p class="eyebrow">IBM Plex Mono · SIL OFL 1.1</p><div class="aa mono" style="font-weight:500;font-size:104pt">Aa</div></div>
+      <div>
+        <p class="mono cmd" style="font-size:13pt"><i>/relevo:</i><b>think</b></p>
+        <p class="mono" style="font-size:13pt">$ claude plugin install relevo@relevo</p>
+        <p class="small mut" style="margin-top:3mm">Solo para lo que se teclea o se copia: código, comandos, rutas. Nunca en texto corrido ni en títulos.</p>
+      </div>
+    </div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>6</span></div>
+</section>
+
+<!-- 7 ESCALA -->
+<section class="pg">
+  <div class="head"><p class="eyebrow">Tipografía</p><h2>La escala</h2></div>
+  <div class="g2 grow" style="grid-template-columns:1.6fr 1fr">
+    <div class="scale">
+      <div><span class="k">Titular · 56 / 34 px · 700</span><span style="font-size:30pt;font-weight:700;line-height:1">Empieza a entregar</span></div>
+      <div><span class="k">Sección · 30 / 24 px · 700</span><span style="font-size:19pt;font-weight:700">Un relevo entre tú y tus agentes</span></div>
+      <div><span class="k">Tarjeta · 19 px · 700</span><span style="font-size:13pt;font-weight:700">Los agentes entregan</span></div>
+      <div><span class="k">Entradilla · 20 / 18 px</span><span style="font-size:13pt;color:var(--muted)">Mientras revisas uno, ya se construye el siguiente.</span></div>
+      <div><span class="k">Texto · 17 px · 1,55</span><span style="font-size:11pt">Pruebas lo construido, pides correcciones o apruebas.</span></div>
+      <div><span class="k">Eyebrow · 13 px · 700 · +0,12em</span><span class="eyebrow" style="margin:0">Cómo funciona</span></div>
+      <div><span class="k">Código · 14 px · Plex</span><span class="mono" style="font-size:10pt">claude plugin install relevo@relevo</span></div>
+    </div>
+    <div>
+      <h3>Comandos</h3>
+      <p class="mono cmd" style="font-size:16pt;margin:2mm 0 3mm"><i>/relevo:</i><b>review</b></p>
+      <p class="small">El prefijo en muted, la palabra en negrita. Lo que no es comando (<b>feature</b>, <b>relevo</b>) va solo en negrita.</p>
+      <h3 style="margin-top:7mm">Títulos</h3>
+      <p class="small">En frase normal: "Tú piensas". Las mayúsculas espaciadas son solo para el eyebrow, en Nunito, nunca en monoespaciada.</p>
+      <h3 style="margin-top:7mm">Servidas desde el sitio</h3>
+      <p class="small">Las dos letras van dentro del sitio: ninguna página pide nada a otro dominio.</p>
+    </div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>7</span></div>
+</section>
+
+<!-- 8 ESPACIO -->
+<section class="pg">
+  <div class="head"><p class="eyebrow">Espacio y medidas</p><h2>Todo en pasos de cuatro</h2></div>
+  <div class="g2 grow">
+    <div>
+      <div class="sp"><span class="mut">4</span><div class="bar" style="width:4mm"></div></div>
+      <div class="sp"><span class="mut">8</span><div class="bar" style="width:8mm"></div></div>
+      <div class="sp"><span class="mut">12</span><div class="bar" style="width:12mm"></div></div>
+      <div class="sp"><span class="mut">16</span><div class="bar" style="width:16mm"></div></div>
+      <div class="sp"><span class="mut">24</span><div class="bar" style="width:24mm"></div></div>
+      <div class="sp"><span class="mut">32</span><div class="bar" style="width:32mm"></div></div>
+      <div class="sp"><span class="mut">48</span><div class="bar" style="width:48mm"></div></div>
+      <div class="sp"><span class="mut">72</span><div class="bar" style="width:72mm"></div></div>
+      <p class="anno">px. Nada fuera de la escala. 72 separa secciones en escritorio, 48 en móvil.</p>
+    </div>
+    <div class="g2" style="gap:5mm;align-content:start">
+      <div class="card"><p class="num">980</p><p class="small mut">px de ancho máximo de la landing</p></div>
+      <div class="card"><p class="num">70</p><p class="small mut">caracteres por línea en las docs</p></div>
+      <div class="card"><p class="num">20<span style="font-size:20pt"> / 14</span></p><p class="small mut">px de radio: tarjetas / tiles y código</p></div>
+      <div class="card"><p class="num">44</p><p class="small mut">px de alto del botón; nada tocable bajo 24</p></div>
+      <div class="card" style="grid-column:span 2"><p class="small"><b>Cortes:</b> 4 columnas de pasos en escritorio, 2 por debajo de 860 px, 1 por debajo de 600 px. Las docs esconden el índice derecho a ancho medio.</p></div>
+    </div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>8</span></div>
+</section>
+
+<!-- 9 ICONOS -->
+<section class="pg">
+  <div class="head"><p class="eyebrow">Iconos de estado</p><h2>Un dibujo por paso del flujo</h2></div>
+  <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3.5mm">
+    <div><div class="tile" style="height:62mm"><img src="../states/relevo-state-init-black.svg" style="width:34mm"></div><p class="small" style="margin-top:2mm"><b>init</b><br><span class="mut">preparas el repo</span></p></div>
+    <div><div class="tile" style="height:62mm"><img src="../states/relevo-state-feature-black.svg" style="width:34mm"></div><p class="small" style="margin-top:2mm"><b>feature</b><br><span class="mut">el motivo</span></p></div>
+    <div><div class="tile" style="height:62mm"><img src="../states/relevo-state-think-black.svg" style="width:34mm"></div><p class="small" style="margin-top:2mm"><b>think</b><br><span class="mut">lleno · persona</span></p></div>
+    <div><div class="tile" style="height:62mm"><img src="../states/relevo-state-issue-black.svg" style="width:34mm"></div><p class="small" style="margin-top:2mm"><b>issue</b><br><span class="mut">entra el issue</span></p></div>
+    <div><div class="tile" style="height:62mm"><img src="../states/relevo-state-go-black.svg" style="width:34mm"></div><p class="small" style="margin-top:2mm"><b>go</b><br><span class="mut">vacío · agentes</span></p></div>
+    <div><div class="tile" style="height:62mm"><img src="../states/relevo-state-review-black.svg" style="width:34mm"></div><p class="small" style="margin-top:2mm"><b>review</b><br><span class="mut">lleno · persona</span></p></div>
+    <div><div class="tile" style="height:62mm"><img src="../states/relevo-state-ship-black.svg" style="width:34mm"></div><p class="small" style="margin-top:2mm"><b>ship</b><br><span class="mut">sale la feature</span></p></div>
+  </div>
+  <div class="g3" style="margin-top:8mm">
+    <div><h3>Tamaños</h3><p class="small">80 px dentro de un tile en escritorio, 64 px en móvil. En una leyenda, junto a su texto, 22 px.</p></div>
+    <div><h3>Siempre en su tile</h3><p class="small">El icono va centrado en un tile de papel con borde line y radio 14. Nunca suelto sobre un fondo de color.</p></div>
+    <div><h3>Con nombre</h3><p class="small">Cada icono lleva su texto al lado o un nombre accesible. El dibujo solo no basta.</p></div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>9</span></div>
+</section>
+
+<!-- 10 COMPONENTES -->
+<section class="pg">
+  <div class="head"><p class="eyebrow">Componentes</p><h2>Pocos, y todos de tinta</h2></div>
+  <div class="g3 grow" style="align-content:start">
+    <div class="card"><p class="eyebrow">Botones</p><div style="display:flex;gap:3mm;flex-wrap:wrap"><span class="btn solid">Instalar</span><span class="btn">Leer la guía</span></div><p class="anno">Píldora, 44 px, Nunito Bold. Uno sólido por pantalla: la acción principal. El resto, contorno.</p></div>
+    <div class="card"><p class="eyebrow">Enlace y foco</p><div style="display:flex;gap:6mm;align-items:center"><span style="text-decoration:underline;text-underline-offset:1mm;font-size:12pt">Documentación</span><span class="btn focus">Copiar</span></div><p class="anno">Enlace subrayado, nunca solo un color. Foco: contorno de tinta de 2 px a 3 px del elemento.</p></div>
+    <div class="card"><p class="eyebrow">Eyebrow</p><p class="eyebrow" style="color:var(--muted)">Cómo funciona</p><p style="font-size:16pt;font-weight:700;line-height:1.1">Un relevo entre tú y tus agentes</p><p class="anno">Encima de cada título de sección. 13 px, mayúsculas, +0,12em, muted.</p></div>
+    <div class="card" style="grid-column:span 2"><p class="eyebrow">Bloque de código</p><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2.5mm"><b class="small">En tu terminal</b><span class="btn" style="height:8mm;font-size:9pt;padding:0 4mm">Copiar</span></div><div class="code"><span class="mut">$ </span>claude plugin marketplace add elalfner/relevo --sparse .claude-plugin
+<span class="mut">$ </span>claude plugin install relevo@relevo</div><p class="anno">Soft, borde line, radio 14. "Copiar" solo aparece con JavaScript; si falla, dice "Selecciona y copia". Lo largo hace scroll dentro de la caja.</p></div>
+    <div class="card"><p class="eyebrow">Tarjeta de paso</p><div class="tile" style="height:22mm"><img src="../states/relevo-state-review-black.svg" style="width:15mm"></div><p style="font-weight:700;margin-top:2.5mm">Tú decides</p><p class="small mut">Pruebas lo construido.</p><p class="mono cmd small"><i>/relevo:</i><b>review</b></p></div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>10</span></div>
+</section>
+
+<!-- 11 LANDING -->
+<section class="pg">
+  <div class="head" style="margin-bottom:5mm"><p class="eyebrow">La landing</p><h2>Primero instalar. Después, todo lo demás.</h2></div>
+  <div style="display:flex;gap:6mm;align-items:flex-start">
+    <img src="ld-top.png" class="shot" style="height:110mm">
+    <img src="ld-bot.png" class="shot" style="height:110mm">
+  </div>
+  <div class="g4" style="grid-template-columns:repeat(5,1fr);gap:5mm;margin-top:5mm">
+    <p class="small"><b>1 Hero.</b> <span class="mut">Titular a la izquierda; a la derecha, instalar: dos líneas, un solo Copiar y el prompt para el agente.</span></p>
+    <p class="small"><b>2 Los comandos.</b> <span class="mut">La leyenda del testigo una vez y los siete comandos, cada uno con su icono.</span></p>
+    <p class="small"><b>3 Míralo en acción.</b> <span class="mut">La demo del README como terminal real, en el idioma de la página. Dice que es simulada.</span></p>
+    <p class="small"><b>4 En uso real.</b> <span class="mut">Tres cifras en columnas iguales. La prueba, después de enseñar.</span></p>
+    <p class="small"><b>5 Pie.</b> <span class="mut">El logo grande, que se anima una vez al llegar; el estado antes de la 1.0 y los enlaces.</span></p>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>11</span></div>
+</section>
+
+<!-- 12 LANDING MOVIL -->
+<section class="pg">
+  <div class="head" style="margin-bottom:5mm"><p class="eyebrow">La landing</p><h2>En el teléfono, una sola columna</h2></div>
+  <div class="g2 grow" style="grid-template-columns:auto 1fr;gap:10mm;align-items:start">
+    <div style="display:flex;gap:4mm"><img src="lm-0.png" class="shot" style="height:140mm"><img src="lm-1.png" class="shot" style="height:140mm"><img src="lm-2.png" class="shot" style="height:140mm"></div>
+    <div style="padding-top:2mm">
+      <ul class="small">
+        <li>El mismo orden que en escritorio: instalar sigue arriba, antes que cualquier explicación.</li>
+        <li>El comando largo hace scroll dentro de su caja. La página nunca se ensancha.</li>
+        <li>En los comandos, la descripción baja debajo del nombre y el icono ocupa las dos líneas.</li>
+        <li>La demo cambia sus pestañas por 1, 2 y 3; el nombre completo sigue en la etiqueta para lectores de pantalla.</li>
+        <li>El polvo se queda quieto: en táctil no hay cursor que seguir.</li>
+        <li>Nada tocable bajo 24 px: Copiar mide 36 px de alto y las pestañas, 32.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>12</span></div>
+</section>
+
+<!-- 13 OSCURO -->
+<section class="pg dark">
+  <div class="head" style="margin-bottom:5mm"><p class="eyebrow">Tema oscuro</p><h2>El mismo sitio, al revés</h2></div>
+  <div class="g2 grow" style="grid-template-columns:1.4fr 1fr;gap:8mm">
+    <div style="overflow:hidden;border-radius:4mm;border:1px solid var(--dline);align-self:start;height:140mm"><img src="ldark-top.png" style="width:100%;display:block"></div>
+    <div>
+      <ul class="small">
+        <li>Sigue al sistema. No hay botón para cambiarlo.</li>
+        <li>Tinta #F3F3F0 sobre papel #0D0D0D; muted #9B9B96, line #262625, soft #161615.</li>
+        <li>Cada logo e ilustración tiene su versión blanca. Dibujados con currentColor, cambian solos.</li>
+        <li>Lleno sigue siendo "tienes el testigo": el círculo se rellena de papel.</li>
+      </ul>
+      <div style="display:flex;gap:8mm;margin-top:8mm"><img src="../states/relevo-state-think-white.svg" style="width:24mm"><img src="../states/relevo-state-go-white.svg" style="width:24mm"><img src="../states/relevo-state-review-white.svg" style="width:24mm"></div>
+    </div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>13</span></div>
+</section>
+
+<!-- 14 LAS DOCS -->
+<section class="pg">
+  <div class="head" style="margin-bottom:5mm"><p class="eyebrow">Las docs</p><h2>Tres columnas, y la página actual lleva el testigo</h2></div>
+  <div class="g2 grow" style="grid-template-columns:auto 1fr;gap:9mm;align-items:start">
+    <img src="dd-top.png" class="shot" style="height:140mm">
+    <div style="padding-top:1mm">
+      <ul class="small">
+        <li><b>Menú, contenido y "En esta página".</b> <span class="mut">El menú sigue un solo manifiesto, en grupos: Empezar, Entender y Referencia. Las páginas que solo están en inglés van aparte, "En GitHub", con su flecha de salida.</span></li>
+        <li><b>El testigo.</b> <span class="mut">La página actual tiene fondo suave y negrita, como la fila de la landing. Nunca una raya.</span></li>
+        <li><b>El encabezado de la landing,</b> <span class="mut">más el buscador: una píldora con Ctrl K.</span></li>
+        <li><b>Título y Copiar Markdown</b> <span class="mut">en la misma línea; arriba, el grupo como eyebrow.</span></li>
+        <li><b>Código.</b> <span class="mut">Bloques en soft, radio 14 y Copiar en su propia columna: el código nunca pasa debajo del botón. En el texto, mono sobre soft con radio 6.</span></li>
+        <li><b>Tablas</b> <span class="mut">sin caja: cabecera como eyebrow, líneas finas y la primera columna en mono.</span></li>
+        <li><b>Al final,</b> <span class="mut">anterior y siguiente en tarjetas de radio 20, y "Editar esta página en GitHub".</span></li>
+        <li><b>Nada se mueve</b> <span class="mut">y no hay polvo: las docs son para leer.</span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>14</span></div>
+</section>
+
+<!-- 15 LAS DOCS: BUSCAR Y TELEFONO -->
+<section class="pg">
+  <div class="head" style="margin-bottom:5mm"><p class="eyebrow">Las docs</p><h2>Buscar, y leer en el teléfono</h2></div>
+  <div class="g2 grow" style="grid-template-columns:1fr auto;gap:9mm;align-items:start">
+    <div>
+      <img src="ds-search.png" class="shot" style="width:100%">
+      <ul class="small" style="margin-top:5mm">
+        <li><b>Ctrl K abre el buscador</b> <span class="mut">sobre la página atenuada. Resultados por página; la coincidencia en negrita y subrayada, sin color. El elegido, en soft.</span></li>
+        <li><b>En tableta</b> <span class="mut">no hay índice derecho: menú y contenido.</span></li>
+        <li><b>Sin JavaScript</b> <span class="mut">se lee completa, sin buscador ni botones de copiar.</span></li>
+      </ul>
+    </div>
+    <div>
+      <div style="display:flex;gap:4mm"><img src="dm-0.png" class="shot" style="height:118mm"><img src="dm-menu.png" class="shot" style="height:118mm"></div>
+      <ul class="small" style="margin-top:4mm;max-width:108mm">
+        <li><span class="mut">El menú va tras un botón; el índice se despliega arriba.</span></li>
+        <li><span class="mut">La tabla y el código se desplazan de lado; la página nunca se ensancha. Botones de 44 px.</span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>15</span></div>
+</section>
+
+<!-- 16 MOVIMIENTO Y ACCESIBILIDAD -->
+<section class="pg">
+  <div class="head" style="margin-bottom:6mm"><p class="eyebrow">Movimiento y accesibilidad</p><h2>Lo que se mueve, cuenta algo. Todo se puede leer.</h2></div>
+  <div class="g2" style="align-items:start;font-size:10.5pt;gap:6mm">
+    <div class="card">
+      <h3 style="font-size:14pt;margin-bottom:3mm">Movimiento</h3>
+      <ul>
+        <li><b>Entrada.</b> Las palabras del titular suben una vez (0,7 s, cada una 80 ms después de la anterior).</li>
+        <li><b>Instalar.</b> El comando se escribe solo una vez; luego parpadea el cursor.</li>
+        <li><b>El testigo.</b> Un resaltado recorre los siete comandos una sola vez al cargar, 0,7 s por fila.</li>
+        <li><b>La demo.</b> Se escribe sola al llegar a ella; se pausa y salta de escena.</li>
+        <li><b>El polvo.</b> La firma del sitio: la página siguiente. Se queda quieto 5 s después de que el mouse se detiene.</li>
+        <li><b>El logo.</b> La animación oficial, una sola vez, en el pie, al llegar al final.</li>
+        <li><b>Nunca se mueven:</b> el logo del encabezado, los iconos de estado y el texto. Sin transiciones al pasar el ratón.</li>
+        <li>Con "reducir movimiento", todo aparece en su estado final.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="font-size:14pt;margin-bottom:3mm">Accesibilidad</h3>
+      <ul>
+        <li>Texto a 4,5:1 o más; bordes de controles a 3:1 o más.</li>
+        <li>Nada tocable bajo 24 × 24 px.</li>
+        <li>Foco visible en todo lo que se alcanza con el teclado.</li>
+        <li>La página se lee entera sin JavaScript: faltan el buscador, Copiar, el polvo y los botones de la demo; sus tres escenas se leen completas.</li>
+        <li>Nada se mueve solo más de 5 s, salvo la demo, que tiene pausa. Lo que responde al cursor lo mueve la persona.</li>
+        <li>El polvo es decoración: los lectores de pantalla lo ignoran y no recibe clics.</li>
+        <li>Ningún significado depende del color.</li>
+      </ul>
+    </div>
+  </div>
+  <p class="eyebrow" style="margin-top:5mm">Pares de contraste</p>
+  <div class="g4">
+    <div class="tile" style="height:22mm;background:#fff;flex-direction:column;display:flex"><span style="font-size:18pt;font-weight:700;color:#0b0b0b">Aa</span><span class="small mut">tinta / papel · 19,7:1</span></div>
+    <div class="tile" style="height:22mm;background:#fff;flex-direction:column;display:flex"><span style="font-size:18pt;font-weight:700;color:#6d6d6a">Aa</span><span class="small mut">muted / papel · 5,2:1</span></div>
+    <div class="tile" style="height:22mm;background:#f5f5f3;flex-direction:column;display:flex"><span style="font-size:18pt;font-weight:700;color:#6d6d6a">Aa</span><span class="small mut">muted / soft · 4,8:1</span></div>
+    <div class="tile" style="height:22mm;background:#0d0d0d;border-color:#262625;flex-direction:column;display:flex"><span style="font-size:18pt;font-weight:700;color:#9b9b96">Aa</span><span class="small" style="color:#9b9b96">muted / papel oscuro · 7:1</span></div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>16</span></div>
+</section>
+
+<!-- 15 LA FIRMA -->
+<section class="pg">
+  <div class="head" style="margin-bottom:6mm"><p class="eyebrow">La firma</p><h2>Polvo en ondas</h2></div>
+  <div class="g2 grow" style="grid-template-columns:150mm 1fr;gap:9mm">
+    <div>
+      <div style="position:relative"><img src="dust-rest.png" class="shot" style="width:150mm"></div>
+      <p class="anno">Al doble de tamaño. En reposo: las motas se juntan en curvas largas que ondulan despacio, con polvo suelto alrededor.</p>
+      <div style="position:relative;margin-top:5mm"><img src="dust-move.png" class="shot" style="width:150mm">
+        <svg viewBox="0 0 12 18" style="position:absolute;left:39.2%;top:33.3%;width:3.6mm" aria-hidden="true"><path d="M1 1v14l3.6-3.4 2.4 5.4 2.4-1-2.4-5.3H12z" fill="#0b0b0b" stroke="#fff" stroke-width="1"/></svg></div>
+      <p class="anno">Con el cursor: la onda se aparta con inercia y vuelve a su sitio cuando el cursor se va.</p>
+    </div>
+    <div class="small">
+      <h3>Qué es</h3>
+      <p>Solo tinta sobre papel. Sin color, sin figuras, sin el logo. Es lo que hace que alguien reconozca el sitio sin leer el nombre.</p>
+      <h3 style="margin-top:4mm">Cómo se porta</h3>
+      <ul><li>El cursor aparta las motas, oscurece las cercanas y deja ondas que se abren.</li><li>Detrás del texto baja al 20 %: nunca compite con la lectura.</li><li>Solo en la portada. Las docs no lo cargan.</li></ul>
+      <h3 style="margin-top:4mm">Límites</h3>
+      <ul><li>Script de 4 KB como máximo, sin dependencias.</li><li>Hasta 5 000 motas y resolución hasta 2×.</li><li>Quieto en táctil y con "reducir movimiento".</li><li>5 s después de que el mouse se detiene, las ondas se quedan quietas.</li><li>Se pausa fuera de pantalla y con la pestaña oculta.</li><li>Se congela si baja de 40 cuadros por segundo durante 2 s.</li></ul>
+      <img src="dust-dark.png" class="shot" style="width:100%;margin-top:4mm;border-color:var(--dline)">
+      <p class="anno">En oscuro, la misma onda con la tinta clara.</p>
+    </div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>17</span></div>
+</section>
+
+<!-- 15 QUE NO HACER -->
+<section class="pg">
+  <div class="head"><p class="eyebrow">Qué no hacer</p><h2>Ocho maneras de convertirlo en otro sitio</h2></div>
+  <div class="g4" style="row-gap:6mm">
+    <figure class="dont" style="margin:0"><div class="tile"><span class="btn" style="background:#2f6fed;border-color:#2f6fed;color:#fff">Instalar</span></div><span class="x">✕</span><figcaption class="small mut" style="margin-top:2mm">Un color de acento, aunque sea en un botón</figcaption></figure>
+    <figure class="dont" style="margin:0"><div class="tile"><span style="color:#c8c8c4;font-size:12pt">Texto en gris claro</span></div><span class="x">✕</span><figcaption class="small mut" style="margin-top:2mm">Texto en line o soft: no se lee</figcaption></figure>
+    <figure class="dont" style="margin:0"><div class="tile"><span class="mono" style="font-size:9pt;letter-spacing:.16em;font-weight:700">SYNOPSIS&nbsp;&nbsp;FIG. 1</span></div><span class="x">✕</span><figcaption class="small mut" style="margin-top:2mm">Etiquetas mono en mayúsculas o "FIG. 1": son la firma de otras marcas</figcaption></figure>
+    <figure class="dont" style="margin:0"><div class="tile"><img src="../states/relevo-state-review-black.svg" style="width:20mm;transform:scaleX(1)"><span style="position:absolute;bottom:13mm;font-size:8pt" class="mut">"Los agentes entregan"</span></div><span class="x">✕</span><figcaption class="small mut" style="margin-top:2mm">Un icono lleno para un paso de los agentes</figcaption></figure>
+    <figure class="dont" style="margin:0"><div class="tile"><p class="mono" style="font-size:9pt;padding:0 3mm">Exploras la idea con la IA y apruebas el issue antes de que exista código.</p></div><span class="x">✕</span><figcaption class="small mut" style="margin-top:2mm">Monoespaciada en texto corrido</figcaption></figure>
+    <figure class="dont" style="margin:0"><div class="tile"><span class="btn solid" style="box-shadow:3mm 3mm 4mm rgba(0,0,0,.35)">Instalar</span></div><span class="x">✕</span><figcaption class="small mut" style="margin-top:2mm">Sombras, degradados o brillos</figcaption></figure>
+    <figure class="dont" style="margin:0"><div class="tile" style="flex-direction:column;display:flex;gap:0"><img src="../states/relevo-state-think-black.svg" style="width:12mm"><div style="width:.6mm;height:10mm;background:#0b0b0b"></div><img src="../states/relevo-state-go-black.svg" style="width:12mm"></div><span class="x">✕</span><figcaption class="small mut" style="margin-top:2mm">Líneas de tiempo o conectores: el flujo va de izquierda a derecha</figcaption></figure>
+    <figure class="dont" style="margin:0"><div class="tile"><span class="small">fonts.googleapis.com</span></div><span class="x">✕</span><figcaption class="small mut" style="margin-top:2mm">Cargar letras, imágenes o scripts de otro dominio</figcaption></figure>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>18</span></div>
+</section>
+
+<!-- 16 TOKENS -->
+<section class="pg">
+  <div class="head"><p class="eyebrow">Tokens</p><h2>Para quien construye</h2></div>
+  <div class="g2 grow" style="grid-template-columns:1.3fr 1fr">
+    <div class="code" style="font-size:8.6pt;line-height:1.6;align-self:start">:root {
+  --relevo-ink: #0b0b0b;
+  --relevo-paper: #ffffff;
+  --relevo-muted: #6d6d6a;
+  --relevo-line: #e6e6e3;
+  --relevo-soft: #f5f5f3;
+  --relevo-font-sans: "Nunito", system-ui, sans-serif;
+  --relevo-font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --relevo-radius-card: 20px;
+  --relevo-radius-tile: 14px;
+  --relevo-ease: cubic-bezier(.2, .7, .2, 1);
+  --relevo-enter: 700ms;      /* cada palabra, +80ms */
+  --relevo-type: 1100ms;      /* comando de instalar */
+  --relevo-baton-step: 700ms;  /* una sola vuelta */
+  --relevo-idle: 5s;          /* nada se mueve solo más */
+  --relevo-dust-under-text: .2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --relevo-ink: #f3f3f0;
+    --relevo-paper: #0d0d0d;
+    --relevo-muted: #9b9b96;
+    --relevo-line: #262625;
+    --relevo-soft: #161615;
+  }
+}</div>
+    <div>
+      <h3>De dónde salen</h3>
+      <p class="small">Color, radios, botón y eyebrow: de la guía de uso interactiva, docs/brand/guia-de-uso.html. Plex Mono y la escala: del acuerdo del sitio.</p>
+      <h3 style="margin-top:6mm">Espacio</h3>
+      <p class="small mono">4 · 8 · 12 · 16 · 24 · 32 · 48 · 72</p>
+      <h3 style="margin-top:6mm">Cortes</h3>
+      <p class="small">860 px (2 columnas) · 600 px (1 columna)</p>
+      <h3 style="margin-top:6mm">La demo</h3>
+      <p class="small">Una letra cada 40 ms, una línea cada 650 ms, 4 s entre escenas y 8 s al final. El texto sale del guion de docs/brand/demo.</p>
+    </div>
+  </div>
+  <div class="run"><span>relevo · Relevo en la web</span><span>19</span></div>
+</section>
+
+<!-- CONTRAPORTADA -->
+<section class="pg dark" style="justify-content:center;align-items:center;text-align:center">
+  <img src="../svg/relevo-mark-white.svg" style="width:70mm">
+  <p style="margin-top:10mm;font-size:16pt;font-weight:700">El issue entra, la feature sale.</p>
+  <p class="small" style="color:var(--dmuted);margin-top:2mm">Relevo en la web · Guía de identidad · v1</p>
+</section>
+
+</body>
+</html>

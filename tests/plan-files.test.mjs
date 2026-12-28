@@ -55,7 +55,18 @@ test('an issue that is not approved, was edited after ready, or is closed does n
   const c = issue(p, 'C');
   p.tracker.issueClose(c);
   assert.equal(one(p, c).reason, 'the issue is closed');
-  assert.match(one(p, 99).reason, /there is no issue 99/);
+  rmSync(p.dir, { recursive: true });
+});
+
+test('Scenario: An issue that does not exist - a files project skips it with the line of the recovery, in the language of the repository', () => {
+  const p = project();
+  for (const [language, line] of [['en', '#99: there is no such issue (no .relevo/issues/99.md)'], ['es', '#99: no existe ese issue (no hay .relevo/issues/99.md)']]) {
+    for (const flags of [{}, { retry: true }, { resume: true }]) {
+      const d = one(p, 99, { ...flags, config: { ...p.config, language } });
+      assert.deepEqual([d.action, d.reason], ['skip', line], `${language} ${Object.keys(flags)}`);
+    }
+  }
+  assert.equal(one(p, 0).reason, 'there is no issue 0: no .relevo/issues/0.md');
   rmSync(p.dir, { recursive: true });
 });
 
@@ -98,9 +109,10 @@ test('a failed build is retried only with --retry and when it left no branch', (
   const p = project();
   const n = issue(p);
   p.tracker.stateSet(n, { add: ['relevo:build-failed'], remove: ['relevo:ready'] });
-  assert.match(one(p, n).reason, /--retry/);
+  assert.equal(one(p, n).action, 'skip', 'with no recovery read nothing is guessed');
+  assert.equal(one(p, n, { recovery: { issue: n, kind: 'rebuild', command: `/relevo:go ${n}`, line: 'x' } }).action, 'start');
   assert.equal(one(p, n, { retry: true }).action, 'start');
-  assert.match(one(p, n, { retry: true, hasBranch: () => true }).reason, /fix/);
+  assert.equal(one(p, n, { retry: true, hasBranch: () => true }).action, 'start', 'go-plan asks before the branch is deleted');
   rmSync(p.dir, { recursive: true });
 });
 
@@ -130,12 +142,12 @@ test('--resume continues a failed build whose branch the check accepts, and refu
   assert.ok(started.labels.remove.includes('relevo:build-failed'));
   const none = planFiles({ config: p.config, tracker: p.tracker, only: n, resume: true, hasBranch: () => false, resumeCheck: resumable }).decisions[0];
   assert.equal(none.action, 'skip');
-  assert.match(none.reason, /nothing to continue.*--retry/);
+  assert.match(none.reason, /nothing to continue/);
   const refused = planFiles({ config: p.config, tracker: p.tracker, only: n, resume: true, hasBranch: () => true, resumeCheck: () => ({ state: 'existing', reason: 'the text of the issue changed since the last checkpoint' }) }).decisions[0];
   assert.equal(refused.action, 'skip');
   assert.match(refused.reason, /cannot be resumed.*text of the issue changed/);
   const withoutFlag = planFiles({ config: p.config, tracker: p.tracker, only: n, hasBranch: () => true, resumeCheck: resumable }).decisions[0];
-  assert.match(withoutFlag.reason, /--retry|fix/, 'without the flag a failed build is as before');
+  assert.equal(withoutFlag.action, 'skip', 'without the flag and without a recovery nothing is built');
   rmSync(p.dir, { recursive: true });
 });
 
@@ -150,5 +162,23 @@ test('--resume after a stall needs a limit higher than the recorded one', () => 
   assert.match(same.reason, /finished no task.*limits\.run_max_turns/);
   const raised = planFiles({ ...input, stalled: () => ({ turns: limits.run_max_turns, minutes: limits.run_max_minutes - 5, cost: limits.run_max_cost }) }).decisions[0];
   assert.equal(raised.action, 'start');
+  rmSync(p.dir, { recursive: true });
+});
+
+test('Scenario: Resume in a files project on an issue that is not build-failed', () => {
+  const p = project();
+  const resume = { resume: true, hasBranch: () => true, resumeCheck: () => ({ state: 'resume', reason: null }) };
+  for (const label of ['built', 'in-review', 'ready', 'needs-spec']) {
+    const n = issue(p, label, BODY, false);
+    p.tracker.stateSet(n, { add: [`relevo:${label}`] });
+    const d = one(p, n, resume);
+    assert.deepEqual([d.action, d.reason], ['skip', 'only an open issue labelled build-failed can be resumed'], label);
+    assert.deepEqual(d.labels, { add: [], remove: [] }, label);
+  }
+  const n = issue(p, 'Corrections', BODY, false);
+  p.tracker.stateSet(n, { add: ['relevo:changes-requested'] });
+  const recovery = { issue: n, kind: 'fix', command: `/relevo:fix ${n}`, line: `run /relevo:fix ${n}` };
+  const d = one(p, n, { ...resume, recovery });
+  assert.deepEqual([d.action, d.reason, d.command], ['skip', recovery.line, recovery.command]);
   rmSync(p.dir, { recursive: true });
 });

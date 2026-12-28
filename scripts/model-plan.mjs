@@ -18,7 +18,7 @@ import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { QA_LENSES, loadConfig } from './lib/config.mjs';
 import { configPlan, escalateDev, planModels } from './lib/model-plan.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 
 const escalating = process.argv[2] === 'escalate';
 
@@ -26,6 +26,8 @@ const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
   return i === -1 ? undefined : process.argv[i + 1];
 };
+
+neverFails((why) => console.log(JSON.stringify(escalating ? { model: arg('from') ?? '', escalated: false, why } : { failed: true, reason: why })));
 
 function emit(plan) {
   console.log(JSON.stringify(plan));

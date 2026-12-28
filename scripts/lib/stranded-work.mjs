@@ -10,12 +10,13 @@
 //
 // `git(args) -> stdout` is bound to the worktree and injected so the logic can be tested; it throws when git fails.
 
-import { dirname } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { commitChange } from './commit-change.mjs';
 import { changedPaths } from './rescue-work.mjs';
 import { changedSince, loadBaseline } from './tree-baseline.mjs';
 import { isOwnCommit, wipSubject } from './wip-commit.mjs';
-import { stateDir, worktreePath } from './worktree-path.mjs';
+import { WORKTREES_FOLDER, placeIn, stateOf, worktreePath } from './worktree-path.mjs';
 
 const REF = /^[A-Za-z0-9._/-]+$/;
 
@@ -25,10 +26,53 @@ export function mainRoot(git) {
   return dirname(common);
 }
 
-/** The kept worktree of an issue: its path, or null when there is none. */
-export function keptWorktree({ root, issue, exists }) {
-  const path = worktreePath(root, issue);
-  return exists(path) ? path : null;
+/** The folder that names `path` as the worktree of the issue (`worktreePath` of it is `path`), or null when `path` is not one. Pure. */
+export function rootOfWorktree(path, issue) {
+  const name = basename(path);
+  const suffix = `-${issue}`;
+  if (basename(dirname(path)) !== WORKTREES_FOLDER || !name.endsWith(suffix) || name === suffix) return null;
+  return join(dirname(dirname(path)), name.slice(0, -suffix.length));
+}
+
+const sameFolder = (one, other) => {
+  try {
+    return realpathSync.native(one) === realpathSync.native(other);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * `rootOfWorktree` for a worktree that is there: the folder that named it when its state folder was written, which a link does
+ * not change, while that folder still leads to it; else the one its path gives.
+ */
+export function homeOf(path, issue) {
+  const place = placeIn(path);
+  const written = place && rootOfWorktree(join(dirname(dirname(place)), basename(place)), issue);
+  return written && sameFolder(worktreePath(written, issue), path) ? written : rootOfWorktree(path, issue);
+}
+
+/**
+ * The kept worktree of an issue, seen from any folder of the repository (`git` runs there): { worktree, root }, or null. `root` is
+ * the folder that names it, where `go-local` ran: not the parent of the common git folder when that was a linked worktree or a
+ * submodule, or with `--separate-git-dir`. Inside the worktree of the issue it is that one; else the one made from this folder, else
+ * the one of the main checkout, and else one that git lists, made from another linked worktree. Every caller that looks for the
+ * worktree of an issue asks here, so that they agree. Throws when git cannot be read.
+ */
+export function keptWorktree({ git, issue, exists }) {
+  const top = git(['rev-parse', '--show-toplevel']).trim();
+  const inside = homeOf(top, issue);
+  if (inside) return { worktree: worktreePath(inside, issue), root: inside };
+  for (const root of [top, mainRoot(git)]) {
+    const worktree = worktreePath(root, issue);
+    if (exists(worktree)) return { worktree, root };
+  }
+  for (const line of String(git(['worktree', 'list', '--porcelain'])).split('\n')) {
+    const path = line.startsWith('worktree ') ? line.slice('worktree '.length) : null;
+    const root = path ? homeOf(path, issue) : null;
+    if (root && exists(path)) return { worktree: worktreePath(root, issue), root };
+  }
+  return null;
 }
 
 const none = { state: 'none' };
@@ -38,21 +82,21 @@ const refuse = (message, extra = {}) => ({ state: 'refuse', message, ...extra })
 function refusalFor({ issue, violations, findings }) {
   const hard = violations.find((v) => v.tier === 'hard');
   if (hard) {
-    return refuse(`#${issue} cannot be resumed: the stranded work includes the protected path ${hard.path} (${hard.rule}), which no run may change and no Allow-paths: line allows. A person makes that edit on the base branch and reverts the change in the worktree before running /relevo:go ${issue} --resume again. Nothing was changed`, { path: hard.path, reason: 'protected path' });
+    return refuse(`#${issue} cannot be resumed: the stranded work includes the protected path ${hard.path} (${hard.rule}), which no run may change and no Allow-paths: line allows. A person makes that edit on the base branch and reverts the change in the worktree before running /relevo:go ${issue} again. Nothing was changed`, { path: hard.path, reason: 'protected path' });
   }
   const restricted = violations.find((v) => v.tier === 'restricted');
   if (restricted) {
-    return refuse(`#${issue} cannot be resumed: the stranded work includes the restricted file ${restricted.path}. Such a file is never adopted: remove it from the worktree and run /relevo:go ${issue} --resume again. The worktree was left as it is`, { path: restricted.path, reason: 'restricted file' });
+    return refuse(`#${issue} cannot be resumed: the stranded work includes the restricted file ${restricted.path}. Such a file is never adopted: remove it from the worktree and run /relevo:go ${issue} again. The worktree was left as it is`, { path: restricted.path, reason: 'restricted file' });
   }
   const finding = findings[0];
   if (finding) {
     const what = finding.kind === 'marker' ? 'a temporary marker' : 'a possible credential';
-    return refuse(`#${issue} cannot be resumed: ${finding.file ?? 'a file'}:${finding.line} holds ${what}. Such a file is never adopted: take it out of the worktree and run /relevo:go ${issue} --resume again. The worktree was left as it is`, { path: finding.file ?? null, reason: what });
+    return refuse(`#${issue} cannot be resumed: ${finding.file ?? 'a file'}:${finding.line} holds ${what}. Such a file is never adopted: take it out of the worktree and run /relevo:go ${issue} again. The worktree was left as it is`, { path: finding.file ?? null, reason: what });
   }
   const outside = violations.filter((v) => v.tier === 'scope' || v.tier === 'soft');
   if (outside.length > 0) {
     const lines = outside.map((v) => `Allow-paths: ${v.path}`);
-    return refuse(`#${issue} cannot be resumed: the stranded work includes ${outside.map((v) => v.path).join(', ')}, which the issue does not allow (${outside[0].tier === 'soft' ? 'a dependency file' : 'outside the platform'}). Add the line${lines.length > 1 ? 's' : ''} ${lines.map((l) => `\`${l}\``).join(', ')} with /relevo:issue ${issue} and run /relevo:go ${issue} --resume again. The worktree was left as it is`, { path: outside[0].path, reason: outside[0].tier === 'soft' ? 'dependency file' : 'outside the platform' });
+    return refuse(`#${issue} cannot be resumed: the stranded work includes ${outside.map((v) => v.path).join(', ')}, which the issue does not allow (${outside[0].tier === 'soft' ? 'a dependency file' : 'outside the platform'}). Add the line${lines.length > 1 ? 's' : ''} ${lines.map((l) => `\`${l}\``).join(', ')} with /relevo:issue ${issue} and run /relevo:go ${issue} again. The worktree was left as it is`, { path: outside[0].path, reason: outside[0].tier === 'soft' ? 'dependency file' : 'outside the platform' });
   }
   return refuse(`#${issue} cannot be resumed: the safe commit refused the stranded work. The worktree was left as it is`);
 }
@@ -105,5 +149,5 @@ export function assessStranded({ git, issue, base, local = false, allow = [], wi
 }
 
 /** The baseline of the build of an issue, from its state folder next to the worktrees. */
-export const baselineOf = (root, issue) => loadBaseline(stateDir(root, issue));
+export const baselineOf = (root, issue, worktree) => loadBaseline(stateOf(root, issue, worktree));
 

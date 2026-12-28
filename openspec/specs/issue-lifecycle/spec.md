@@ -103,7 +103,7 @@ Each hand-off message SHALL state what happened, what is expected of the recipie
 
 #### Scenario: Failed because the branch already exists
 - **WHEN** a run ends because the feature branch already exists on the remote
-- **THEN** the message says that the branch was not touched and gives the recovery for its content: `/relevo:fix <n>` when it holds implementation commits, or delete the remote branch and apply `ready` again when it holds only the specification
+- **THEN** the message says that the branch was not touched and gives the recovery for its content: the line of the recovery for what the branch holds, such as `/relevo:go <n> --retry` when it holds only the specification
 
 #### Scenario: Spec returned with a reason
 - **WHEN** an issue goes back to the spec writer
@@ -239,11 +239,11 @@ A `blocked` issue SHALL stay `blocked` while a `Depends-on` issue is not merged,
 - **THEN** the issue is evaluated before the non-urgent ones
 
 ### Requirement: A build-failed issue with no branch is rebuilt, not fixed
-The next-step table SHALL give `build-failed` a variant for an issue whose build left no branch on the remote. It SHALL have no command, SHALL be owned by the assignee, and its hint SHALL say that nothing was pushed, that the cause named in the comment has to be resolved first, and that the assignee then removes `relevo:build-failed` and labels the issue `relevo:ready` again. It SHALL exist in every supported language.
+The next-step table SHALL give `build-failed` a variant for an issue whose build left no branch on the remote. It SHALL have no command, SHALL be owned by the assignee, and its hint SHALL say that nothing was pushed, that the cause named in the comment has to be resolved first, and that the assignee then builds it again with `/relevo:go <n>` or by applying `relevo:go`. It SHALL exist in every supported language. In a files project, which has no remote, the text SHALL name no push and no remote, whatever else this requirement says.
 
 #### Scenario: Rebuild variant
 - **WHEN** the next step is asked for `build-failed` with the reason `rebuild`
-- **THEN** it has no command, the owner is the assignee, and the hint says to remove `relevo:build-failed` and label the issue `relevo:ready` again
+- **THEN** it has no command, the owner is the assignee, and the hint says to build it again with `/relevo:go <n>` or the `go` label
 
 #### Scenario: Spanish repository
 - **WHEN** `language` is `es` and the reason is `rebuild`
@@ -302,7 +302,7 @@ When the check before the build finds that the issue contradicts the project rul
 - **THEN** it prints the command `/relevo:issue {n}` for the spec writer and a hint that names the override decision
 
 ### Requirement: A protected path that the commit guard refused is reported as a policy
-When a run ends because the safe commit refused a protected path (`protected path in the diff`), the `build-failed` comment SHALL say that an unattended run cannot edit that path, that QA did not reject the work, and that nothing was pushed, and SHALL NOT say that QA rejected it after the retries. Its next step SHALL be the command that rewrites the issue, with a hint that a person makes the edit or the issue changes. A run that QA rejected keeps its wording.
+When a run ends because the safe commit refused a protected path (`protected path in the diff`), the `build-failed` comment SHALL say that an unattended run cannot edit that path, that QA did not reject the work, and that nothing was pushed, and SHALL NOT say that QA rejected it after the retries. Its next step SHALL be the command that rewrites the issue, with a hint that a person makes the edit or the issue changes. A run that QA rejected keeps its wording. In a files project, which has no remote, the text SHALL name no push and no remote, whatever else this requirement says.
 
 #### Scenario: The commit guard refuses the rules file
 - **WHEN** a `qa_failed` message has the reason `protected path in the diff`
@@ -454,14 +454,14 @@ A build that ends without a hand-off SHALL leave the issue with the `build-faile
 
 #### Scenario: The description of the label
 - **WHEN** the label is created in a repository
-- **THEN** its description names `/relevo:go <n> --resume` and `/relevo:fix <n>`, says that the comment says which, and does not say that QA rejected the work
+- **THEN** its description names `/relevo:go <n>` and `/relevo:fix <n>`, says that the comment says which, and does not say that QA rejected the work
 
 ### Requirement: The next-step table gives a build that stopped before it finished its own variant
-The next-step table SHALL give `build-failed` a variant for a build that stopped at a limit or was cut with its work kept on the branch. It SHALL be owned by the assignee, its command SHALL be `/relevo:go {n} --resume`, and its hint SHALL say that it continues the build from where it stopped and that `/relevo:fix {n}` is for work that QA rejected. The variant for work that QA rejected, and the one for a refused checkpoint after earlier ones were pushed, SHALL keep `/relevo:fix {n}`.
+The next-step table SHALL give `build-failed` a variant for a build that stopped at a limit or was cut with its work kept on the branch. It SHALL be owned by the assignee, its command SHALL be `/relevo:go {n}`, and its hint SHALL say that it continues the build from where it stopped and that `/relevo:fix {n}` is for work that QA rejected. The variant for work that QA rejected SHALL keep `/relevo:fix {n}`; the one for a refused checkpoint after earlier ones were pushed SHALL be `/relevo:go {n}`.
 
 #### Scenario: A run stopped at a limit
 - **WHEN** a `build_failed` comment has the reason `run limit reached` and the branch state is `kept`
-- **THEN** its next step is `/relevo:go <n> --resume` and not `/relevo:fix <n>`
+- **THEN** its next step is `/relevo:go <n>` and not `/relevo:fix <n>`
 
 #### Scenario: QA rejected the work
 - **WHEN** a `build_failed` comment has the branch state `kept` for a QA rejection
@@ -472,11 +472,19 @@ The next-step table SHALL give `build-failed` a variant for a build that stopped
 - **THEN** the variant, its hint and its progress line are in Spanish, and a test fails when either language lacks it
 
 ### Requirement: The comment of a build that stopped says how much was done
-The `build_failed` comment of a build that stopped at a limit with its work kept SHALL say how many tasks of `tasks.md` are done out of the total, and SHALL name the cloud way (apply the `go` label) next to the local one (`--resume`). It SHALL NOT say that QA rejected the work.
+The `build_failed` comment of a build that stopped at a limit with its work kept SHALL say how many tasks of `tasks.md` are done out of the total, and SHALL name the cloud way (apply the `go` label) next to the local one (`/relevo:go <n>`). It SHALL NOT say that QA rejected the work.
 
 #### Scenario: Four of nine tasks
 - **WHEN** a run stops at the turns limit with four of nine tasks checked
-- **THEN** the comment says that four of nine tasks are done, names `/relevo:go <n> --resume` and the `go` label, and says that QA did not judge the work
+- **THEN** the comment says that four of nine tasks are done, names `/relevo:go <n>` and the `go` label, and says that QA did not judge the work
+
+#### Scenario: A stop at a limit says that QA did not judge
+- **WHEN** the comment of a run that stopped at a limit is written, in English or in Spanish, with a remote or in a files project, and no lens gave a verdict in the run
+- **THEN** it says that QA did not judge the work
+
+#### Scenario: A stop at a limit after a verdict of QA
+- **WHEN** a run stops at a limit after a lens gave a verdict, whether it rejected the work or passed it
+- **THEN** the comment does not say that QA did not judge the work
 
 #### Scenario: The tasks cannot be read
 - **WHEN** the number of tasks done or the total is not known
@@ -586,7 +594,7 @@ The description of each state label, each exit label and `needs-reviewer` SHALL 
 
 #### Scenario: A failed build
 - **WHEN** the `build-failed` label is created
-- **THEN** its description is `Build failed. Next: /relevo:go <n> --resume or /relevo:fix <n>; the comment says which`
+- **THEN** its description is `Build failed. Next: /relevo:go <n> or /relevo:fix <n>; the comment says which`
 
 #### Scenario: No reviewer
 - **WHEN** the `needs-reviewer` label is created

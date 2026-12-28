@@ -138,7 +138,7 @@ test('a stop names how to build the issue again', () => {
   const { r } = step('Platform: web\n', {}, { env: {} });
   assert.equal(r.status, 'stop');
   assert.match(r.messages.join('\n'), /no lock file/);
-  assert.match(r.messages.at(-1), /\/relevo:go 42 \(add --retry when the issue is build-failed\)/);
+  assert.match(r.messages.at(-1), /\/relevo:go 42: with no flag it chooses/);
 });
 
 test('Scenario: a tool of the project is missing in a web session - nothing is claimed and the message names the go label and the own machine', () => {
@@ -153,5 +153,27 @@ test('Scenario: a tool of the project is missing in a web session - nothing is c
 
 test('outside a web session the stop is the same as before', () => {
   const { r } = step('Platform: web\n', {}, { env: {} });
-  assert.match(r.messages.at(-1), /\(add --retry when the issue is build-failed\)/);
+  assert.match(r.messages.at(-1), /with no flag it chooses how a failed build continues/);
+});
+
+test('Scenario: A worktree moved to a newer base - the dependencies are installed again when the lock file differs', () => {
+  const files = { '/w/api/composer.lock': '' };
+  const present = { files, links: [], present: ['/w/api/vendor'] };
+  const moved = (diff, extra = {}) => {
+    const asked = [];
+    const r = prepareDependencies({
+      issue: '42', worktree: '/w', since: 'abc', config, pluginRoot: '/p', issueBody: () => 'Platform: api\n', read: (p) => profiles[p] ?? null,
+      kind: () => 'present', readFile: (p) => present.files[p] ?? null, unlink: () => {},
+      capture: (cmd, args) => { asked.push([cmd, ...args].join(' ')); return cmd === 'git' ? diff : ''; }, ...extra,
+    });
+    return { r, asked };
+  };
+  const changed = moved('api/composer.lock\n');
+  assert.equal(changed.r.status, 'installed');
+  assert.match(changed.asked[0], /^git diff --name-only abc HEAD -- .*api\/composer\.lock/);
+  assert.match(changed.asked[1], /^composer install /);
+  const same = moved('');
+  assert.deepEqual([same.r.status, same.asked.length], ['none', 1]);
+  const missing = moved('', { kind: () => 'missing' });
+  assert.equal(missing.r.status, 'installed');
 });

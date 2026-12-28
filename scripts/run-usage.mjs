@@ -14,7 +14,7 @@
 
 import { checksFromReceipt, planFromJson, readUsage, replicaReasonsFromJson, usageLine, usageMarker, withReplicaReasons } from './lib/run-usage.mjs';
 import { lensSeconds, phaseSeconds, readClass, readLensLog, readPhaseLog } from './lib/phase-log.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 import { loadConfig } from './lib/config.mjs';
 import { usagePhrase } from './lib/messages.mjs';
 
@@ -22,6 +22,11 @@ const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
   return i === -1 ? undefined : process.argv[i + 1];
 };
+
+// The usage is then unknown: the sentence of a run without figures, when the caller posts one. The log was not read.
+neverFails(() => {
+  if (arg('unknown-run')) console.log(usagePhrase(arg('language') ?? 'en', 'unknown_no_log', { run: arg('unknown-run') }));
+});
 
 let text = '';
 let read = false;

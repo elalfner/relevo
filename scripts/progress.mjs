@@ -34,11 +34,13 @@ import { resolveLabelNames } from './lib/labels.mjs';
 import {
   INTERVAL_MS, PHASES, closeProgress, markStarted, markWaiting, minutesSince, progressClient, readAnnouncement, readTreeFacts, renderClosed, watch,
 } from './lib/progress.mjs';
-import { readFileSync } from './lib/guarded-fs.mjs';
+import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 import { groupInProgress, readGroups } from './lib/group-progress.mjs';
 import { writeChangeId } from './lib/build-state.mjs';
 import { LENSES, OUTCOME_CLASSES, recordLens, recordPhase, writeClass } from './lib/phase-log.mjs';
 import { buildTimeoutMinutes, jobDeadline, writeRunLimits } from './lib/time-limit.mjs';
+
+neverFails();
 
 const args = process.argv.slice(3);
 const arg = (name) => {

@@ -20,7 +20,7 @@ test('Scenario: A command to run / Nothing to run / Waiting for another person -
 });
 
 test('Scenario: A command to run later - a step with no command but one in its text carries the sentence', () => {
-  ['delete-branch', 'rebuild'].forEach((reason) => {
+  ['stranded-protected', 'rebuild'].forEach((reason) => {
     const step = nextStep({ state: 'build-failed', reason, issue: 42 });
     assert.equal(step.command, null);
     assert.ok(suggestsNewConversation(step), reason);
