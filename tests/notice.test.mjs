@@ -7,10 +7,17 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 test('NOTICE reproduces the copyright and permission notices of the works Relevo works together with', () => {
   const notice = read('NOTICE');
   assert.match(notice, /Copyright \(c\) 2026 Matt Pocock/);
-  assert.match(notice, /Copyright \(c\) 2024 OpenSpec Contributors/);
+  assert.match(notice, /Copyright \(c\) 2025 FISSION AI INC/);
   assert.match(notice, /Permission is hereby granted, free of charge/);
   assert.match(notice, /THE SOFTWARE IS PROVIDED "AS IS"/);
   assert.match(notice, /skills\/think\/SKILL\.md/);
+});
+
+test('NOTICE reproduces the ISC notice of the yaml library that the spec engine follows', () => {
+  const notice = read('NOTICE');
+  assert.match(notice, /Copyright Eemeli Aro/);
+  assert.match(notice, /Permission to use, copy, modify, and\/or distribute this software/);
+  assert.match(read('scripts/lib/spec-engine/yaml-block.mjs'), /see NOTICE/);
 });
 
 test('the README credits both works and points to NOTICE', () => {
