@@ -178,7 +178,7 @@ test('Scenario: A line break in a folder name - the safe commit and the gate fin
 test('Scenario: Safe commit - a name with pattern characters is that file only', () => {
   const dir = repo({ 'app/[id].js': 'one\n', 'app/i.js': 'one\n' });
   put(dir, { 'app/i.js': 'two\n', 'app/z.js': 'z\n' });
-  git(dir, 'rm', '-q', 'app/[id].js');
+  git(dir, 'rm', '-q', ':(literal)app/[id].js');
   const r = commit(dir, [], ['app/[id].js', 'app/z.js']);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(git(dir, 'show', '--name-only', '--format=', 'HEAD').trim().split('\n'), ['app/[id].js', 'app/z.js']);
