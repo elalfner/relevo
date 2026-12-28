@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change 300-spec-engine-archive-a-change-as-openspec. Update Purpose after archive.
+Relevo's own spec engine, the first part of working without OpenSpec installed. It archives a change with the same result as OpenSpec 2.4.1, stays inside the `openspec/` folder, reports a failed archive truthfully and needs only Node 20.19.
 
 ## Requirements
 

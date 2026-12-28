@@ -4,6 +4,8 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-28
+
 ### Changed
 
 - **One recovery decides what follows a failed build (#311).** `scripts/recovery.mjs` reads the labels, the branch and the review state of an issue, and `go`, `fix`, `review`, `status`, `ship` and the failure comment show the same single next command; a command run in the wrong case changes nothing and names that one. When a person's commit or an unreadable fact keeps it from deciding, it lists what it saw, asks one question and names no command. `/relevo:go <n>` with no flag resumes work that QA did not judge and builds from the beginning when there is no branch; finished work that was judged defective goes to `/relevo:fix`. A build cut before its `tasks.md` was written is not resumed, because a resumed run writes no specification: the command is `/relevo:go <n> --retry`. In the cloud, the comment of such a cut run says so, and at a usage limit the issue is `build-failed` instead of going back to the queue.
@@ -32,6 +34,11 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 - **Comments hold a quoted branch name, and the record of a stalled resume is read only from a line of its own (#311).** A branch name can no longer mention a person or bring markup into a comment, and a title that holds the text of a record is not one.
 - **In a files project, a cut run with nothing left to commit moves to `build-failed` (#311).** It was reported as work that was not saved and the issue stayed in `building`.
 - **`go-local` names `--resume` for uncommitted work only where it accepts it (#311).** On an issue that is not a failed build it says to commit or move that work and run it again.
+
+### Known limits
+
+- After a preparation that fails for an issue never built on this machine, `status` can report a build that is still running (#376).
+- In a `files` project with no remote, the first step of `/relevo:go` fails with `could not tell the repository` (#377).
 
 ## [0.26.0] - 2026-12-21
 
