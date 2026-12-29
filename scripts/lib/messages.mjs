@@ -295,12 +295,12 @@ export const CATALOG = {
     ],
     build_abandoned: [
       '#{{issue}}: the last local build ended without saying so. Its work time and the hand-off time after it are not recorded.',
-      'Nothing to do now: this only records it.',
+      'Your next step: if the command that found it stopped, run what it printed in its terminal.',
       '{{abandoned_marker}}',
     ],
     fix_stopped: [
       '#{{issue}}: fix iteration {{iteration}} ended with no commit and no push.',
-      'Your next step: run `/relevo:fix {{issue}}` again.',
+      'Your next step: run `/relevo:fix {{issue}}` again. If its changes are still uncommitted in the folder, commit them away or save them first.',
       '{{fix_run_marker}}',
     ],
     fix_done: [
@@ -592,12 +592,12 @@ export const CATALOG = {
     ],
     build_abandoned: [
       '#{{issue}}: el último build local terminó sin avisar. Su tiempo de trabajo y el de relevo posterior no quedan registrados.',
-      'Nada que hacer ahora: esto solo lo deja anotado.',
+      'Tu siguiente paso: si el comando que lo detectó se detuvo, ejecuta lo que indicó en su terminal.',
       '{{abandoned_marker}}',
     ],
     fix_stopped: [
       '#{{issue}}: la iteración {{iteration}} del fix terminó sin commit y sin push.',
-      'Tu siguiente paso: ejecuta `/relevo:fix {{issue}}` otra vez.',
+      'Tu siguiente paso: ejecuta `/relevo:fix {{issue}}` otra vez. Si sus cambios siguen sin commit en la carpeta, haz antes commit de ellos o guárdalos.',
       '{{fix_run_marker}}',
     ],
     fix_done: [

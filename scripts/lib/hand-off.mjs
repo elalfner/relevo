@@ -48,8 +48,11 @@ function moments(events, comments, labels, viewer) {
     .filter((e) => e?.event === 'labeled' && STATE_KEYS.includes(keyByName.get(e.label?.name)))
     .map((e) => ({ at: Date.parse(e.created_at ?? ''), rank: 1, key: keyByName.get(e.label.name) }))
     .filter((e) => Number.isFinite(e.at));
+  // A fix that stopped and then went on posts two comments with one start: it is one run, ended by the last of them.
+  const ends = new Map();
+  comments.map((c) => fixRunOf(c, viewer)).filter(Boolean).forEach(({ start, end }) => ends.set(start, Math.max(end, ends.get(start) ?? 0)));
   let until = 0;
-  comments.map((c) => fixRunOf(c, viewer)).filter(Boolean).sort((a, b) => a.start - b.start).forEach(({ start, end }) => {
+  [...ends].sort((a, b) => a[0] - b[0]).forEach(([start, end]) => {
     if (start < until) return;
     until = end;
     list.push({ at: start, rank: 0 }, { at: end, rank: 2 });

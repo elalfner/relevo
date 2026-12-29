@@ -167,3 +167,10 @@ test('an abandoned local build: neither its work nor the hand-off after it is re
   // A stranger's comment changes nothing.
   assert.equal(handOffTimes({ events, comments, viewer: 'other' })[0].ms, 15 * 3600000);
 });
+
+test('a fix that stops and then goes on is one run, ended by its last comment', () => {
+  const mark = (created_at) => ({ body: `<!-- relevo:fix-run {"started_at":${Date.parse('2026-12-01T12:00:00Z')}} -->`, created_at, user: { type: 'Bot' } });
+  const events = [{ event: 'labeled', label: { name: 'relevo:built' }, created_at: '2026-12-01T10:00:00Z' }, { event: 'labeled', label: { name: 'relevo:in-review' }, created_at: '2026-12-01T17:00:00Z' }];
+  const entries = handOffTimes({ events, comments: [mark('2026-12-01T13:00:00Z'), mark('2026-12-01T15:00:00Z')] });
+  assert.deepEqual(entries.map((e) => [e.type, e.ms / 3600000]), [['wait', 2], ['run', 3], ['wait', 2]]);
+});
