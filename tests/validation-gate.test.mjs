@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RECEIPT_DIR, TAIL_CAP, checkReceipt, couldNotStart, diffHash, excludeSpecs, overallStatus, redSummary, tailOf, toolOf } from '../scripts/lib/validation-gate.mjs';
+import { readPhaseDurations } from '../scripts/lib/run-budget.mjs';
 
 const GATE = new URL('../scripts/validation-gate.mjs', import.meta.url).pathname;
 const CHECK = new URL('../scripts/receipt-check.mjs', import.meta.url).pathname;
@@ -329,4 +330,18 @@ test('Scenario: A red gate - --log records it with no findings; a green gate rec
   const none = join(mkdtempSync(join(tmpdir(), 'relevo-gate-log-')), 'qa.jsonl');
   assert.equal(gate(green, '--log', none).status, 0);
   assert.equal(existsSync(none), false);
+});
+
+test('the gate records its duration in the progress folder, green or red, and a folder it cannot write changes nothing', () => {
+  const dir = repo({ test: 'test ! -e leftover.txt' });
+  const progress = mkdtempSync(join(tmpdir(), 'relevo-gate-progress-'));
+  const gateIn = (folder) => spawnSync('node', [GATE, '--base', 'origin/main', '--config', join(dir, 'relevo.yml'), '--fresh'], { cwd: dir, encoding: 'utf8', env: { ...process.env, RELEVO_PROGRESS_DIR: folder } });
+  assert.equal(gateIn(progress).status, 0);
+  writeFileSync(join(dir, 'leftover.txt'), 'x\n');
+  assert.equal(gateIn(progress).status, 1);
+  assert.deepEqual(readPhaseDurations(progress).map((p) => p.phase), ['gate', 'gate']);
+  const unusable = gateIn(join(dir, 'leftover.txt', 'inside'));
+  assert.equal(unusable.status, 1);
+  assert.match(unusable.stdout, /^red\n/);
+  assert.equal(unusable.stderr, '');
 });

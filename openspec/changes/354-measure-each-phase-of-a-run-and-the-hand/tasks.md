@@ -2,9 +2,9 @@
 
 ## 1. Record the phases
 
-- [ ] 1.1 `lib/run-budget.mjs` and `run-budget.mjs`: phase lines, `--label`, `--phase`; limits and turns unchanged. Tests.
-- [ ] 1.2 `preflight.mjs` and `validation-gate.mjs` record their duration, failing open. Tests.
-- [ ] 1.3 A pure summary of the ledger by phase, with and without tokens, no line for a phase that did not run. Tests.
+- [x] 1.1 `lib/run-budget.mjs` and `run-budget.mjs`: phase lines, `--label`, `--phase`; limits and turns unchanged. Tests.
+- [x] 1.2 `preflight.mjs` and `validation-gate.mjs` record their duration, failing open. Tests.
+- [x] 1.3 A pure summary of the ledger by phase, with and without tokens, no line for a phase that did not run. Tests.
 
 ## 2. Hand-off time
 
