@@ -124,6 +124,8 @@ Pide el build de varios issues y la cola se encarga. Tú pruebas lo que ya está
 - **Planeación que saca a la luz lo que no habías pensado.** `/relevo:think` pregunta hasta cerrar cada decisión, antes de que exista código.
 - **Se adapta a tu proyecto.** Tus reglas, tus checks, tus límites. En la nube o en tu máquina.
 
+Construimos un issue de tres maneras (sin plugin, con OpenSpec y con Relevo) y calificamos los resultados a ciegas: Relevo quedó primero. Fue un solo issue y una corrida por camino. Mira el [método, los resultados y los límites](docs/native-comparison.es.md).
+
 ## Tu código, bajo control
 
 - El agente no aprueba ni mergea: eso lo hace una persona.
