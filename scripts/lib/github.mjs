@@ -49,7 +49,7 @@ function githubAnswer(error, env = process.env) {
   return { status, message: safe.replace(/\s+/g, ' ').trim() };
 }
 
-function apiJson(gh, path, { paginate = false } = {}) {
+export function apiJson(gh, path, { paginate = false } = {}) {
   const args = ['api'];
   if (paginate) args.push('--paginate', '--slurp');
   args.push(path);

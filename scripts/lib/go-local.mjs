@@ -355,6 +355,14 @@ export async function runLocal({
       say(`could not move #${issue} to build-failed: ${String(err?.message ?? err).split('\n')[0].slice(0, 160)}`);
       return { status: 2, worktree: null, removed: false, messages };
     }
+    // The label is dated now and not when the build died: the comment tells the reader of the times. It never fails a build.
+    if (!filesProject) {
+      try {
+        stateTracker.commentAdd(String(issue), renderMessage('build_abandoned', { issue }, language));
+      } catch (err) {
+        say(`could not record on #${issue} that the build was abandoned: ${String(err?.message ?? err).split('\n')[0].slice(0, 160)}`);
+      }
+    }
     state.end(plan.state, { status: 1, now: now() });
   }
   if (line) return refuse(line);

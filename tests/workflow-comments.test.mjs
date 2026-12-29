@@ -8,6 +8,9 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const root = new URL('../', import.meta.url).pathname;
 const workflow = readFileSync(`${root}templates/workflows/relevo-go.yml`, 'utf8');
 const NAME = '- name: Report a run that ended without an outcome';

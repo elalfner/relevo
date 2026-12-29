@@ -10,6 +10,9 @@ import { restrictedInDiff } from '../scripts/lib/restricted-paths.mjs';
 import { resolveSkill } from '../scripts/lib/role-skills.mjs';
 import { scanWithExceptions } from '../scripts/lib/scan-exceptions.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const S = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url));
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'relevo-names-')));
 test.after(() => rmSync(scratch, { recursive: true, force: true }));

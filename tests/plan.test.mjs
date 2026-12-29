@@ -1400,6 +1400,11 @@ test('an issue with no assignee that waits is assigned too: queued for capacity,
     assert.deepEqual([held.action, held.labels, held.comment], ['no-assignee', UNTOUCHED, null]);
     assert.deepEqual(commandsFor(held, { repo: 'o/r', config: cfgFor() }), []);
   });
+
+  test(`the cloud assigns nobody to a ${label} issue whose go was applied by someone without write access`, () => {
+    const d = one([nobodyOwns({ labels: [label, 'relevo:go'], go_by: 'reader' })], canTake('reader'));
+    assert.deepEqual([d.action, d.assign, d.assigned, d.assigned_notice], ['start', null, undefined, undefined]);
+  });
 });
 
 test('an issue with no assignee and an incomplete text goes to the spec writer, and to nobody else', () => {

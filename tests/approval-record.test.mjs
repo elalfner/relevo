@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,4 +93,37 @@ test('the script prints none for an event that needs nothing, and exits 1 for an
   assert.equal(JSON.parse(ok.stdout).action, 'none');
   assert.equal(run(['--repo', 'o/r', '--event', join(dir, 'missing.json'), ...config]).status, 1);
   assert.equal(run([], { GITHUB_REPOSITORY: '', GITHUB_EVENT_PATH: '' }).status, 2);
+});
+
+test('the script records with the ready label and the language of relevo.yml, and exits 1 when the comment cannot be posted', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'record-gh-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const event = join(dir, 'event.json');
+  const config = join(dir, 'relevo.yml');
+  const sent = join(dir, 'sent.json');
+  writeFileSync(event, JSON.stringify(payload({}, { label: { name: 'approved' } })));
+  writeFileSync(config, 'limits:\n  run_max_cost: 5\nteam:\n  spec_writer: ana\n  members: [ana]\nlabels:\n  ready: approved\nlanguage: es\n');
+  symlinkSync(process.execPath, join(dir, 'node'));
+  writeFileSync(join(dir, 'gh'), `#!/usr/bin/env node
+if (process.env.FAIL) { process.stderr.write('gh: Forbidden (HTTP 403)\\n'); process.exit(1); }
+require('node:fs').writeFileSync(${JSON.stringify(sent)}, JSON.stringify(process.argv.slice(2)));
+process.stdout.write('{}');
+`);
+  chmodSync(join(dir, 'gh'), 0o755);
+  const script = fileURLToPath(new URL('../scripts/record-approval.mjs', import.meta.url));
+  const run = (extra = {}) => spawnSync(process.execPath, [script, '--repo', 'o/r', '--event', event, '--config', config], {
+    encoding: 'utf8', env: { ...process.env, PATH: `${dir}:/usr/bin:/bin`, ...extra },
+  });
+
+  const ok = run();
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(ok.stdout).action, 'recorded');
+  const args = JSON.parse(readFileSync(sent, 'utf8'));
+  assert.deepEqual(args.slice(0, 4), ['api', '-X', 'POST', 'repos/o/r/issues/7/comments']);
+  const hash = issueHash({ title: 'Title', body: 'Body\nsecond line' });
+  assert.match(args.at(-1), new RegExp(`^body=<!-- relevo:approved-text hash=${hash} at=${READY_AT} -->\n.*Relevo registró el título y la descripción aprobados con ready \\(huella ${hash.slice(0, 8)}\\)`));
+
+  const failed = run({ FAIL: '1' });
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /could not record the approved text: gh: Forbidden \(HTTP 403\)/);
 });

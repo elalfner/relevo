@@ -9,6 +9,9 @@ import { loadConfig } from '../scripts/lib/config.mjs';
 import { applyDecisions, commandsFor, gather, labelEvent, readLastEdited, readyEvent, realGhLinks, titleEditedAt } from '../scripts/lib/github.mjs';
 import { planGo } from '../scripts/lib/plan.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const BODY = '## Scenarios\n- **WHEN** a\n- **THEN** b\n\n## Edge cases\n- c\n';
 const config = loadConfig('limits:\n  run_max_cost: 5\nteam:\n  spec_writer: persona-a\n').config;
 const REPO = 'acme/app';
@@ -251,9 +254,9 @@ test('go-plan CLI: plans from a state file and rejects a missing configuration',
 
 test('render-message CLI renders from stdin, with the language flag', () => {
   const data = JSON.stringify({ assignee: 'ana', issue: 31, title: 'T', tasks_done: 2, tasks_total: 2, branch: 'b', scenarios: 3 });
-  const en = execFileSync('node', [CLI('render-message.mjs'), 'built'], { input: data, encoding: 'utf8' });
+  const en = execFileSync('node', [CLI('render-message.mjs'), 'built'], { input: data, encoding: 'utf8', cwd: tmpdir() });
   assert.match(en, /is built/);
-  const es = execFileSync('node', [CLI('render-message.mjs'), 'built', '--language', 'es'], { input: data, encoding: 'utf8' });
+  const es = execFileSync('node', [CLI('render-message.mjs'), 'built', '--language', 'es'], { input: data, encoding: 'utf8', cwd: tmpdir() });
   assert.match(es, /está construida/);
   assert.equal(spawnSync('node', [CLI('render-message.mjs'), 'nope'], { encoding: 'utf8' }).status, 2);
 });

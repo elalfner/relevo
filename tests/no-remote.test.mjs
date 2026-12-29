@@ -6,6 +6,9 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const S = (name) => new URL(`../scripts/${name}`, import.meta.url).pathname;
 const YML = 'limits:\n  run_max_cost: 5\ntracker: files\ngit_provider: local\nbranches:\n  base: main\nplatforms:\n  web:\n    stack: vue\n    path: .\n    targets: [web]\n';
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'relevo-noremote-')));

@@ -954,6 +954,20 @@ test('Scenario: A refused abandoned build - with no worktree it is build-failed 
   }
 });
 
+test('Scenario: An abandoned local build - a comment records that its times are unknown, and a tracker that fails changes nothing', async () => {
+  const state = () => ({ ...stateAt({ ended: null, lastChange: NOW - 16 * 60000 }), end: () => {} });
+  const posted = [];
+  const first = ordered([NAMES.building, NAMES.local]);
+  first.tracker.commentAdd = (n, body) => posted.push(body);
+  assert.equal((await run(first.runner, { stateTracker: first.tracker, state: state(), now: () => NOW })).status, 0);
+  assert.match(posted[0], /^<!-- relevo:run-abandoned -->$/m);
+  const second = ordered([NAMES.building, NAMES.local]);
+  second.tracker.commentAdd = () => { throw new Error('no network'); };
+  const r = await run(second.runner, { stateTracker: second.tracker, state: state(), now: () => NOW });
+  assert.equal(r.status, 0, r.messages.join('\n'));
+  assert.match(r.messages.join('\n'), /could not record on #\S+ that the build was abandoned: no network/);
+});
+
 test('Scenario: A refused abandoned build - no agent is started on an issue that is still building, and nothing changes', async () => {
   const cases = [
     [[NAMES.building, NAMES.local], { ended: null, lastChange: NOW - 60000 }, /is already being built[\s\S]*1 min ago/],
@@ -1098,7 +1112,9 @@ test('Scenario: A ready issue that resumes from its branch - every entry path re
       for (const [name, labels] of Object.entries(states)) {
         for (const flag of ['none', 'resume', 'retry']) {
           for (const branch of ['resume', 'absent', 'changed', 'foreign']) {
-            const comments = await resumedCut({ files, kept, labels, resume: flag === 'resume', retry: flag === 'retry', branch });
+            const posted = await resumedCut({ files, kept, labels, resume: flag === 'resume', retry: flag === 'retry', branch });
+            // The comment of an abandoned build is its own thing, not the record of a stall.
+            const comments = posted.filter((c) => !c.body.includes('relevo:run-abandoned'));
             // `--resume` is refused on a ready or queued issue, and `--retry` builds from the beginning.
             const records = branch === 'resume' && flag !== 'retry' && !(flag === 'resume' && ['ready', 'queued'].includes(name));
             const path = `files: ${files}, kept: ${kept}, ${name}, flag: ${flag}, branch: ${branch}`;

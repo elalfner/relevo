@@ -7,51 +7,123 @@
 // answer, so its turns are `tool_uses + 1` (the same estimate `run-usage.mjs` makes after the run).
 //
 // The guard decides only on figures it can read. Anything it cannot read is `known: false` and never stops a run.
+//
+// The same ledger keeps the duration of the phases that are not agents (`{ phase, duration_ms, at }`). They count no
+// turns, so the limits never read them. `phaseSummary` sums both kinds by phase for the `built` comment.
 
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readPhaseLog } from './phase-log.mjs';
+import { LENSES, readPhaseLog } from './phase-log.mjs';
 import { runClock } from './time-limit.mjs';
 
 const LEDGER = 'budget.jsonl';
 const AGENT_RE = /^[A-Za-z0-9:._-]{1,60}$/;
+const LABEL_RE = /^[A-Za-z0-9 ._-]{1,40}$/;
+const GROUP_RE = /^group (\d{1,4})$/;
+const TIMED_PHASES = ['preflight', 'gate', 'ci'];
 
 /** A non-negative whole number from a command-line value, or null: '12' counts, '1.5', '-3', '12abc' and '' do not. */
 export function wholeNumber(value) {
   return /^\d{1,12}$/.test(String(value ?? '').trim()) ? Number(String(value).trim()) : null;
 }
 
-/**
- * Appends what a finished agent used. Only whole numbers and a plain agent name are written: the figures come from the
- * report of an agent, which is untrusted text, and nothing of that text is kept. Returns whether a line was written.
- */
-export function recordAgent(dir, { agent, toolUses, durationMs = null, tokens = null }, now = Date.now()) {
-  if (!dir || !AGENT_RE.test(String(agent ?? ''))) return false;
-  const calls = wholeNumber(toolUses);
-  if (calls === null) return false;
-  const line = { agent, tool_uses: calls, duration_ms: wholeNumber(durationMs), tokens: wholeNumber(tokens), at: now };
+function appendLine(dir, line) {
   try {
     appendFileSync(join(dir, LEDGER), `${JSON.stringify(line)}\n`);
     return true;
   } catch {
+    // Fail open: a figure that cannot be written is lost, and the run that was measured goes on.
     return false;
   }
 }
 
-/** The recorded agents in order; a line that is not valid is skipped. */
-export function readLedger(dir) {
+/**
+ * Appends what a finished agent used. Only whole numbers, a plain agent name and a short plain label (the developer
+ * group, `group 2`) are written: the figures come from the report of an agent, which is untrusted text, and nothing of
+ * that text is kept. Returns whether a line was written.
+ */
+export function recordAgent(dir, { agent, toolUses, durationMs = null, tokens = null, label = null }, now = Date.now()) {
+  if (!dir || !AGENT_RE.test(String(agent ?? ''))) return false;
+  const calls = wholeNumber(toolUses);
+  if (calls === null) return false;
+  const line = { agent, tool_uses: calls, duration_ms: wholeNumber(durationMs), tokens: wholeNumber(tokens), at: now };
+  if (LABEL_RE.test(String(label ?? ''))) line.label = String(label);
+  return appendLine(dir, line);
+}
+
+/** Appends how long a phase that is not an agent took (`preflight`, `gate`, `ci`). Returns whether a line was written. */
+export function recordPhaseDuration(dir, { phase, durationMs }, now = Date.now()) {
+  const ms = wholeNumber(durationMs);
+  if (!dir || !TIMED_PHASES.includes(phase) || ms === null) return false;
+  return appendLine(dir, { phase, duration_ms: ms, at: now });
+}
+
+// The lines of the ledger that are JSON objects, in order; any other line is skipped.
+function ledgerLines(dir) {
   const file = dir ? join(dir, LEDGER) : null;
   if (!file || !existsSync(file)) return [];
   return readFileSync(file, 'utf8').split('\n').map((line) => {
     try {
-      const e = JSON.parse(line);
-      return AGENT_RE.test(String(e.agent)) && Number.isInteger(e.tool_uses) && e.tool_uses >= 0
-        ? { agent: e.agent, tool_uses: e.tool_uses, duration_ms: Number.isInteger(e.duration_ms) ? e.duration_ms : null, tokens: Number.isInteger(e.tokens) ? e.tokens : null, at: Number.isFinite(e.at) ? e.at : null }
-        : null;
+      return JSON.parse(line);
     } catch {
       return null;
     }
-  }).filter(Boolean);
+  }).filter((e) => e !== null && typeof e === 'object');
+}
+
+const figure = (value) => (Number.isInteger(value) && value >= 0 ? value : null);
+const moment = (value) => (Number.isFinite(value) ? value : null);
+
+/** The recorded agents in order; a line that is not valid, or is of a phase that is not an agent, is skipped. */
+export function readLedger(dir) {
+  return ledgerLines(dir)
+    .filter((e) => AGENT_RE.test(String(e.agent)) && figure(e.tool_uses) !== null)
+    .map((e) => ({ agent: e.agent, tool_uses: e.tool_uses, duration_ms: figure(e.duration_ms), tokens: figure(e.tokens), at: moment(e.at), ...(LABEL_RE.test(String(e.label ?? '')) ? { label: String(e.label) } : {}) }));
+}
+
+/** The recorded durations of the phases that are not agents, in order. */
+export function readPhaseDurations(dir) {
+  return ledgerLines(dir)
+    .filter((e) => TIMED_PHASES.includes(e.phase) && figure(e.duration_ms) !== null)
+    .map((e) => ({ phase: e.phase, duration_ms: e.duration_ms, at: moment(e.at) }));
+}
+
+// The phase an agent line belongs to, or null for an agent that is no phase of a run. A developer launched with no
+// group label is a correction. Claude Code names an agent `relevo:dev` and Antigravity `relevo-dev`.
+function phaseOfAgent({ agent, label }) {
+  const name = /^relevo[:-](.+)$/.exec(agent)?.[1];
+  if (name === 'dev') {
+    const group = GROUP_RE.exec(label ?? '');
+    return group ? { phase: 'group', group: Number(group[1]) } : { phase: 'fix' };
+  }
+  const lens = LENSES.find((l) => name === `qa-${l}`);
+  return lens ? { phase: lens } : null;
+}
+
+const SUMMARY_ORDER = ['preflight', 'group', 'fix', 'gate', ...LENSES, 'ci'];
+// A sum that lacks one of its parts would read as less than it was: the figure is then not known.
+const added = (a, b) => (a === null || b === null ? null : a + b);
+
+/**
+ * One entry per phase that ran, in the order preflight, developer groups, fix, gate, lenses, CI:
+ * [{ phase, group?, duration_ms, tokens }]. Attempts of one phase are summed. A figure that is not known is null (the
+ * tokens of a phase that is not an agent always are), and a phase with neither figure has no entry. Pure.
+ */
+export function phaseSummary({ agents = [], phases = [] }) {
+  const sums = new Map();
+  const add = (of, duration, tokens) => {
+    const key = `${of.phase}:${of.group ?? ''}`;
+    const sum = sums.get(key);
+    sums.set(key, sum ? { ...sum, duration_ms: added(sum.duration_ms, duration), tokens: added(sum.tokens, tokens) } : { ...of, duration_ms: duration, tokens });
+  };
+  phases.forEach((p) => add({ phase: p.phase }, p.duration_ms, null));
+  agents.forEach((a) => {
+    const of = phaseOfAgent(a);
+    if (of) add(of, a.duration_ms, a.tokens);
+  });
+  return [...sums.values()]
+    .filter((e) => e.duration_ms !== null || e.tokens !== null)
+    .sort((a, b) => SUMMARY_ORDER.indexOf(a.phase) - SUMMARY_ORDER.indexOf(b.phase) || (a.group ?? 0) - (b.group ?? 0));
 }
 
 /** The turns the subagents took: each finished agent counts its tool calls plus the turn that gave the answer. */

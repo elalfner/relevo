@@ -8,6 +8,9 @@ import { recordPhase, writeClass } from '../scripts/lib/phase-log.mjs';
 import { budgetStatus } from '../scripts/lib/run-budget.mjs';
 import { jobDeadline, runClock, writeRunLimits } from '../scripts/lib/time-limit.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const RUN = new URL('../scripts/long-run.mjs', import.meta.url).pathname;
 const BUDGET = new URL('../scripts/run-budget.mjs', import.meta.url).pathname;
 const GATE = new URL('../scripts/validation-gate.mjs', import.meta.url).pathname;

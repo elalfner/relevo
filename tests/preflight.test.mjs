@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatPreflight, runPreflight } from '../scripts/lib/preflight.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const VALID = 'limits:\n  run_max_cost: 5\n';
 const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
 const bad = (stdout = '') => ({ status: 1, stdout, stderr: '' });
