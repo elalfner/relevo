@@ -182,3 +182,31 @@ test('Scenario: Resume in a files project on an issue that is not build-failed',
   assert.deepEqual([d.action, d.reason, d.command], ['skip', recovery.line, recovery.command]);
   rmSync(p.dir, { recursive: true });
 });
+
+test('a files project puts the route in the start decision, and the route of the run wins over the line', () => {
+  const p = project();
+  const plain = issue(p, 'Plain');
+  const direct = issue(p, 'Direct', `${BODY}\nRoute: direct\n`);
+  const routeOf = (d) => [d.action, d.route, d.route_source, d.qa_retries];
+  assert.deepEqual(routeOf(one(p, plain)), ['start', 'pipeline', 'default', p.config.qa.retries]);
+  assert.deepEqual(routeOf(one(p, direct)), ['start', 'direct', 'issue', 0]);
+  assert.deepEqual(routeOf(one(p, direct, { route: 'pipeline' })), ['start', 'pipeline', 'flag', p.config.qa.retries]);
+  rmSync(p.dir, { recursive: true });
+});
+
+test('a files project sends an invalid route line back to needs-spec', () => {
+  const p = project();
+  const n = issue(p, 'Fast', `${BODY}\nRoute: fast\n`);
+  const d = one(p, n);
+  assert.equal(d.action, 'needs-spec');
+  assert.deepEqual(d.missing, ['Route: must be pipeline or direct (got "fast")']);
+  rmSync(p.dir, { recursive: true });
+});
+
+test('a route line added after ready withdraws the approval of a files project', () => {
+  const p = project();
+  const n = issue(p);
+  p.tracker.issueEditBody(n, `${BODY}\nRoute: direct\n`);
+  assert.match(one(p, n).reason, /issue changed after ready/);
+  rmSync(p.dir, { recursive: true });
+});

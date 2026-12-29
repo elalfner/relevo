@@ -325,6 +325,33 @@ test('every section heading the format page shows in a code block is one the scr
 });
 
 
+// ---------- the route line
+
+test('Scenario: A value that is not a route - the check fails and names pipeline and direct', () => {
+  const r = checkIssueDraft({ title: 'Something', body: `${GOOD}\nRoute: fast\n` });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.problems, ['Route: must be pipeline or direct (got "fast")']);
+});
+
+test('Scenario: Two route lines - the check fails and names both lines', () => {
+  const r = checkIssueDraft({ title: 'Something', body: `${GOOD}\nRoute: direct\nRoute: pipeline\n` });
+  assert.equal(r.ok, false);
+  assert.match(r.problems.join('\n'), /more than once.*"Route: direct" and "Route: pipeline"/);
+});
+
+test('Scenario: Route and model lines together - the check passes and reads the model', () => {
+  const r = checkIssueDraft({ title: 'Something', body: `${GOOD}\nRoute: direct\nModel: haiku\n` });
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.models.dev, 'haiku');
+});
+
+test('the template offers the optional route line, and its placeholder is reported as template text', () => {
+  const template = readFileSync(new URL('../templates/issue.md', import.meta.url), 'utf8');
+  assert.match(template, /^Route: <pipeline or direct>$/m);
+  const r = checkIssueDraft({ title: 'Something', body: `${GOOD}\nRoute: <pipeline or direct>\n` });
+  assert.match(r.problems.join('\n'), /still contains template text: <pipeline or direct>/);
+});
+
 // ---------- design reference
 
 const REF_DIR = mkdtempSync(join(tmpdir(), 'relevo-ref-'));

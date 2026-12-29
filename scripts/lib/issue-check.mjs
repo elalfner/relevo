@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { MAX_REFERENCES, parseIssueBody } from './issue-parse.mjs';
 import { parseIssueModels } from './issue-model.mjs';
+import { parseIssueRoute } from './issue-route.mjs';
 import { resolvePlatform } from './platform-of.mjs';
 import { hardPathsInAllow, platformFolders } from './protected-paths.mjs';
 import { findCredentials } from './scan.mjs';
@@ -25,7 +26,7 @@ export const BLOCK_FAIL = 32 * 1024;
 export const BLOCKS_WARN = 32 * 1024;
 export const GITHUB_BODY_MAX = 65536;
 // Text that only exists in templates/issue.md; finding it means the template was not filled in.
-export const PLACEHOLDERS = ['<kind>: <name>: <what it is for>', '<the situation>', '<the result a person can observe>', '<unusual input or state>', '<what must happen>', '<what is deliberately left out', '<dependency files the change may touch', '<name of a platform in relevo.yml>', '#<number>', '**<term>**', '<definition>', '<words to avoid>', '<decision title>', '<what was decided>', '<the reason>', '<the alternative', '<a concrete limit', '<path/to/file>', '<why it matters>', '<what only a person can check', '<an assumption', '<path/to/reference>', '<what must match>'];
+export const PLACEHOLDERS = ['<kind>: <name>: <what it is for>', '<the situation>', '<the result a person can observe>', '<unusual input or state>', '<what must happen>', '<what is deliberately left out', '<dependency files the change may touch', '<name of a platform in relevo.yml>', '<pipeline or direct>', '#<number>', '**<term>**', '<definition>', '<words to avoid>', '<decision title>', '<what was decided>', '<the reason>', '<the alternative', '<a concrete limit', '<path/to/file>', '<why it matters>', '<what only a person can check', '<an assumption', '<path/to/reference>', '<what must match>'];
 const PICTOGRAPH_RE = /\p{Extended_Pictographic}/u;
 
 /**
@@ -73,6 +74,7 @@ export function checkIssueDraft({ title, body, rulesFile = null, platforms = nul
     if (ref.kind === 'repo-file' && !links.includes(ref.repo)) problems.push(`Design reference: "${ref.target}" names ${ref.repo}, which is not in links of relevo.yml (${links.length ? links.join(', ') : 'no repository is linked'})`);
     if (ref.kind === 'attachment' && !ref.allowed) problems.push(`Design reference: ${ref.target} is not a GitHub attachment (github.com/user-attachments, user-images.githubusercontent.com)`);
   });
+  parseIssueRoute(body).problems.forEach((p) => problems.push(p));
   const scenarioNotes = [];
   const found = findConflicts({ body, rules });
   // A line that a rule requires is a problem; one that a scenario needs is a warning (the words alone flagged real issues that were fine).

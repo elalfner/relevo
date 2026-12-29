@@ -8,6 +8,7 @@ import { branchName, changeId } from './branch.mjs';
 import { checkIssueDraft } from './issue-check.mjs';
 import { issueHash } from './issue-hash.mjs';
 import { parseIssueBody } from './issue-parse.mjs';
+import { applyRoute } from './issue-route.mjs';
 import { resolveLabelNames } from './labels.mjs';
 import { recoveryFact } from './next-step.mjs';
 import { resolvePlatform } from './platform-of.mjs';
@@ -15,14 +16,15 @@ import { stallBlock } from './resume-gate.mjs';
 import { contradiction } from './retry-branch.mjs';
 
 /**
- * @param {{ config: object, tracker: object, only?: number|null, retry?: boolean, resume?: boolean, canAsk?: boolean, hasBranch?: (n: number) => boolean, resumeCheck?: (n: number) => ({ state: string, reason: string|null }|null), stalled?: (n: number) => ({ turns: number, minutes: number, cost: number }|null), recovery?: { issue: number, kind: string, command: string|null, line: string|null }|null }} input
+ * @param {{ config: object, tracker: object, only?: number|null, retry?: boolean, resume?: boolean, canAsk?: boolean, hasBranch?: (n: number) => boolean, resumeCheck?: (n: number) => ({ state: string, reason: string|null }|null), stalled?: (n: number) => ({ turns: number, minutes: number, cost: number }|null), recovery?: { issue: number, kind: string, command: string|null, line: string|null }|null, route?: string|null }} input
  *   `tracker` is the files backend; `hasBranch` says whether a build already left a branch for the issue (for `--retry` and `--resume`).
  *   `recovery` (recovery.mjs, for `only`) chooses with no flag; otherwise its line is said.
+ *   `route` is the value of `--route` for this run, over the line `Route:` of the issue (issue-route.mjs).
  *   `--resume` continues a failed build from its branch when `resumeCheck` (the answer of resume-check.mjs) says `resume`, unless the last resume finished
  *   no task and no limit of the configuration is higher than the one `stalled` recorded.
  * @returns {{ decisions: object[], summary: Record<string, number> }}
  */
-export function planFiles({ config, tracker, only = null, retry = false, resume = false, canAsk = false, hasBranch = () => false, resumeCheck = () => null, stalled = () => null, recovery = null }) {
+export function planFiles({ config, tracker, only = null, retry = false, resume = false, canAsk = false, hasBranch = () => false, resumeCheck = () => null, stalled = () => null, recovery = null, route = null }) {
   const names = resolveLabelNames(config.labels);
   const issues = tracker.issueList({ state: 'all', fields: 'number,title,body,state,labels' })
     .filter((i) => only === null || i.number === only);
@@ -107,7 +109,7 @@ export function planFiles({ config, tracker, only = null, retry = false, resume 
       assignee: null,
       spec_writer: null,
       title: full.title,
-      qa_retries: config.qa.retries,
+      ...applyRoute(full.body, route, config.qa.retries),
       run_max_turns: config.limits.run_max_turns,
       run_max_minutes: config.limits.run_max_minutes,
       run_max_cost: config.limits.run_max_cost,

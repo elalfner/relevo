@@ -16,6 +16,7 @@
 //              about an issue that carries `go` removes it. On a machine (`local`) see "A local build" below.
 //   person     place `local`: the login of the person who runs the build
 //   only       place `local`: the issue to build. Only it is planned, whatever its state, so that a draft is told it needs `ready`.
+//   route      place `local`: the value of `--route` for this run, over the line `Route:` of the issue (issue-route.mjs).
 //
 // A local build (place `local`) needs no `go` label: a `ready` or `queued` issue starts when the person and the approver have the
 // permission of `ready` and the gates that protect the build pass (approval, assignee, text, dependencies; a milestone is optional). The gates that
@@ -44,6 +45,7 @@ import { resolveLabelNames, transition } from './labels.mjs';
 import { branchName, changeId } from './branch.mjs';
 import { issueHash } from './issue-hash.mjs';
 import { resolvePlatform } from './platform-of.mjs';
+import { applyRoute, parseIssueRoute } from './issue-route.mjs';
 import { EPISODE_MS } from './limit-retry.mjs';
 import { stallBlock } from './resume-gate.mjs';
 import { contradiction } from './retry-branch.mjs';
@@ -82,7 +84,7 @@ export function withoutCredential(decisions, issues = [], labelOverrides = {}) {
   });
 }
 
-export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null, canAsk = false, recovery = null }) {
+export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null, canAsk = false, recovery = null, route = null }) {
   if (place !== 'cloud' && place !== 'local') throw new Error(`unknown place "${place}": expected cloud or local`);
   const cloud = place === 'cloud';
   const names = resolveLabelNames(config.labels);
@@ -419,7 +421,8 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       ...openQuestions.map((q) => `an answer to the open question "${q}"`),
       ...(parsed.needsClarification ? ['the text NEEDS CLARIFICATION resolved'] : []),
     ];
-    const missing = [...parsed.missing, ...(platform.ok ? [] : [platform.message]), ...linkProblems, ...ambiguity];
+    const routeProblems = parseIssueRoute(issue.body).problems;
+    const missing = [...parsed.missing, ...(platform.ok ? [] : [platform.message]), ...linkProblems, ...routeProblems, ...ambiguity];
     const needsSpec = () => {
       const specWriter = config.team.spec_writer ?? startedBy(issue);
       decision(issue, 'needs-spec', `the spec is incomplete: ${missing.join('; ')}`, {
@@ -471,8 +474,8 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       }
     }
 
-    // An issue that was edited after it passed the gate can still name a repository that is not linked.
-    if (linkProblems.length > 0) {
+    // An issue that was edited after it passed the gate can still name a repository that is not linked, or an invalid route.
+    if (linkProblems.length > 0 || routeProblems.length > 0) {
       needsSpec();
       return;
     }
@@ -596,7 +599,8 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
         // Who the issue goes back to when a check before the build finds that it cannot succeed.
         spec_writer: config.team.spec_writer ?? issue.ready_by ?? null,
         title: issue.title,
-        qa_retries: config.qa.retries,
+        // How it is built: the route, where it comes from and the retries it takes.
+        ...applyRoute(issue.body, route, config.qa.retries),
         run_max_turns: config.limits.run_max_turns,
         run_max_minutes: config.limits.run_max_minutes,
         run_max_cost: config.limits.run_max_cost,

@@ -2,9 +2,9 @@
 
 ## 1. The route line and the planners
 
-- [ ] 1.1 Add `scripts/lib/issue-route.mjs` as in design.md, with tests in `tests/issue-route.test.mjs` (no line, both values, a bad value, two lines, fenced code ignored, together with `Model:`).
-- [ ] 1.2 Make the check of the issue fail on the route problems (`scripts/lib/issue-check.mjs`), add the optional line to `templates/issue.md` (with its placeholder in `PLACEHOLDERS`), with tests.
-- [ ] 1.3 Put `route`, `route_source` and `qa_retries` in the `start` decision of `scripts/lib/plan.mjs` and `scripts/lib/plan-files.mjs`, send an invalid line back as `needs-spec`, and add `--route` to `scripts/go-plan.mjs` (validated first, refused in the cloud), with tests, including that changing the line changes the issue hash.
+- [x] 1.1 Add `scripts/lib/issue-route.mjs` as in design.md, with tests in `tests/issue-route.test.mjs` (no line, both values, a bad value, two lines, fenced code ignored, together with `Model:`).
+- [x] 1.2 Make the check of the issue fail on the route problems (`scripts/lib/issue-check.mjs`), add the optional line to `templates/issue.md` (with its placeholder in `PLACEHOLDERS`), with tests.
+- [x] 1.3 Put `route`, `route_source` and `qa_retries` in the `start` decision of `scripts/lib/plan.mjs` and `scripts/lib/plan-files.mjs`, send an invalid line back as `needs-spec`, and add `--route` to `scripts/go-plan.mjs` (validated first, refused in the cloud), with tests, including that changing the line changes the issue hash.
 
 ## 2. The runners and the skill
 
