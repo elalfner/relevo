@@ -19,7 +19,7 @@ const KNOWN = new Set(['name', 'description', 'when_to_use', 'argument-hint', 'a
 test('frontmatter uses only documented fields', () => {
   Object.keys(meta).forEach((k) => assert.ok(KNOWN.has(k), `unknown skill field "${k}"`));
   assert.equal(meta.name, 'go');
-  assert.equal(meta['argument-hint'], '[issue-number] [--local|--here] [--retry|--resume] [--decision <base64>]');
+  assert.equal(meta['argument-hint'], '[issue-number] [--local|--here] [--route pipeline|direct] [--retry|--resume] [--decision <base64>]');
 });
 
 test('go pushes code and spends money, so Claude can never start it on its own', () => {
@@ -249,7 +249,7 @@ test('Scenario: Review stays in the main working tree - the go skill does not to
 test('Scenario: Local flag - /relevo:go <n> --local runs go-local.mjs and does not build in the session', () => {
   assert.match(body, /\*\*When `\$ARGUMENTS` has `--local`\*\*, do not build in this session: run `node \$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/go-local\.mjs <issue>`/);
   assert.match(body, /print `node \$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/go-local\.mjs status <issue>`[^.]*progress[^]*end your turn/);
-  assert.equal(meta['argument-hint'], '[issue-number] [--local|--here] [--retry|--resume] [--decision <base64>]');
+  assert.equal(meta['argument-hint'], '[issue-number] [--local|--here] [--route pipeline|direct] [--retry|--resume] [--decision <base64>]');
 });
 
 // ---------- issue format v2
@@ -969,3 +969,49 @@ test('Scenario: An issue that does not exist - go shows the line and stops befor
 test('the developer of a group is recorded with the label that gives the group its own line', () => {
   assert.match(body, /run-budget\.mjs record --agent [^\n]*--label "group <k>"/);
 });
+
+// "The route of a build" and "A run can override the route" of the go specification.
+const directBuild = body.slice(body.indexOf('**A Direct build** (the `start` decision'), body.indexOf('Then build the pending tasks one group at a time'));
+
+test('Scenario: A Direct build in the cloud - one developer launch with all the pending tasks, the gate and each active lens once, no retry', () => {
+  assert.match(directBuild, /the `start` decision has `"route": "direct"`/);
+  assert.match(directBuild, /run none of `task-groups\.mjs`, `replica-plan\.mjs` and `pattern-check\.mjs`/);
+  assert.match(directBuild, /Launch `relevo:dev` \*\*once\*\*, in \*\*build\*\* mode, with \*\*all the pending tasks\*\*/);
+  assert.match(directBuild, /one checkpoint, `--k 1 --of 1 --tasks/);
+  assert.match(directBuild, /record what it used, with `--label "group 1"`/);
+  assert.match(body, /The one launch of a Direct build takes `--label "group 1"`/);
+  assert.match(directBuild, /There is no second launch: when `unmarked` is not empty, take the failure path with the reason `tasks left unfinished`/);
+  assert.match(directBuild, /the `qa_retries` of the decision, 0: the gate runs once and each active lens once, and no retry starts by itself\. No lens is turned off/);
+});
+
+test('Scenario: No route line - the build is a Pipeline build, by groups as before', () => {
+  assert.match(directBuild, /with `pipeline`, or with no `route`, the build is a Pipeline build, which is the rest of this step/);
+  assert.match(body, /Then build the pending tasks one group at a time/);
+});
+
+test('Scenario: A lens rejects a Direct build - the failure path, with the next step /relevo:fix', () => {
+  assert.match(directBuild, /A red gate or a rejection takes the failure path, a failed QA with its findings, whose next step is `\/relevo:fix <issue>`/);
+});
+
+test('Scenario: A Direct build reaches a limit before QA - it stops as any build does', () => {
+  assert.match(directBuild, /after the same budget check/);
+  assert.match(directBuild, /A limit of the run stops it as it stops any build/);
+});
+
+test('Scenario: A build on a machine follows the line - the route is said before anything is built', () => {
+  assert.match(body, /### 2\. Branch\n\n\*\*Say the route first\*\*, in one line, before anything is built: `Direct build` or `Pipeline build`/);
+  assert.match(body, /`go-local\.mjs` says the route before the run starts/);
+});
+
+test('Scenario: Override for one run - the skill passes --route to go-where, to go-local and to the planner on this machine only', () => {
+  assert.match(body, /go-where\.mjs --issue <issue> \[--here\] \[--local\] \[--route pipeline\|direct\]/);
+  assert.match(body, /Add `--route <value>` to that command when `\$ARGUMENTS` has it: `go-local\.mjs`/);
+  assert.match(body, /add `--route <value>` to every `go-plan\.mjs` command of this step, always with `--place local`: the plan and claim, the ones of `--retry`, `--resume`/);
+  assert.match(body, /It is for this run only: it changes neither the text of the issue nor its approval/);
+  assert.match(body, /A build in the cloud takes no `--route`: the decision carries the route/);
+});
+
+test('Scenario: A value that is not a route - the skill shows the refusal of the first script and stops before planning', () => {
+  assert.match(body, /the script refuses it before anything else: show its message, which names the two accepted values, and stop\. Nothing is planned/);
+});
+

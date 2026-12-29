@@ -31,6 +31,7 @@ import { keptWorktree } from './stranded-work.mjs';
 import { isWorktreeOf, keptBecause, notAWorktree, removal } from './worktree-guard.mjs';
 import { foreignBranch, isRelevoBranch, retryableBranches, unwatchedRetry } from './retry-branch.mjs';
 import { issueHash } from './issue-hash.mjs';
+import { applyRoute, parseIssueRoute, routeFlagProblem } from './issue-route.mjs';
 import { resumeState } from './resume-check.mjs';
 import { clearMarker } from './worktree-marker.mjs';
 import { restrictedList } from './restricted-paths.mjs';
@@ -47,6 +48,25 @@ export const GUARD_TIMEOUT_MINUTES = 50;
 export const PRINT_INTERVAL_MS = 15 * 1000;
 
 const noop = () => {};
+
+const ROUTE_SOURCES = { flag: 'from --route, for this run only', issue: 'from the line `Route:` of the issue', default: 'the issue has no line `Route:`' };
+
+/** What the run says about its route before it starts. `readBody` is only called when no `--route` decides. */
+function routeSentence({ issue, route, readBody }) {
+  let body = '';
+  if (!route) {
+    try {
+      body = readBody();
+    } catch {
+      return `the route of #${issue} could not be read here; the build follows the line \`Route:\` of the issue`;
+    }
+    const { problems } = parseIssueRoute(body);
+    if (problems.length > 0) return `the route of #${issue} is not valid: ${problems.join('; ')}`;
+  }
+  const applied = applyRoute(body, route, 0);
+  const build = applied.route === 'direct' ? 'Direct build' : 'Pipeline build';
+  return `#${issue} gets a ${build} (route: ${applied.route}, ${ROUTE_SOURCES[applied.route_source]})`;
+}
 /** The state folder when none is injected: nothing happens, and it is "made". */
 export const NO_STATE = { reopen: noop, live: () => null, claim: () => false, prepare: () => true, snapshot: () => null, start: noop, end: noop, totals: noop, save: noop, read: () => null };
 
@@ -115,7 +135,7 @@ export function resolveLocalAgent({ agent = null, config = null, env = {} } = {}
 }
 
 /** What a local run will do, without doing it: the worktree and the `claude` or `agy` command. Pure. `home` names the worktree. */
-export function planLocalRun({ issue, repoRoot, config, retry = false, resume = false, agent = null, env = {}, home = repoRoot }) {
+export function planLocalRun({ issue, repoRoot, config, retry = false, resume = false, route = null, agent = null, env = {}, home = repoRoot }) {
   const base = config.branches.base;
   const worktree = worktreePath(home, issue);
   const state = stateDir(home, issue);
@@ -123,7 +143,7 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
   const activeAgent = resolved.ok ? resolved.agent : (config.agent?.build ?? 'claude');
   const isAntigravity = activeAgent === 'antigravity';
   // A retry builds a `build-failed` issue again and a resume continues it from its branch: neither makes it `ready`.
-  const prompt = `/relevo:go ${issue}${retry ? ' --retry' : ''}${resume ? ' --resume' : ''}`;
+  const prompt = `/relevo:go ${issue}${retry ? ' --retry' : ''}${resume ? ' --resume' : ''}${route ? ` --route ${route}` : ''}`;
   const settings = isAntigravity ? join(tmpdir(), `relevo-agy-settings-${basename(repoRoot)}-${issue}.json`) : null;
   const main = isAntigravity ? (agentsFor(config, 'antigravity').main ?? { model: 'gemini-4-neon', effort: 'high' }) : null;
   const command = isAntigravity
@@ -179,7 +199,7 @@ export function planLocalRun({ issue, repoRoot, config, retry = false, resume = 
  * and no agent starts on one that is still building.
  */
 export async function runLocal({
-  issue, config, runner, dryRun = false, retry = false, resume = false, agent = null, env: runtimeEnv = {}, exists = () => false, reuse = () => false, stranded = null,
+  issue, config, runner, dryRun = false, retry = false, resume = false, route = null, agent = null, env: runtimeEnv = {}, exists = () => false, reuse = () => false, stranded = null,
   prepareSettings = null, removeSettings = null, rescue = null, stateTracker = null, setup = () => ({ status: 'none', messages: [] }),
   dependencies = () => ({ status: 'none', messages: [] }), baseline = null, tracker = null, recovery = () => null,
   state = NO_STATE, now = Date.now, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), intervalMs = PRINT_INTERVAL_MS, print = noop,
@@ -189,6 +209,8 @@ export async function runLocal({
     messages.push(m);
     print(m);
   };
+  const badRoute = route === null ? null : routeFlagProblem(route);
+  if (badRoute) return { status: 2, worktree: null, removed: false, messages: [badRoute] };
   if (resume && retry) return { status: 2, worktree: null, removed: false, messages: ['--resume and --retry cannot be given together: --resume continues from the branch, --retry builds from the beginning'] };
   if (!/^\d+$/.test(String(issue))) return { status: 2, worktree: null, removed: false, messages: ['give the issue number: go-local.mjs <issue>'] };
   const resolvedAgent = resolveLocalAgent({ agent, config, env: runtimeEnv });
@@ -212,7 +234,7 @@ export async function runLocal({
   } catch {
     // git cannot list: the one of this folder
   }
-  const plan = planLocalRun({ issue: String(issue), repoRoot, home, config, retry, resume, agent: activeAgent, env: runtimeEnv });
+  const plan = planLocalRun({ issue: String(issue), repoRoot, home, config, retry, resume, route, agent: activeAgent, env: runtimeEnv });
   // The one written for a kept worktree, whatever folder it is found from.
   plan.state = stateOf(home, String(issue));
   const language = config.language ?? 'en';
@@ -435,6 +457,13 @@ export async function runLocal({
   const set = prepare ? setup({ worktree: plan.worktree, mainPath: repoRoot }) : none;
   set.messages.forEach(say);
   if (set.status === 'stop') return stop();
+
+  // The route, said before the agent starts; a preparation that stops has read nothing of the issue.
+  say(routeSentence({
+    issue,
+    route,
+    readBody: () => JSON.parse(runner.capture('node', [TRACKER, 'issue-get', String(issue), '--fields', 'body'], { cwd: repoRoot })).body ?? '',
+  }));
 
   // The change id, from the title as the planner derives it, to count the tasks.
   let id = null;

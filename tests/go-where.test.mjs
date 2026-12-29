@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -184,5 +184,16 @@ test('Scenario: An issue that does not exist - a session on the web shows the li
   assert.match(unread.message, /`\/relevo:go 98 --here`[\s\S]*`go` label/);
   // A number that no issue can have is not asked about.
   assert.equal(run('0').recovery, null);
+});
+
+test('Scenario: A value that is not a route - go-where, the first script of a run, refuses it before anything is read', () => {
+  const bin = fileURLToPath(new URL('../scripts/go-where.mjs', import.meta.url));
+  const run = (...extra) => spawnSync(process.execPath, [bin, '--repo', 'o/r', ...extra], { encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_REMOTE: '', PATH: `${fakeGh()}:${process.env.PATH}` } });
+  const bad = run('--route', 'fast');
+  assert.equal(bad.status, 2);
+  assert.equal(bad.stdout, '');
+  assert.equal(bad.stderr.trim(), '--route must be pipeline or direct (got "fast")');
+  assert.equal(run('--route').stderr.trim(), '--route must be pipeline or direct');
+  for (const route of ['pipeline', 'direct']) assert.equal(JSON.parse(run('--route', route).stdout).mode, 'machine');
 });
 
