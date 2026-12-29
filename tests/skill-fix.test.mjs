@@ -243,3 +243,8 @@ test('Scenario: fix with no description, on a build that is not to be fixed - no
   assert.match(intro, /Only when the fix goes on with no description, ask the person what is wrong in step 1/);
   assert.ok(body.indexOf('scripts/recovery.mjs') < body.indexOf('### 1. Understand the defect'));
 });
+
+test('a fix notes when it started and gives it to the comment that ends it', () => {
+  assert.match(body, /note when this fix started: `node -p "Date\.now\(\)"`/);
+  assert.match(body, /`run_started_at` \(the number noted in step 0/);
+});

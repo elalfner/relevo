@@ -211,9 +211,9 @@ test('go-plan CLI: plans from a state file and rejects a missing configuration',
 
 test('render-message CLI renders from stdin, with the language flag', () => {
   const data = JSON.stringify({ assignee: 'ana', issue: 31, title: 'T', tasks_done: 2, tasks_total: 2, branch: 'b', scenarios: 3 });
-  const en = execFileSync('node', [CLI('render-message.mjs'), 'built'], { input: data, encoding: 'utf8' });
+  const en = execFileSync('node', [CLI('render-message.mjs'), 'built'], { input: data, encoding: 'utf8', cwd: tmpdir() });
   assert.match(en, /is built/);
-  const es = execFileSync('node', [CLI('render-message.mjs'), 'built', '--language', 'es'], { input: data, encoding: 'utf8' });
+  const es = execFileSync('node', [CLI('render-message.mjs'), 'built', '--language', 'es'], { input: data, encoding: 'utf8', cwd: tmpdir() });
   assert.match(es, /está construida/);
   assert.equal(spawnSync('node', [CLI('render-message.mjs'), 'nope'], { encoding: 'utf8' }).status, 2);
 });

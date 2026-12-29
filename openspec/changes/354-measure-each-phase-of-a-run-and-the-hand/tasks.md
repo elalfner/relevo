@@ -13,6 +13,6 @@
 
 ## 3. Messages and skills
 
-- [ ] 3.1 `messages.mjs` and `render-message.mjs`: phase lines and the wait line in `built` (en, es), read by the script; fix-run marker in `fix_done` and `build_failed` from `run_started_at`. Tests.
-- [ ] 3.2 `skills/go` (and `references/qa-run.md`) pass `--label "group <k>"` for developer launches; `skills/fix` notes its start time and passes `run_started_at`.
-- [ ] 3.3 Add the glossary entry to `GLOSSARY.md` exactly as in "Documentation from the issue".
+- [x] 3.1 `messages.mjs` and `render-message.mjs`: phase lines and the wait line in `built` (en, es), read by the script; fix-run marker in `fix_done` and `build_failed` from `run_started_at`. Tests.
+- [x] 3.2 `skills/go` (and `references/qa-run.md`) pass `--label "group <k>"` for developer launches; `skills/fix` notes its start time and passes `run_started_at`.
+- [x] 3.3 Add the glossary entry to `GLOSSARY.md` exactly as in "Documentation from the issue".

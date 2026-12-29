@@ -965,3 +965,7 @@ test('Scenario: An issue that does not exist - go shows the line and stops befor
   const recovery = body.split('\n').find((l) => l.startsWith('**The recovery of a failed build.**'));
   assert.match(recovery, /A `none` with a `line` says that there is no such issue: whatever `\$ARGUMENTS` has \(`--local`, `--resume`, `--retry`\), show that `line` once and stop, before any worktree is made and before `go-local\.mjs`\./);
 });
+
+test('the developer of a group is recorded with the label that gives the group its own line', () => {
+  assert.match(body, /run-budget\.mjs record --agent [^\n]*--label "group <k>"/);
+});

@@ -155,3 +155,7 @@ _Avoid_: fresh start, new session
 **Recovery**:
 The one command that says how an issue continues after a failed build, decided from what the issue and its branch hold now.
 _Avoid_: workaround, guessed next step
+
+**Hand-off time**:
+The time between a hand-off and the action of the person it names. It is counted apart from the time a run works.
+_Avoid_: waiting time, dead time, latency
