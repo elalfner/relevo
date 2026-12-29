@@ -1,6 +1,6 @@
 # Checks every pull request and every push to dev and main: the tests (which include the validation of the skills'
 # frontmatter, the agents and the shipped relevo.yml) and the OpenSpec specifications and changes, on Node 22; and the
-# tests again on Node 20.19.
+# tests again on Node 20.19 and on Node 24.
 name: ci
 
 on:
@@ -57,3 +57,25 @@ jobs:
 
       - name: Tests
         run: npm test
+
+  # The Node of release.yml, so that a failure shows here and not after the tag is pushed. OpenSpec is installed, as in
+  # `check`, so that no test is skipped for lack of it.
+  node-24:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install OpenSpec
+        run: npm install --global @fission-ai/openspec@2.4.1
+        env:
+          OPENSPEC_TELEMETRY: '0'
+
+      - name: Tests
+        run: npm test
+        env:
+          OPENSPEC_TELEMETRY: '0'
