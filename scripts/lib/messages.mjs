@@ -300,7 +300,7 @@ export const CATALOG = {
     ],
     fix_stopped: [
       '#{{issue}}: fix iteration {{iteration}} ended with no commit and no push.',
-      'Your next step: run `/relevo:fix {{issue}}` again. If its changes are still uncommitted in the folder, commit them away or save them first.',
+      'Your next step: run `/relevo:fix {{issue}}` again. If its changes are still uncommitted in the folder, put them aside with `git stash -u` first, and never commit by hand what was refused.',
       '{{fix_run_marker}}',
     ],
     fix_done: [
@@ -597,7 +597,7 @@ export const CATALOG = {
     ],
     fix_stopped: [
       '#{{issue}}: la iteración {{iteration}} del fix terminó sin commit y sin push.',
-      'Tu siguiente paso: ejecuta `/relevo:fix {{issue}}` otra vez. Si sus cambios siguen sin commit en la carpeta, haz antes commit de ellos o guárdalos.',
+      'Tu siguiente paso: ejecuta `/relevo:fix {{issue}}` otra vez. Si sus cambios siguen sin commit en la carpeta, apártalos antes con `git stash -u`, y nunca hagas commit a mano de lo que se rechazó.',
       '{{fix_run_marker}}',
     ],
     fix_done: [

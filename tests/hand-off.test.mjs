@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatHandOff, handOffTimes, waitBeforeCurrentRun } from '../scripts/lib/hand-off.mjs';
+import { renderMessage } from '../scripts/lib/messages.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/hand-off.mjs', import.meta.url));
 const HOUR = 3600000;
@@ -173,4 +174,10 @@ test('a fix that stops and then goes on is one run, ended by its last comment', 
   const events = [{ event: 'labeled', label: { name: 'relevo:built' }, created_at: '2026-12-01T10:00:00Z' }, { event: 'labeled', label: { name: 'relevo:in-review' }, created_at: '2026-12-01T17:00:00Z' }];
   const entries = handOffTimes({ events, comments: [mark('2026-12-01T13:00:00Z'), mark('2026-12-01T15:00:00Z')] });
   assert.deepEqual(entries.map((e) => [e.type, e.ms / 3600000]), [['wait', 2], ['run', 3], ['wait', 2]]);
+});
+
+test('the comment of a fix that stopped never advises a commit by hand', () => {
+  const data = { issue: 1, iteration: 2, run_started_at: 1000 };
+  assert.match(renderMessage('fix_stopped', data, 'en'), /`git stash -u` first, and never commit by hand what was refused/);
+  assert.match(renderMessage('fix_stopped', data, 'es'), /`git stash -u`, y nunca hagas commit a mano de lo que se rechazó/);
 });
