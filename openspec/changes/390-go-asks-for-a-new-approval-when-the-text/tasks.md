@@ -16,4 +16,4 @@
 
 ## 4. Documentation
 
-- [ ] 4.1 Update the pages under `docs/` (English and Spanish) that describe the approval on the web and the issue with no assignee, and add the change to `CHANGELOG.md` as its other unreleased entries are written
+- [x] 4.1 Update the pages under `docs/` (English and Spanish) that describe the approval on the web and the issue with no assignee, and add the change to `CHANGELOG.md` as its other unreleased entries are written
