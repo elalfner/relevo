@@ -347,10 +347,10 @@ test('Scenario: Approving keeps what the recovery chose - a files project', () =
   }
 });
 
-test('Scenario: The text changed before a rebuild or a resume - a GitHub planner', () => {
+test('Scenario: A failed build - a rebuild and a resume follow the rules of an edited text and of the record', () => {
   const base = { config, permissions: { 'persona-a': 'write' }, place: 'local', person: 'persona-a', only: 42 };
   const later = { 42: { ok: true, at: '2026-10-16T10:00:00Z' } };
-  const web = { 42: { ok: true, at: '2026-10-16T10:00:00Z', any_change: true } };
+  const web = (record) => ({ 42: { ok: true, at: '2026-10-16T10:00:00Z', any_change: true, record } });
   const rec = (kind) => ({ issue: 42, kind, command: '/relevo:go 42', line: 'x' });
   const cases = [
     { recovery: rec('rebuild'), issue: failed({ has_branch: false, resume_check: null }) },
@@ -359,11 +359,12 @@ test('Scenario: The text changed before a rebuild or a resume - a GitHub planner
   ];
   for (const { issue, ...over } of cases) {
     const d = (canAsk, edits) => planGo({ ...base, ...over, issues: [issue], canAsk, edits }).decisions[0];
-    for (const [canAsk, edits, report] of [[true, later, 'approve_edited'], [false, later, 'retry_edited'], [true, web, 'retry_edited']]) {
+    for (const [canAsk, edits, report] of [[true, later, 'approve_edited'], [false, later, 'retry_edited'], [true, web('none'), 'approve_edited'], [false, web('none'), 'retry_edited'], [true, web('mismatch'), 'approve_edited'], [false, web('mismatch'), 'retry_edited']]) {
       const got = d(canAsk, edits);
       assert.deepEqual([got.action, got.report, got.labels, got.comment], ['report', report, { add: [], remove: [] }, null], `${over.recovery.kind} ${report}`);
     }
     assert.doesNotMatch(d(false, later).reason, /--retry/);
+    assert.equal(d(false, web('match')).action, 'start');
   }
 });
 

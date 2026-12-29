@@ -1169,8 +1169,8 @@ export function renderMessage(kind, data = {}, language = 'en') {
   }
   if (kind === 'approval_withdrawn') {
     const phrases = es
-      ? { issue: 'el issue cambió', body: 'su descripción cambió', title: 'su título cambió', 'title and body': 'su título y su descripción cambiaron' }
-      : { issue: 'the issue changed', body: 'its body changed', title: 'its title changed', 'title and body': 'its title and body changed' };
+      ? { issue: 'el issue cambió', body: 'su descripción cambió', title: 'su título cambió', 'title and body': 'su título y su descripción cambiaron', 'title or body': 'su título o su descripción cambiaron' }
+      : { issue: 'the issue changed', body: 'its body changed', title: 'its title changed', 'title and body': 'its title and body changed', 'title or body': 'its title or body changed' };
     if (!phrases[values.edited]) throw new Error(`message "approval_withdrawn" has an unknown edit "${values.edited}"`);
     values.edited_phrase = phrases[values.edited];
   }

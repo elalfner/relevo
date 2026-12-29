@@ -7,8 +7,8 @@
 
 ## 2. The check on the web
 
-- [ ] 2.1 `go-plan` and the GitHub client give the planner whether the record matches; `planGo` follows the scenarios of the remote session, with one test per scenario
-- [ ] 2.2 `skills/go/SKILL.md`: the question for `approval.edited` `unknown`, and a stop that changes nothing
+- [x] 2.1 `go-plan` and the GitHub client give the planner whether the record matches; `planGo` follows the scenarios of the remote session, with one test per scenario
+- [x] 2.2 `skills/go/SKILL.md`: the question for `approval.edited` `unknown`, and a stop that changes nothing
 
 ## 3. The issue with no assignee
 

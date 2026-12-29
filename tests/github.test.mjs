@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { issueHash } from '../scripts/lib/issue-hash.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -623,4 +624,47 @@ test('readLastEdited in a web session: a failed or malformed read is a failure, 
   assert.equal(refused.ok, false);
   assert.match(refused.reason, /HTTP 404/);
   assert.equal(readLastEdited({ gh: () => '{}', repo: REPO, number: 42, env }).ok, false);
+});
+
+// --- the record of the approved text, read in a session on the web
+
+const WEB = { CLAUDE_CODE_REMOTE: 'true' };
+const APPROVED = { title: 'Counter', body: 'Count.', readyAt: '2026-10-15T08:00:00Z' };
+const recordOf = (over = {}) => ({
+  user: { login: 'github-actions[bot]', type: 'Bot' }, created_at: '2026-10-15T08:00:20Z', updated_at: '2026-10-15T08:00:20Z',
+  body: `<!-- relevo:approved-text hash=${issueHash(APPROVED)} at=${APPROVED.readyAt} -->\nRecorded.`, ...over,
+});
+const readRecord = (comments, approved = APPROVED) => {
+  const calls = [];
+  const gh = (args) => {
+    calls.push(args.at(-1));
+    return args.at(-1).includes('/comments') ? JSON.stringify([comments]) : JSON.stringify({ number: 42, updated_at: '2026-10-15T08:00:20Z' });
+  };
+  const read = readLastEdited({ gh, repo: REPO, number: 42, env: WEB, approved });
+  return { read, calls };
+};
+
+test('readLastEdited in a web session: says whether the record matches, reading the comments after the issue', () => {
+  const { read, calls } = readRecord([recordOf()]);
+  assert.deepEqual(read, { ok: true, at: '2026-10-15T08:00:20Z', any_change: true, record: 'match' });
+  assert.deepEqual(calls, ['repos/acme/app/issues/42', 'repos/acme/app/issues/42/comments?per_page=100']);
+  assert.equal(readRecord([recordOf()], { ...APPROVED, body: 'Count twice.' }).read.record, 'mismatch');
+});
+
+test('readLastEdited in a web session: the latest ready decides which record counts', () => {
+  assert.equal(readRecord([recordOf()], { ...APPROVED, readyAt: '2026-10-16T08:00:00Z' }).read.record, 'none');
+});
+
+test('readLastEdited in a web session: comments that cannot be read are no record, and a match needs no last change', () => {
+  const noComments = (args) => {
+    if (args.at(-1).includes('/comments')) throw new Error('HTTP 502');
+    return JSON.stringify({ updated_at: '2026-10-15T09:00:00Z' });
+  };
+  assert.equal(readLastEdited({ gh: noComments, repo: REPO, number: 42, env: WEB, approved: APPROVED }).record, 'none');
+  const noIssue = (args) => {
+    if (args.at(-1).includes('/comments')) return JSON.stringify([[recordOf()]]);
+    throw new Error('HTTP 502');
+  };
+  const read = readLastEdited({ gh: noIssue, repo: REPO, number: 42, env: WEB, approved: APPROVED });
+  assert.deepEqual([read.ok, read.record], [false, 'match']);
 });

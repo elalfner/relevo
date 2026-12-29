@@ -950,8 +950,19 @@ test('Scenario: The person approves or stops - an interactive go asks one questi
   assert.match(skill, /ask one question with two answers: approve the current text and build, or stop/);
   assert.match(skill, /On approve: apply `ready` again/);
   assert.match(skill, /remove it first and add it after/);
-  assert.match(skill, /On stop, or on no answer: run the command again without `--can-ask`/);
+  assert.match(skill, /On stop, or on no answer, for any other `edited`: run the command again without `--can-ask`/);
   assert.ok(skill.indexOf('`approve_edited`') < skill.indexOf('`unapproved` means the text was edited'));
+});
+
+test('Scenario: Something changed - an unknown edit is not called an edit, and the question points to the edit history', () => {
+  assert.match(text, /When `edited` is `unknown`, do not say that the text was edited/);
+  assert.match(text, /point to the edit history of the issue: `https:\/\/github\.com\/<owner>\/<repo>\/issues\/<issue>`/);
+});
+
+test('Scenario: The person stops - a stop on an unknown edit runs nothing and changes nothing', () => {
+  const stop = text.split('\n').find((line) => line.startsWith('  - On stop, or on no answer, when `edited` is `unknown`'));
+  assert.match(stop, /run nothing more, and never the command without `--can-ask`/);
+  assert.match(stop, /`ready` stays, you post no comment, and no label or branch changes/);
 });
 
 test('Scenario: A stop at a limit after a verdict of QA - the failure path gives the comment what tells it, also for a report that was never added up', () => {

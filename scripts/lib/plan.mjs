@@ -25,6 +25,10 @@
 //              claimed (see readLastEdited in github.mjs). For an issue with an entry the approval is checked before any other gate:
 //              a body or a title (`title_edited_at`) edited after `ready_at` withdraws it, and an entry that failed, or a `ready_at`
 //              that is unknown, builds nothing and changes nothing. An issue with no entry is planned as before.
+//              A session on the web gives { ok, at, any_change: true, record: 'match' | 'mismatch' | 'none' }: `at` is the last change of
+//              the whole issue, `record` compares the text with the record of the approved one. `match` holds the approval whatever
+//              else changed, `mismatch` is a known edit, and with `none` a later `at` does not say that the text was edited.
+//   cloudCanBuild  whether the cloud can build (see go-where.mjs): the message about a text that cannot be checked names `go` only then
 //   completed  issue numbers closed as completed (their pull request merged)
 //   running    issue numbers with an agent run in progress
 //   permissions  { login: 'admin' | 'maintain' | 'write' | 'triage' | 'read' | 'none' }
@@ -82,7 +86,7 @@ export function withoutCredential(decisions, issues = [], labelOverrides = {}) {
   });
 }
 
-export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null, canAsk = false, recovery = null }) {
+export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null, canAsk = false, recovery = null, cloudCanBuild = false }) {
   if (place !== 'cloud' && place !== 'local') throw new Error(`unknown place "${place}": expected cloud or local`);
   const cloud = place === 'cloud';
   const names = resolveLabelNames(config.labels);
@@ -340,7 +344,8 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
 
     // The approval covers the text as it was approved: checked before any other gate, for the issue about to be claimed.
     const edit = edits ? edits[issue.number] : undefined;
-    if (edit !== undefined) {
+    // A record that matches settles it. It is checked first: the record comment itself is a change after `ready`.
+    if (edit !== undefined && edit?.record !== 'match') {
       const readyAt = issue.ready_at ? Date.parse(issue.ready_at) : Number.NaN;
       if (!edit || edit.ok !== true || Number.isNaN(readyAt)) {
         const why = !edit || edit.ok !== true ? edit?.reason ?? 'the last edit was not read' : 'the moment the ready label was applied is unknown';
@@ -348,43 +353,47 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
         return;
       }
       const later = (at) => Boolean(at) && Date.parse(at) > readyAt;
-      const body = later(edit.at);
+      // On the web only the last change of the whole issue is known (`any_change`): it says nothing about the body.
+      const web = edit.any_change === true;
+      const mismatch = edit.record === 'mismatch';
+      const body = !web && later(edit.at);
       const title = later(issue.title_edited_at);
-      // On the web only the last change of the whole issue is known (`any_change`): it withdraws the approval the same way.
+      const unknown = web && !mismatch && !title && later(edit.at);
       // A local recovery never withdraws approval: approved, or unchanged.
       const recovering = has(issue, 'build-failed') && (cloud ? Boolean(retry) && retry.issue === issue.number : isRetry(issue));
+      // An interactive local `go` lets the person who may approve issues approve the text as it is now: nothing is changed
+      // and the skill asks. For an approved issue and for a failed build that is recovered.
+      const askable = canAsk && !cloud && person && mayTrigger.has(permissions[person]) && (recovering || has(issue, 'ready') || has(issue, 'queued') || has(issue, 'blocked'));
+      const approval = (edited, extra = {}) => ({ edited, approver: issue.ready_by ?? null, approved_at: issue.ready_at ?? null, ...extra });
       const again = `/relevo:go ${issue.number}${retry ? ' --retry' : ''}`;
-      if (body && edit.any_change === true) {
-        if (recovering) {
-          report(issue, `the issue changed after ready was applied (a session on the web sees only that something changed): nothing was deleted or built. Apply ready again on #${issue.number} (remove it first if it is there) and run ${again}`, { report: 'retry_edited' });
+      // No record and only a later change: the text may or may not have been edited, so nothing is withdrawn.
+      if (unknown) {
+        if (askable) {
+          report(issue, 'the issue changed after ready was applied and it cannot be told whether its text did: the person may approve the text as it is now', { report: 'approve_edited', approval: approval('unknown') });
           return;
         }
-        const remove = labelsToWithdraw(issue.labels, config.labels);
-        decision(issue, 'unapproved', 'the issue changed after ready was applied', {
-          labels: { add: [], remove },
-          comment: { kind: 'approval_withdrawn', data: { issue: issue.number, edited: 'issue', ...(issue.ready_by ? { approver: issue.ready_by } : {}) } },
-        });
+        const goOnly = cloudCanBuild ? `, or apply only go so that the cloud builds it: the cloud reads when the text was last edited` : '';
+        report(issue, `it cannot be told whether the text changed after ready was applied (a session on the web sees only that something changed): nothing was deleted or built and the labels stay. Apply ready again on #${issue.number} (remove it first if it is there) and run /relevo:go ${issue.number} --here${goOnly}`, { report: recovering ? 'retry_edited' : 'unverified_text' });
         return;
       }
-      if (body || title) {
-        const edited = body && title ? 'title and body' : body ? 'body' : 'title';
-        // An interactive local `go` lets the person who may approve issues approve the text as it is now: nothing is changed
-        // and the skill asks. For an approved issue and for a failed build that is recovered.
-        if (canAsk && !cloud && person && mayTrigger.has(permissions[person]) && (recovering || has(issue, 'ready') || has(issue, 'queued') || has(issue, 'blocked'))) {
-          report(issue, `the ${edited === 'title and body' ? 'title and body were' : `${edited} was`} edited after ready was applied: the person may approve the text as it is now`, {
+      if (body || title || mismatch) {
+        const edited = mismatch ? 'title or body' : body && title ? 'title and body' : body ? 'body' : 'title';
+        const was = `the ${edited} ${edited === 'title and body' ? 'were' : 'was'} edited after ready was applied`;
+        if (askable) {
+          report(issue, `${was}: the person may approve the text as it is now`, {
             report: 'approve_edited',
-            approval: { edited, approver: issue.ready_by ?? null, approved_at: issue.ready_at ?? null, ...(body ? { body_edited_at: edit.at } : {}), ...(title ? { title_edited_at: issue.title_edited_at } : {}) },
+            approval: approval(edited, { ...(body ? { body_edited_at: edit.at } : {}), ...(title ? { title_edited_at: issue.title_edited_at } : {}) }),
           });
           return;
         }
         // A recovery nobody can be asked about removes no label or branch.
         if (recovering) {
-          report(issue, `the ${edited === 'title and body' ? 'title and body were' : `${edited} was`} edited after ready was applied: nothing was deleted or built. A person who may approve issues runs ${again} where they can answer`, { report: 'retry_edited' });
+          report(issue, `${was}: nothing was deleted or built. A person who may approve issues runs ${again} where they can answer`, { report: 'retry_edited' });
           return;
         }
         // Back to a draft: every lifecycle label and the request leave; overlays such as `urgent` stay with the issue.
         const remove = labelsToWithdraw(issue.labels, config.labels);
-        decision(issue, 'unapproved', `the ${body && title ? 'title and body were' : body ? 'body was' : 'title was'} edited after ready was applied`, {
+        decision(issue, 'unapproved', was, {
           labels: { add: [], remove },
           comment: {
             kind: 'approval_withdrawn',

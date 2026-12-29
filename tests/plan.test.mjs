@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { planGo } from '../scripts/lib/plan.mjs';
+import { renderMessage } from '../scripts/lib/messages.mjs';
 
 const BODY = '## Scenarios\n- **WHEN** a\n- **THEN** b\n\n## Edge cases\n- c\n';
 const cfgFor = (extra = '') => {
@@ -1199,23 +1200,21 @@ test('--resume after a stall with the same limits reports which limits to raise,
   assert.deepEqual(d.labels, { add: [], remove: [] });
 });
 
-test('Scenario: Web session, anything changed after ready - nothing is claimed and the approval is withdrawn', () => {
-  const d = checked(approved(), { ok: true, at: '2026-10-12T10:00:00Z', any_change: true });
-  assert.equal(d.action, 'unapproved');
-  assert.deepEqual(d.labels, { add: [], remove: ['relevo:ready', 'relevo:go'] });
-  assert.equal(d.comment.data.edited, 'issue');
-  assert.match(d.reason, /the issue changed after ready was applied/);
-});
-
 test('Scenario: Web session, nothing changed after ready - the approval holds', () => {
   assert.equal(checked(approved(), { ok: true, at: READY_AT, any_change: true }).action, 'start');
   assert.equal(checked(approved(), { ok: true, at: '2026-10-12T08:59:59Z', any_change: true }).action, 'start');
 });
 
 test('Scenario: Web session, the moment of the last change cannot be read - nothing is claimed and the reason is said', () => {
-  const d = checked(approved(), { ok: false, reason: 'the request for the last change failed: HTTP 404' });
-  assert.notEqual(d.action, 'start');
-  assert.match(d.reason, /HTTP 404/);
+  const failedRead = { ok: false, reason: 'the request for the last change failed: HTTP 404' };
+  for (const record of ['none', 'mismatch']) {
+    const d = localOne(approvedOnly({ ready_at: READY_AT }), { input: { edits: { 42: { ...failedRead, record } }, canAsk: true } });
+    assert.deepEqual([d.action, d.labels], ['report', { add: [], remove: [] }], record);
+    assert.match(d.reason, /HTTP 404/);
+  }
+  const noReady = askEdit(approvedOnly({ ready_at: null }), { ok: true, at: READY_AT, any_change: true, record: 'none' });
+  assert.match(noReady.reason, /the moment the ready label was applied is unknown/);
+  assert.equal(askEdit(approvedOnly({ ready_at: READY_AT }), { ...failedRead, record: 'match' }).action, 'start');
 });
 
 // --- withdraw-approval-on-edit: an interactive local go offers to approve the text as it is now
@@ -1260,10 +1259,63 @@ test('Scenario: The person may not approve issues - nothing is asked and nothing
   assert.equal(d.report, 'no_permission');
 });
 
-test('Scenario: A session on the web - a change of the whole issue is not an edit of the text, so nothing is asked', () => {
-  const d = askEdit(approvedOnly({ ready_at: READY_AT }), { ok: true, at: EDITED.at, any_change: true });
+// --- the record of the approved text: what a session on the web knows about an issue changed after ready
+
+const webEdit = (record, at = EDITED.at) => ({ ok: true, at, any_change: true, record });
+const webAsk = (record, over = {}, extra = {}) => askEdit(approvedOnly({ ready_at: READY_AT, ready_by: 'persona-a', ...over }), webEdit(record), extra);
+const nobody = { input: { canAsk: false } };
+const UNTOUCHED = { add: [], remove: [] };
+
+test('Scenario: The record matches - the build goes on with no question, whatever changed after ready, a listed rename included', () => {
+  assert.equal(webAsk('match').action, 'start');
+  assert.equal(webAsk('match', {}, nobody).action, 'start');
+  assert.equal(webAsk('match', { title_edited_at: '2026-10-13T09:00:00Z' }, nobody).action, 'start');
+});
+
+test('Scenario: The record does not match and the person can be asked - approval of the current text is asked and nothing changes', () => {
+  const d = webAsk('mismatch');
+  assert.deepEqual([d.action, d.report, d.labels, d.comment], ['report', 'approve_edited', UNTOUCHED, null]);
+  assert.deepEqual(d.approval, { edited: 'title or body', approver: 'persona-a', approved_at: READY_AT });
+  assert.equal(webAsk('mismatch', { title_edited_at: '2026-10-13T09:00:00Z' }).approval.title_edited_at, '2026-10-13T09:00:00Z');
+});
+
+test('Scenario: The record does not match and nobody can be asked - the approval is withdrawn as for a known edit', () => {
+  const d = webAsk('mismatch', {}, nobody);
   assert.equal(d.action, 'unapproved');
-  assert.equal(d.comment.data.edited, 'issue');
+  assert.deepEqual(d.labels, { add: [], remove: ['relevo:ready'] });
+  assert.equal(d.comment.data.edited, 'title or body');
+  assert.match(renderMessage(d.comment.kind, d.comment.data, 'en'), /its title or body changed after it was approved/);
+  assert.match(renderMessage(d.comment.kind, d.comment.data, 'es'), /su título o su descripción cambiaron/);
+});
+
+test('Scenario: Something changed - with no record, a person who can answer is asked and the text is not said to be edited', () => {
+  const d = webAsk('none');
+  assert.deepEqual([d.action, d.report, d.labels, d.comment], ['report', 'approve_edited', UNTOUCHED, null]);
+  assert.deepEqual(d.approval, { edited: 'unknown', approver: 'persona-a', approved_at: READY_AT });
+  assert.match(d.reason, /cannot be told whether its text did/);
+  // Only a session on the web reads a change that says nothing about the text: the cloud is never asked.
+  assert.equal(checked(approved(), webEdit('none'), { input: { canAsk: true } }).report, 'unverified_text');
+});
+
+test('Scenario: No record and nobody to ask - the labels stay and the message names the ways out, go only where the cloud can build', () => {
+  const d = webAsk('none', {}, nobody);
+  assert.deepEqual([d.action, d.report, d.labels, d.comment], ['report', 'unverified_text', UNTOUCHED, null]);
+  assert.match(d.reason, /Apply ready again on #42 .* run \/relevo:go 42 --here$/);
+  assert.doesNotMatch(d.reason, /apply only go/);
+  assert.match(webAsk('none', {}, { input: { canAsk: false, cloudCanBuild: true } }).reason, /run \/relevo:go 42 --here, or apply only go /);
+  const denied = webAsk('none', {}, { input: { person: 'persona-r' } });
+  assert.deepEqual([denied.action, denied.report, denied.labels], ['report', 'no_permission', UNTOUCHED]);
+});
+
+test('Scenario: A renamed title and no record - a known edit: asked, withdrawn, or nothing changes for a failed build', () => {
+  const renamed = { title_edited_at: '2026-10-13T09:00:00Z' };
+  const asked = webAsk('none', renamed);
+  assert.deepEqual([asked.report, asked.approval.edited, asked.approval.title_edited_at], ['approve_edited', 'title', renamed.title_edited_at]);
+  const withdrawn = webAsk('none', renamed, nobody);
+  assert.deepEqual([withdrawn.action, withdrawn.comment.data.edited], ['unapproved', 'title']);
+  const i = failed({ ...renamed, ready_at: READY_AT, has_branch: false, resume_check: null });
+  const kept = localOne(i, { input: { edits: { [i.number]: webEdit('none') }, recovery: { issue: i.number, kind: 'rebuild', command: 'x', line: 'x' } } });
+  assert.deepEqual([kept.action, kept.report, kept.labels, kept.comment], ['report', 'retry_edited', UNTOUCHED, null]);
 });
 
 test('an issue that was not edited after ready goes on as before, with canAsk', () => {
