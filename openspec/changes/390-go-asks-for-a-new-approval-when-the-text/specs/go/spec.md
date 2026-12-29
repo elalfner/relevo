@@ -26,6 +26,10 @@ A cloud build SHALL start only for an issue that carries the `ready` label and r
 - **WHEN** a build is requested for an approved issue with no assignee and the person who asks for it can be assigned
 - **THEN** `go` assigns it to that person, says so, keeps `ready` and goes on, without asking
 
+#### Scenario: No assignee and an issue that says its route
+- **WHEN** a build is requested for an approved issue with no assignee whose text has a `Route:` line, and the person who asks for it can be assigned
+- **THEN** `go` assigns it to that person, says so, and builds it by the route of that line
+
 #### Scenario: No assignee and nobody can be assigned
 - **WHEN** a build is requested for an approved issue with no assignee and the person who asks for it cannot be assigned, or is not known
 - **THEN** nothing is built, only `go` is removed, `ready` stays and a comment asks to assign the issue and request the build again

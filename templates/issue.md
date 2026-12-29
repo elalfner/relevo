@@ -92,6 +92,10 @@ _Avoid_: <words to avoid>
 
 Platform: <name of a platform in relevo.yml>
 
+<!-- Optional. How the issue is built: `direct` is one developer launch, then the gate and each QA lens once with no retry. Without this line the build is a Pipeline build. -->
+
+Route: <pipeline or direct>
+
 <!-- Optional. Only when the change needs a new dependency: the manifest and lock files it may touch. Without this line an unattended run refuses to change them. -->
 
 Allow-paths: <dependency files the change may touch, for example pubspec.yaml, pubspec.lock>

@@ -295,3 +295,30 @@ test('Scenario: The workflow reads the limits from relevo.yml - the output carri
     writeFileSync(config, 'limits:\n  run_max_cost: 5\nteam:\n  spec_writer: persona-a\n  members: [persona-a, persona-b]\n');
   }
 });
+
+test('go-plan --route: the run takes that route on a machine', () => {
+  const input = join(dir, 'route.json');
+  writeFileSync(input, JSON.stringify({ ...state({ body: `${BODY}\nRoute: direct\n` }), person: 'persona-a' }));
+  const run = (extra) => JSON.parse(execFileSync('node', [`${root}scripts/go-plan.mjs`, '--input', input, '--config', config, '--only', '7', '--place', 'local', ...extra], { encoding: 'utf8' })).decisions[0];
+  assert.deepEqual([run([]).route, run([]).route_source], ['direct', 'issue']);
+  const over = run(['--route', 'pipeline']);
+  assert.deepEqual([over.route, over.route_source, over.qa_retries], ['pipeline', 'flag', 1]);
+});
+
+test('Scenario: A value that is not a route - go-plan refuses before it reads anything and names the two values', () => {
+  const missing = join(dir, 'no-such-file.yml');
+  for (const extra of [['--route', 'fast'], ['--route']]) {
+    const r = spawnSync('node', [`${root}scripts/go-plan.mjs`, '--config', missing, '--place', 'local', ...extra], { encoding: 'utf8' });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /--route must be pipeline or direct/);
+    assert.equal(r.stdout, '');
+  }
+});
+
+test('go-plan --route is refused for a cloud build', () => {
+  for (const extra of [[], ['--place', 'cloud']]) {
+    const r = spawnSync('node', [`${root}scripts/go-plan.mjs`, '--config', config, '--route', 'direct', ...extra], { encoding: 'utf8' });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /--route is only for a build on this machine/);
+  }
+});

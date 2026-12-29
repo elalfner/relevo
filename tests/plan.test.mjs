@@ -1404,3 +1404,51 @@ test('without a model credential the assignment is still carried with the answer
   const [d] = withoutCredential(decisions, [i]);
   assert.deepEqual([d.action, d.assign, d.assigned_notice.data.actor], ['local', ['persona-e'], 'persona-e']);
 });
+
+// ---------- the route of a build
+
+const routed = (line, over = {}) => issue({ body: `${BODY}\n${line}\n`, ...over });
+const routeOf = (d) => [d.action, d.route, d.route_source, d.qa_retries];
+const localRoute = { place: 'local', person: 'persona-a' };
+
+test('Scenario: A Direct build in the cloud - the start decision carries the route and takes no retry', () => {
+  assert.deepEqual(routeOf(one([routed('Route: direct')])), ['start', 'direct', 'issue', 0]);
+});
+
+test('Scenario: No route line - the start decision is a Pipeline build with the retries of the configuration', () => {
+  assert.deepEqual(routeOf(one([issue()], { config: 'qa:\n  retries: 2\n' })), ['start', 'pipeline', 'default', 2]);
+});
+
+test('Scenario: Override for one run - the route of the run wins and the approval stays', () => {
+  for (const [line, route, retries] of [['Route: direct', 'pipeline', 1], ['Route: pipeline', 'direct', 0]]) {
+    const i = routed(line);
+    const d = one([i], { input: { ...localRoute, route } });
+    assert.deepEqual(routeOf(d), ['start', route, 'flag', retries]);
+    assert.equal(d.issue_hash, issueHash({ title: i.title, body: i.body }), 'the text of the issue is the one approved');
+  }
+});
+
+test('an issue with an invalid route line goes back to needs-spec, with the problem', () => {
+  for (const line of ['Route: fast', 'Route: direct\nRoute: pipeline']) {
+    const d = one([routed(line)]);
+    assert.equal(d.action, 'needs-spec', line);
+    assert.match(d.comment.data.missing, /Route: /);
+  }
+});
+
+test('a queued or blocked issue with an invalid route line goes back to needs-spec too', () => {
+  for (const label of ['relevo:queued', 'relevo:blocked']) {
+    assert.equal(one([routed('Route: fast', { labels: [label] })]).action, 'needs-spec', label);
+  }
+});
+
+test('Scenario: The route line changes after approval - adding, changing or removing it changes the hash of the issue', () => {
+  const hashes = [BODY, `${BODY}\nRoute: direct\n`, `${BODY}\nRoute: pipeline\n`].map((body) => issueHash({ title: 'T', body }));
+  assert.equal(new Set(hashes).size, 3);
+});
+
+test('Scenario: No assignee and an issue that says its route - it is assigned, told so and built by the route of its line', () => {
+  const d = one([routed('Route: direct', { number: 42, assignees: [], go_by: 'persona-e' })], canTake('persona-e'));
+  assert.deepEqual([d.assignee, d.assign, d.assigned, d.assigned_notice?.kind], ['persona-e', ['persona-e'], 'persona-e', 'assigned_for_build']);
+  assert.deepEqual(routeOf(d), ['start', 'direct', 'issue', 0]);
+});

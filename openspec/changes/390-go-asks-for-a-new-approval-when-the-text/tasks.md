@@ -17,3 +17,8 @@
 ## 4. Documentation
 
 - [x] 4.1 Update the pages under `docs/` (English and Spanish) that describe the approval on the web and the issue with no assignee, and add the change to `CHANGELOG.md` as its other unreleased entries are written
+
+## 5. Review corrections [Iteration 1]
+
+- [x] 5.1 Integrate origin/dev (the Route line and the Direct build, #368) into the branch and resolve the conflicts in scripts/lib/plan.mjs, skills/go/SKILL.md and tests/plan.test.mjs keeping both behaviours
+- [x] 5.2 Test: an approved issue with a Route line and no assignee is assigned and keeps its route
