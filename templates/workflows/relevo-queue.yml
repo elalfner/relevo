@@ -2,15 +2,18 @@
 # Relevo: re-evaluates the queue and starts the issues that are now eligible.
 # Copy to .github/workflows/relevo-queue.yml next to relevo-go.yml (it starts builds through that workflow).
 #
-# Two jobs. `requeue` runs only on the events that can free a place for a waiting issue: an issue closed, `relevo:building` or
+# Three jobs. `requeue` runs only on the events that can free a place for a waiting issue: an issue closed, `relevo:building` or
 # `relevo:built` removed, `relevo:urgent` added, a dispatch (from go and ship) and a schedule every 2 hours, so a lost event does not
 # stall the queue. Any other label change skips the job at its condition and is not billed. `/relevo:init` writes the names of
-# these three labels from `labels` in relevo.yml into the condition, so renamed labels still run it. It acts on `queued` and `blocked` issues, and on a `ready` issue whose
-# `relevo:go` label is older than 15 minutes (a request nobody answered: the cloud was paused, or the run was lost); a `ready`
-# issue with no go label is approved and waits for a decision, so it is left alone. Needs a relevo.yml at the repository root.
+# these three labels and of `relevo:ready` from `labels` in relevo.yml into the conditions, so renamed labels still run the jobs.
+# `requeue` acts on `queued` and `blocked` issues, and on a `ready` issue whose `relevo:go` label is older than 15 minutes (a
+# request nobody answered: the cloud was paused, or the run was lost); a `ready` issue with no go label is approved and waits for
+# a decision, so it is left alone. It needs a relevo.yml at the repository root.
 # `withdraw` runs when the title or body of an issue is edited: an issue that is `ready`, `queued` or `blocked` loses its
 # approval at once and a comment says who edited it, who approved it and that it must be approved again. It only changes labels and
 # posts a comment, so it needs no model credential and the variable RELEVO_CLOUD_GO does not pause it.
+# `record` runs when `ready` is applied: it posts a comment with the fingerprint of the title and the body as the event carries
+# them, so that `go` can tell whether the text is still the approved one. It needs no model credential and is not paused either.
 # The scripts come from the published package @elalfner/relevo, at the version pinned in RELEVO_VERSION.
 
 # Runner: `runs-on` comes from `runner.labels` in relevo.yml (`/relevo:init` writes it into this file, `/relevo:doctor` checks it).
@@ -133,6 +136,42 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node .relevo-plugin/scripts/withdraw-on-edit.mjs --repo "$GITHUB_REPOSITORY" --event "$GITHUB_EVENT_PATH"
+
+      # A runner may keep its workspace between jobs (a self-hosted one does): remove what this job added to it.
+      - name: Remove what this job added
+        if: always()
+        run: rm -rf .relevo-plugin
+
+  record:
+    # The text that `ready` approved, as a fingerprint in a comment on the issue. The title and the body come from the event, so an
+    # edit made before this job runs is not recorded as approved. Not paused by RELEVO_CLOUD_GO. It uses only the token of this
+    # run (`issues: write`) and reads no secret.
+    if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'relevo:ready'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install the Relevo scripts
+        # The published package at the version pinned above. A package without the script stops the run here, before anything is changed.
+        run: |
+          mkdir -p .relevo-plugin
+          npm pack "@elalfner/relevo@$RELEVO_VERSION" --silent --pack-destination "$RUNNER_TEMP" > /dev/null
+          tar -xzf "$RUNNER_TEMP"/elalfner-relevo-*.tgz --strip-components=1 -C .relevo-plugin
+          for f in scripts/record-approval.mjs; do
+            [ -f ".relevo-plugin/$f" ] || { echo "::error::The Relevo package $RELEVO_VERSION lacks $f"; exit 1; }
+          done
+
+      - name: Record the approved text
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node .relevo-plugin/scripts/record-approval.mjs --repo "$GITHUB_REPOSITORY" --event "$GITHUB_EVENT_PATH"
 
       # A runner may keep its workspace between jobs (a self-hosted one does): remove what this job added to it.
       - name: Remove what this job added

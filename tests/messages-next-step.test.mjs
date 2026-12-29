@@ -55,6 +55,7 @@ const KINDS = {
   go_already_built: handoff(['built', 'in-review', 'pr-open', 'changes-requested'].map((state) => ({ ...label, state }))),
   go_use_fix: handoff([label]),
   go_resume_stalled: handoff([label]),
+  approval_record: wait([{ fingerprint: 'abcd1234' }]),
   approval_withdrawn: handoff([{ issue: 1, edited: 'body', approver: 'a' }]),
   approval_withdrawn_on_edit: handoff([{ issue: 1, edited: 'body', editor: 'e', approver: 'a' }, { issue: 1, edited: 'title and body', editor: 'e' }]),
   blocked_notice: wait([{ issue: 1, title: 't', blockers: '#2' }], STARTS),

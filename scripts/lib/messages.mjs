@@ -34,6 +34,7 @@ const REQUIRED = {
   review_escalation: ['spec_writer', 'issue', 'pr', 'reviewer', 'hours'],
   cloud_not_configured: ['actor', 'issue'],
   no_assignee: ['actor', 'issue'],
+  approval_record: ['fingerprint'],
   ready_denied: ['issue'],
   ready_denied_maintainer: ['issue'],
   urgent_denied: ['issue'],
@@ -246,6 +247,9 @@ export const CATALOG = {
       '#{{issue}} was not resumed, so the go label was removed: the last resume stopped at a limit without finishing a task, and no limit is higher than it was.',
       '{{next_line}}',
       'Applied by: @{{actor}}',
+    ],
+    approval_record: [
+      'Nothing to do now: Relevo recorded the title and body approved with ready (fingerprint {{fingerprint}}), so that go can tell whether they changed.',
     ],
     approval_withdrawn: [
       '#{{issue}} was not built: {{edited_phrase}} after it was approved, so the approval was withdrawn and the issue is a draft again',
@@ -528,6 +532,9 @@ export const CATALOG = {
       '#{{issue}} no se reanudó, así que se quitó la etiqueta go: la última reanudación se detuvo en un límite sin terminar ninguna tarea, y ningún límite es mayor que antes.',
       '{{next_line}}',
       'Aplicada por: @{{actor}}',
+    ],
+    approval_record: [
+      'Nada que hacer ahora: Relevo registró el título y la descripción aprobados con ready (huella {{fingerprint}}), para que go pueda saber si cambiaron.',
     ],
     approval_withdrawn: [
       '#{{issue}} no se construyó: {{edited_phrase}} después de que se aprobara, así que la aprobación se retiró y el issue vuelve a ser un borrador',

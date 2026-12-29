@@ -110,6 +110,7 @@ const SAMPLE = {
   local_resume_unknown: { issue: 1 },
   local_building: { issue: 1, minutes: 2 },
   local_progress_off: {},
+  approval_record: { fingerprint: 'abcd1234' },
   run_progress_closed: { run_url: 'http://r', summary_line: 's' },
   run_waiting: {},
   run_failed_early: { issue: 1, job_status: 'failure', run: 'http://r', assignee: 'a' },

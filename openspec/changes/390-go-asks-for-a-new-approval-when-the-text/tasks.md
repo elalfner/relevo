@@ -2,8 +2,8 @@
 
 ## 1. The record of the approved text
 
-- [ ] 1.1 Library and script that build the record comment from a `labeled` event and read a trusted record from the comments of an issue, with tests (trust rules, earlier approval, text edited before the job)
-- [ ] 1.2 Job in `templates/workflows/relevo-queue.yml` for `ready` applied (renamed labels included, as `init` writes them), the script in the published package, messages en and es, with tests
+- [x] 1.1 Library and script that build the record comment from a `labeled` event and read a trusted record from the comments of an issue, with tests (trust rules, earlier approval, text edited before the job)
+- [x] 1.2 Job in `templates/workflows/relevo-queue.yml` for `ready` applied (renamed labels included, as `init` writes them), the script in the published package, messages en and es, with tests
 
 ## 2. The check on the web
 

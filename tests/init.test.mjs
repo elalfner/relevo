@@ -1519,12 +1519,13 @@ test('Scenario: Init scopes Claude-only items to repositories where Claude Code 
   assert.equal(get(claudeOnly, 'install.restricted-deny.antigravity'), undefined);
 });
 
-test('Scenario: renamed labels - the condition of the requeue job names the effective labels', () => {
-  const text = queueLabels(workflows['relevo-queue.yml'], { building: 'wip', built: 'done', urgent: 'asap' });
+test('Scenario: renamed labels - the conditions of the queue jobs name the effective labels', () => {
+  const text = queueLabels(workflows['relevo-queue.yml'], { building: 'wip', built: 'done', urgent: 'asap', ready: "it's ready" });
+  assert.match(text, /github\.event\.label\.name == 'it''s ready'/);
   assert.match(text, /github\.event\.label\.name == 'wip'/);
   assert.match(text, /github\.event\.label\.name == 'done'/);
   assert.match(text, /github\.event\.label\.name == 'asap'/);
-  assert.doesNotMatch(text, /relevo:(building|built|urgent)'\)/);
+  assert.doesNotMatch(text, /label\.name == 'relevo:(building|built|urgent|ready)'/);
   assert.equal(queueLabels(workflows['relevo-queue.yml'], {}), workflows['relevo-queue.yml']);
 });
 
