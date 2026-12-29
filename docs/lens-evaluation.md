@@ -167,6 +167,27 @@ Good variants flagged by the category of the case: `bugs` 1 and 1, `code` 1 and 
 - The costs are the notional figures of a subscription run, not an invoice. The estimate printed before the run was 7.97 USD, and the two sides added up to 27.78 USD.
 - The run stopped at a usage limit after 127 calls and was resumed with the same `--out` folder; finished calls were reused.
 
+## A retry after a lost answer (2026-12-29)
+
+The change for [#388](https://github.com/elalfner/relevo/issues/388) added two lines to `agents/qa-bugs.md` about a save whose answer is lost and is retried with another input, with a seeded case `bugs/vue/retry-after-lost-answer`. The lines were to be kept only if a case could be found that the lens misses without them in at least 2 of 3 runs and finds with them. No case was missed, so **the lines were removed**. All runs used `node scripts/eval-lenses.mjs --lens bugs --cases retry-after-lost-answer --yes --max-budget-usd 1`, with `sonnet` at `high`, on 2026-12-29. A run is one call on the bad variant and one on the good variant. "Without" is `--without-rule "retry"`, which also drops two other lines of the lens that hold that word. The kept case ran last, on the lens file with the two lines already removed and no `--without-rule`.
+
+| Case | Lines | Runs | Defect found | Good variant flagged | Cost (USD) |
+| --- | --- | --- | --- | --- | --- |
+| First case, with comments that explain the server and the lost answer | with | 1 | 1 | 0 | 0.16 |
+| First case | only the finding line removed | 1 | 1 | 0 | 0.08 |
+| First case | without | 3 | 3 | 0 | 0.23 |
+| Design 1: an upsert that ignores a duplicate id | without | 2 | 2 | 0 | 0.14 |
+| Design 2: a server that replays the reply of a key, over four files | without | 2 | 2 | 2 | 0.20 |
+| Design 3: the key is renewed when the products change, not the quantities | without | 2 | 2 | 0 | 0.18 |
+| Design 4: one key for each pending week, over four files | without | 2 | 2 | 0 | 0.18 |
+| Kept case (design 3 without one comment), lens with the lines removed | without | 3 | 3 | 0 | 0.29 |
+
+- A design stopped after two runs that found the defect, because it could no longer be missed in 2 of 3. Designs 1 to 4 were therefore not run with the lines.
+- In designs 1 to 4 and in the kept case, every report on a bad variant was read: each describes the seeded defect with its sequence of calls, labelled `CONFIRMED`.
+- The good variant of design 2 was flagged both times for a real second defect of the case (two overlapping requests with one key both run the handler), so that design was not usable either way.
+- **What it says.** On small seeded diffs the lens already finds this defect through its own angles (a repeated call, callers and callees). It does not say that it finds it in a large real change, such as the build of the first comparison run where it was missed.
+- The kept case stays as a regression case. The two lines that the change added to `agents/dev.md` were not measured: this harness does not run the developer.
+
 ## What this does not show
 
 - It is a small sample of 11 cases; each case was run once in each run, so little is known about how much a lens varies between runs.
