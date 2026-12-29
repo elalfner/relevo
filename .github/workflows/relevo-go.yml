@@ -1,4 +1,4 @@
-# relevo-template: 0.26.0
+# relevo-template: 0.27.1
 # Relevo: builds an issue in the cloud. It starts when someone with write access applies `relevo:go` to an issue that is `relevo:ready`
 # (`ready` approves the text and starts nothing; `go` requests the build). A build on a machine (/relevo:go <n>) never starts it.
 # `go` on a `relevo:build-failed` issue starts it too: a rebuild when no branch was left, and a resume (from the branch, building only the
@@ -25,7 +25,7 @@ name: relevo-go
 # The version of @elalfner/relevo whose scripts this workflow runs. The plugin's templates carry the version they
 # were released with, and `/relevo:init` reports this file as different when it is older; change it by hand to update.
 env:
-  RELEVO_VERSION: '0.26.0'
+  RELEVO_VERSION: '0.27.1'
   # The version of OpenSpec that the job installs for itself.
   OPENSPEC_VERSION: '2.2.0'
   # The version of Bun that the build job installs, caches and hands to the agent action. It is the one claude-code-action
@@ -166,7 +166,7 @@ jobs:
             body=$(ASSIGNEE="$assignee" node -e 'const e = process.env; console.log(JSON.stringify({assignee: e.ASSIGNEE, issue: e.ISSUE, job_status: e.JOB_STATUS, run: e.RUN_URL}))' \
               | node .relevo-plugin/scripts/render-message.mjs run_failed_early --config relevo.yml) || body=""
           fi
-          [ -n "$body" ] || body="${assignee:+@$assignee }The run failed before it could decide what to do (job status: $JOB_STATUS), so nothing was built. Read the log to see why: $RUN_URL. When the cause is fixed, apply \`relevo:go\` so that the cloud builds it again, or run \`/relevo:go $ISSUE --retry\` on your machine."
+          [ -n "$body" ] || body="${assignee:+@$assignee }The run failed before it could decide what to do (job status: $JOB_STATUS), so nothing was built. Read the log to see why: $RUN_URL. When the cause is fixed, apply \`relevo:go\` so that the cloud builds it again, or run \`/relevo:go $ISSUE\` on your machine."
           gh issue comment "$ISSUE" --body "$body"
 
       # A runner may keep its workspace between jobs (a self-hosted one does): remove what this job added to it.
@@ -758,6 +758,7 @@ jobs:
           RESCUE_BRANCH: ${{ steps.rescue.outputs.branch }}
           RESCUE_DETAIL: ${{ steps.rescue.outputs.detail }}
           RESCUE_CHECKPOINTS: ${{ steps.rescue.outputs.checkpoints }}
+          RESCUE_UNFINISHED: ${{ steps.rescue.outputs.unfinished }}
         run: |
           labels=$(gh issue view "$ISSUE" --json labels --jq '.labels[].name')
           # A run the queue dispatched that fails before it claims the issue leaves it `queued`: report that
@@ -783,9 +784,10 @@ jobs:
           # A usage limit is not a failure of the code: the issue goes back to the queue with a retry time and one comment says when,
           # instead of `build-failed`. It is bounded (3 retries), it never retries when the work done was not kept (the rescue step says),
           # and it needs the comment of the catalog (the hidden retry time is in it): without that comment the path below runs.
+          # Nor when the work kept is an unfinished specification: no run can continue it, and only a person can start over.
           retry_body=""
           limit_stop=""
-          if [ "$limit_reached" = "true" ] && [ -n "$render" ] && [ -f .relevo-plugin/scripts/limit-retry.mjs ]; then
+          if [ "$limit_reached" = "true" ] && [ "$RESCUE_UNFINISHED" != "true" ] && [ -n "$render" ] && [ -f .relevo-plugin/scripts/limit-retry.mjs ]; then
             decision=$(node .relevo-plugin/scripts/limit-retry.mjs --file "$EXECUTION_FILE" --rescue-state "$RESCUE_STATE" --repo "$GITHUB_REPOSITORY" --issue "$ISSUE" 2>/dev/null) || decision=""
             action=$(printf '%s' "$decision" | jq -r '.action // empty' 2>/dev/null) || action=""
             if [ "$action" = "retry" ]; then
@@ -816,7 +818,7 @@ jobs:
           fi
           body=""
           if [ -n "$render" ]; then
-            body=$(ASSIGNEE="$assignee" SITUATION="$situation" CUT="$cut" LIMIT_REACHED="$limit_reached" node -e 'const e = process.env; console.log(JSON.stringify({situation: e.SITUATION, issue: e.ISSUE, run: e.RUN_URL, job_status: e.JOB_STATUS, assignee: e.ASSIGNEE, cut: e.CUT, usage_limit: e.LIMIT_REACHED === "true", max: 3, rescue_state: e.RESCUE_STATE, rescue_branch: e.RESCUE_BRANCH, rescue_detail: e.RESCUE_DETAIL, checkpoints: /^[0-9]+$/.test(e.RESCUE_CHECKPOINTS ?? "") ? Number(e.RESCUE_CHECKPOINTS) : undefined}))' \
+            body=$(ASSIGNEE="$assignee" SITUATION="$situation" CUT="$cut" LIMIT_REACHED="$limit_reached" node -e 'const e = process.env; console.log(JSON.stringify({situation: e.SITUATION, issue: e.ISSUE, run: e.RUN_URL, job_status: e.JOB_STATUS, assignee: e.ASSIGNEE, cut: e.CUT, usage_limit: e.LIMIT_REACHED === "true", max: 3, rescue_state: e.RESCUE_STATE, rescue_branch: e.RESCUE_BRANCH, rescue_detail: e.RESCUE_DETAIL, rescue_unfinished: e.RESCUE_UNFINISHED === "true", checkpoints: /^[0-9]+$/.test(e.RESCUE_CHECKPOINTS ?? "") ? Number(e.RESCUE_CHECKPOINTS) : undefined}))' \
               | node "$render" run_no_outcome --config relevo.yml) || body=""
           fi
           # The one text that stays here: when the scripts cannot render the comment (a package without the script, a failure of node)
@@ -824,7 +826,7 @@ jobs:
           if [ -z "$body" ]; then
             kept=""
             [ "$RESCUE_STATE" = "kept" ] && kept=" The work done before the stop was kept on the branch \`$RESCUE_BRANCH\`."
-            body="${assignee:+@$assignee }The run ended without an outcome (job status: $JOB_STATUS), so nothing was built or reported.$kept Read the log to see why: $RUN_URL. When the cause is fixed, apply \`relevo:go\` so that the cloud builds it again, or run \`/relevo:go $ISSUE --retry\` on your machine."
+            body="${assignee:+@$assignee }The run ended without an outcome (job status: $JOB_STATUS), so nothing was built or reported.$kept Read the log to see why: $RUN_URL. When the cause is fixed, apply \`relevo:go\` so that the cloud builds it again, or run \`/relevo:go $ISSUE\` on your machine."
           fi
           # Where to look: the summary of the run page holds the trimmed transcript (it needs read access to the repository).
           if [ "$TRANSCRIPT_SAVED" = "true" ]; then
