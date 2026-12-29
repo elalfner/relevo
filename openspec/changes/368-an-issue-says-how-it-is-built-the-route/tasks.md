@@ -8,8 +8,8 @@
 
 ## 2. The runners and the skill
 
-- [ ] 2.1 Add `--route` to `scripts/go-where.mjs` and to `scripts/go-local.mjs` and `scripts/lib/go-local.mjs` (validate before anything, pass it in the prompt, print the route before the run starts), with tests.
-- [ ] 2.2 Update `skills/go/SKILL.md` (argument hint, pass `--route` to the scripts, say the route before it starts, the Direct build) and `skills/go/references/qa-run.md` where it needs it, with a test that reads the skill for the scenarios of the Direct build.
+- [x] 2.1 Add `--route` to `scripts/go-where.mjs` and to `scripts/go-local.mjs` and `scripts/lib/go-local.mjs` (validate before anything, pass it in the prompt, print the route before the run starts), with tests.
+- [x] 2.2 Update `skills/go/SKILL.md` (argument hint, pass `--route` to the scripts, say the route before it starts, the Direct build) and `skills/go/references/qa-run.md` where it needs it, with a test that reads the skill for the scenarios of the Direct build.
 
 ## 3. Documentation
 
