@@ -76,6 +76,8 @@ const KINDS = {
   ship_not_approver: handoff([{ ...ship, approvers: 'b' }], own(/Run `\/relevo:ship 1`/, /Ejecuta `\/relevo:ship 1`/)),
   ship_no_ci: handoff([ship], own(/Run `\/relevo:ship 1`/, /Ejecuta `\/relevo:ship 1`/)),
   ship_needs_app: handoff([{ ...ship, base: 'dev' }], own(/Create a GitHub App/, /Crea una GitHub App/)),
+  ship_held: handoff([{ actor: 'a', issue: 1, pr: '#2' }, { ...ship, pr: '#2' }]),
+  ship_no_head_ci: handoff([{ actor: 'a', issue: 1, pr: '#2' }]),
   ship_done: wait([{ issue: 1, pr: '#2', base: 'dev', commit: 'c', actor: 'a' }]),
   ship_failed: handoff([{ issue: 1, run: 'http://r', actor: 'a' }], own(/apply relevo:ship again/, /vuelve a poner relevo:ship/)),
   run_progress: wait([{ phase: 'qa', minutes: 3 }]),

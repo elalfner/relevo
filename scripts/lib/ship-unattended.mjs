@@ -5,7 +5,7 @@
 //   sh(cmd, args, { cwd, input }) -> { status, stdout, stderr }   git, openspec and the plugin's scripts
 //   gh(args) -> stdout                                            reads, comments and labels (workflow token)
 //   pushGh(args) -> stdout                                        merge and close (App token, or the workflow token)
-//   sleep(ms), now()                                              waiting for the checks of the archive commit
+//   sleep(ms), now()                                              waiting for the checks of the archive commit and for held runs
 // Nothing from the feature branch is executed: git runs without hooks, and the scripts come from `pluginRoot`.
 
 import { existsSync, readdirSync } from 'node:fs';
@@ -14,9 +14,10 @@ import { loadConfig } from './config.mjs';
 import { clearAll, resolveLabelNames } from './labels.mjs';
 import { renderMessage } from './messages.mjs';
 import { shipDecision } from './ship.mjs';
-import { baselineChecks, loadPr, requiredChecks } from './ship-github.mjs';
+import { baselineChecks, commitRollup, heldRuns, loadPr, requiredChecks } from './ship-github.mjs';
 
 const ARCHIVE_SUBJECT = 'chore(openspec): archive ';
+const REVERT_SUBJECT = `Revert "${ARCHIVE_SUBJECT}`;
 const CONFLICT_REASON = /has conflicts/;
 // GitHub's refusal when another pull request entered the base branch after this one was read.
 const MOVED_BASE = /base branch was modified/i;
@@ -88,6 +89,8 @@ export async function runUnattendedShip(ctx) {
   const waitLimitMs = ctx.waitLimitMs ?? 30 * 60 * 1000;
   const settleMs = ctx.settleMs ?? 3 * 60 * 1000;
   const pollMs = ctx.pollMs ?? 20 * 1000;
+  // GitHub creates the held runs of a push with some delay.
+  const heldSettleMs = ctx.heldSettleMs ?? 60 * 1000;
   const headPollMs = ctx.headPollMs ?? 10 * 1000;
   // GitHub computes mergeability lazily and answers UNKNOWN right after a push: wait for it, about 90 seconds at most.
   const mergeableTries = ctx.mergeableTries ?? 9;
@@ -164,11 +167,30 @@ export async function runUnattendedShip(ctx) {
     let baseline = head();
     if (change.state === 'archived') baseline = subject('HEAD').startsWith(ARCHIVE_SUBJECT) ? git(['rev-parse', 'HEAD^']).stdout.trim() : undefined;
 
-    const decide = (pr, withBaseline) => shipDecision({
-      config, pr, invoker: actor, labels, issue: n,
-      baseline: withBaseline,
-      baselineChecks: withBaseline ? baselineChecks(gh, repo, withBaseline, pr?.headRefOid) : undefined,
-    });
+    // The head whose checks vouch for the code: the current one, or the one before the commits the ship itself makes (the
+    // archive, its revert and the merge of the base that follows the revert).
+    const approvedHead = () => {
+      let ref = head();
+      for (;;) {
+        const title = subject(ref);
+        const parents = git(['log', '-1', '--format=%P', ref]).stdout.trim().split(' ');
+        const ofShip = title.startsWith(ARCHIVE_SUBJECT) || title.startsWith(REVERT_SUBJECT)
+          || (parents.length === 2 && subject(parents[0]).startsWith(REVERT_SUBJECT));
+        if (!ofShip) return ref;
+        ref = parents[0];
+      }
+    };
+
+    // The approval and the checks have their own baseline: merging the base asks for a new approval, while the checks of
+    // the approved head still count when only openspec/ changed. With the App every push starts its own checks.
+    const decide = (pr, withBaseline) => {
+      const checksBaseline = hasApp ? withBaseline : approvedHead();
+      return shipDecision({
+        config, pr, invoker: actor, labels, issue: n,
+        baseline: withBaseline,
+        baselineChecks: checksBaseline ? baselineChecks(gh, repo, checksBaseline, pr?.headRefOid) : undefined,
+      });
+    };
     // GitHub takes a moment to see a push on the pull request; a head that never matches means someone else pushed.
     // When the only reason to stop is that checks are still running, it waits for them (up to the shared deadline) and
     // decides again: any other reason, with or without them, is decided at once.
@@ -199,9 +221,33 @@ export async function runUnattendedShip(ctx) {
       }
     };
 
+    let pushed = false;
+    // labelRules, plus what only the runs of the commit tell. Without the App a push with the workflow token leaves its
+    // runs held until a person approves them: they are no checks, and applying the label again cannot start them.
+    const verdict = async (pr, decision) => {
+      const rule = labelRules({ decision, config });
+      const summary = decision.summary;
+      if (hasApp || !summary || summary.checksFrom === 'baseline') return rule;
+      const none = summary.checks === 'none';
+      if (!none && !pushed && change.state !== 'archived') return rule;
+      let held = heldRuns(gh, repo, summary.head);
+      if (pushed && none) {
+        const started = now();
+        while (held.length === 0 && now() - started < heldSettleMs && now() < deadline) {
+          await sleep(pollMs);
+          held = heldRuns(gh, repo, summary.head);
+        }
+      }
+      if (held.length > 0) return { kind: 'ship_held', data: { pr: `#${pr.number}`, reasons: decision.reasons.join('; ') } };
+      if (rule?.kind !== 'ship_no_ci') return rule;
+      const approved = approvedHead();
+      if (approved === summary.head || commitRollup(gh, repo, approved).length === 0) return rule;
+      return { kind: 'ship_no_head_ci', data: { pr: `#${pr.number}` } };
+    };
+
     let { pr, decision } = await check(baseline);
     let baselineNow = baseline;
-    const rule = labelRules({ decision, config });
+    const rule = await verdict(pr, decision);
     if (rule) stopWith(rule.kind, rule.data);
 
     const required = requiredChecks(gh, repo, base);
@@ -225,9 +271,9 @@ export async function runUnattendedShip(ctx) {
       });
       git(['commit', '-m', `${ARCHIVE_SUBJECT}${change.name} (#${n})`]);
       git(['push', 'origin', `HEAD:refs/heads/${branch}`]);
+      pushed = true;
     };
 
-    let pushed = false;
     if (change.state === 'active') {
       // A delta that no longer fits the main specifications cannot be archived, and applying the label again does not
       // change that: find it before anything is pushed, with what the delta must become.
@@ -237,7 +283,6 @@ export async function runUnattendedShip(ctx) {
       }
       if (fit.status !== 0) stopReasons(`the specification could not be checked against ${base}: ${firstLines(fit.stderr || fit.stdout)}`);
       archive();
-      pushed = true;
     }
 
     // With the App, the push started the project's checks: wait for them, for a bounded time.
@@ -272,7 +317,7 @@ export async function runUnattendedShip(ctx) {
       baselineNow = undefined;
       ({ pr, decision } = await check(undefined));
     }
-    const again = labelRules({ decision, config });
+    const again = await verdict(pr, decision);
     if (again) stopWith(again.kind, again.data);
 
     const merged = head();
@@ -285,7 +330,7 @@ export async function runUnattendedShip(ctx) {
       // Another pull request entered the base a moment ago: read this one again, decide again with the same rules and
       // try once more. A conflict or any new reason stops here; a second refusal stops with GitHub's message.
       ({ pr, decision } = await check(baselineNow));
-      const retried = labelRules({ decision, config });
+      const retried = await verdict(pr, decision);
       if (retried) stopWith(retried.kind, retried.data);
       try {
         merge();

@@ -1,8 +1,8 @@
 ## 1. Behaviour
 
-- [ ] 1.1 Add `heldRuns` to `ship-github.mjs` and let `baselineChecks`/`shipDecision` report the checks baseline; verify with tests in `tests/ship-github.test.mjs` and `tests/ship.test.mjs`
-- [ ] 1.2 Add the `ship_held` and `ship_no_head_ci` messages in English and Spanish; verify with the messages tests
-- [ ] 1.3 In `ship-unattended.mjs`, separate the checks baseline from the approval baseline, add the verdict over `labelRules` with the held-run wait, keeping App behaviour; verify with one test per scenario of the delta and per edge case of the issue in `tests/ship-unattended.test.mjs`
+- [x] 1.1 Add `heldRuns` to `ship-github.mjs` and let `baselineChecks`/`shipDecision` report the checks baseline; verify with tests in `tests/ship-github.test.mjs` and `tests/ship.test.mjs`
+- [x] 1.2 Add the `ship_held` and `ship_no_head_ci` messages in English and Spanish; verify with the messages tests
+- [x] 1.3 In `ship-unattended.mjs`, separate the checks baseline from the approval baseline, add the verdict over `labelRules` with the held-run wait, keeping App behaviour; verify with one test per scenario of the delta and per edge case of the issue in `tests/ship-unattended.test.mjs`
 
 ## 2. Texts and documentation
 

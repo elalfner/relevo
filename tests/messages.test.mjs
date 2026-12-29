@@ -345,7 +345,7 @@ test('Scenario: No credential - the cloud_not_configured message names the local
 
 test('the ship messages render in both languages and mention only the person who applied the label', () => {
   const data = { actor: 'persona-c', issue: 31, reasons: 'checks are failing: test', approvers: '@persona-b', base: 'dev', pr: '#40', commit: 'abcdef1', run: 'https://example.com/run/1', };
-  ['ship_stopped', 'ship_retry', 'ship_not_approver', 'ship_no_ci', 'ship_needs_app', 'ship_done', 'ship_failed'].forEach((kind) => {
+  ['ship_stopped', 'ship_retry', 'ship_not_approver', 'ship_no_ci', 'ship_needs_app', 'ship_held', 'ship_no_head_ci', 'ship_done', 'ship_failed'].forEach((kind) => {
     ['en', 'es'].forEach((language) => {
       const text = renderMessage(kind, data, language);
       assert.match(text, /#31/, `${kind} ${language}`);
@@ -359,6 +359,12 @@ test('the ship messages render in both languages and mention only the person who
   assert.match(renderMessage('ship_retry', data), /^@persona-c #31 was not shipped/);
   assert.match(renderMessage('ship_needs_app', data), /RELEVO_SHIP_APP_ID and RELEVO_SHIP_APP_KEY/);
   assert.match(renderMessage('ship_no_ci', data, 'es'), /review.ship_without_ci: true/);
+  assert.match(renderMessage('ship_held', data), /Open pull request #40\.\n2\. Select \*\*Approve workflows to run\*\*\.\n3\. Apply the relevo:ship label again/);
+  assert.match(renderMessage('ship_held', data, 'es'), /Selecciona \*\*Approve workflows to run\*\*/);
+  assert.match(renderMessage('ship_held', data), /also has to be solved: checks are failing: test/);
+  assert.doesNotMatch(renderMessage('ship_held', { actor: 'a', issue: 31, pr: '#40' }), /also has to be solved/);
+  assert.match(renderMessage('ship_no_head_ci', data), /close and reopen pull request #40[^]*`\/relevo:ship 31`, which merges without checks only if you confirm it/);
+  assert.match(renderMessage('ship_no_head_ci', data, 'es'), /cierra y vuelve a abrir el pull request #40[^]*fusiona sin checks solo si lo confirmas/);
   assert.match(renderMessage('ship_failed', { issue: 31, run: 'https://example.com/run/1' }), /^#31 was not shipped[^]*\nRead the log/);
   assert.match(renderMessage('ship_failed', { issue: 31, run: 'https://example.com/run/1', actor: 'persona-c' }), /\n@persona-c read the log/);
 });

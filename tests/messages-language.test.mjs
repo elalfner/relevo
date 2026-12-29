@@ -97,6 +97,8 @@ const SAMPLE = {
   ship_not_approver: { actor: 'a', issue: 1, approvers: 'b' },
   ship_no_ci: { actor: 'a', issue: 1 },
   ship_needs_app: { actor: 'a', issue: 1, base: 'dev' },
+  ship_held: { actor: 'a', issue: 1, pr: '#2', reasons: 'r' },
+  ship_no_head_ci: { actor: 'a', issue: 1, pr: '#2' },
   ship_done: { issue: 1, pr: '#2', base: 'dev', commit: 'c', actor: 'a' },
   ship_failed: { issue: 1, run: 'http://r', actor: 'a' },
   run_progress: { phase: 'qa', minutes: 3, tasks_done: 1, tasks_total: 2 },

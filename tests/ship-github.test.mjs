@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { shipDecision } from '../scripts/lib/ship.mjs';
-import { baselineChecks, changedOnlySpecs, commitRollup, planRefusal, requiredChecks } from '../scripts/lib/ship-github.mjs';
+import { baselineChecks, changedOnlySpecs, commitRollup, heldRuns, planRefusal, requiredChecks } from '../scripts/lib/ship-github.mjs';
 
 const config = loadConfig('limits:\n  run_max_cost: 5\nteam:\n  spec_writer: persona-a\n  members: [persona-a, persona-b, persona-c]\n').config;
 const GOOD = [{ __typename: 'CheckRun', name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }];
@@ -35,7 +35,7 @@ test('Scenario: Archive pushed with a token that starts no workflows - the check
     graphql: rollupAnswer(GOOD),
   });
   const carried = baselineChecks(gh, 'o/r', 'aaa1111', 'bbb2222');
-  assert.deepEqual(carried, { archiveOnly: true, rollup: GOOD });
+  assert.deepEqual(carried, { archiveOnly: true, rollup: GOOD, oid: 'aaa1111' });
   const d = shipDecision({ config, pr: pr(), invoker: 'persona-c', baseline: 'aaa1111', baselineChecks: carried });
   assert.equal(d.allowed, true, d.reasons.join('; '));
   assert.equal(d.summary.checks, 'passing');
@@ -46,7 +46,7 @@ test('Scenario: Archive pushed with a token that starts no workflows - the check
 test('Scenario: Head changed outside openspec - the checks of the recorded head do not count', () => {
   const gh = fakeGh({ 'repos/o/r/compare/aaa1111...bbb2222': { files: [{ filename: 'openspec/specs/x/spec.md' }, { filename: 'lib/main.dart' }] } });
   const carried = baselineChecks(gh, 'o/r', 'aaa1111', 'bbb2222');
-  assert.deepEqual(carried, { archiveOnly: false, rollup: [] });
+  assert.deepEqual(carried, { archiveOnly: false, rollup: [], oid: 'aaa1111' });
   assert.equal(gh.calls.some((c) => c[1] === 'graphql'), false, 'the rollup is not read when it cannot count');
   const d = shipDecision({ config, pr: pr(), invoker: 'persona-c', baseline: 'aaa1111', baselineChecks: carried });
   assert.equal(d.summary.checks, 'none');
@@ -161,4 +161,15 @@ test('Scenario: Server error reading the rules - it is thrown', () => {
 test('a 404 on the rules endpoint is not taken for "no checks" either', () => {
   const missing = Object.assign(new Error('gh: Not Found (HTTP 404)'), { stderr: 'gh: Not Found (HTTP 404)' });
   assert.throws(() => requiredChecks(fakeGh({ 'repos/o/r/rules/branches/dev': missing }), 'o/r', 'dev'), /404/);
+});
+
+test('the held runs of a commit are those waiting for approval, by status or by conclusion', () => {
+  const runs = [
+    { id: 1, status: 'completed', conclusion: 'action_required' },
+    { id: 2, status: 'action_required', conclusion: null },
+    { id: 3, status: 'completed', conclusion: 'success' },
+    { id: 4, status: 'in_progress', conclusion: null },
+  ];
+  const gh = fakeGh({ 'repos/o/r/actions/runs?head_sha=bbb2222&per_page=100': { workflow_runs: runs } });
+  assert.deepEqual(heldRuns(gh, 'o/r', 'bbb2222').map((r) => r.id), [1, 2]);
 });

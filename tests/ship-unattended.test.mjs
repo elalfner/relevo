@@ -47,6 +47,15 @@ function setup(opts = {}) {
   if (opts.branchConfig) write(seed, 'relevo.yml', opts.branchConfig);
   gitIn(seed, 'add', '.');
   gitIn(seed, 'commit', '-m', 'feat: summary (#31)');
+  if (opts.authorMerge) {
+    gitIn(seed, 'switch', '-c', 'dev-before-approval', 'HEAD^');
+    write(seed, 'lib/dev.dart', 'const dev = 1;\n');
+    gitIn(seed, 'add', '.');
+    gitIn(seed, 'commit', '-m', 'feat: on dev');
+    gitIn(seed, 'push', 'origin', 'HEAD:refs/heads/dev');
+    gitIn(seed, 'switch', 'feature/31-summary');
+    gitIn(seed, 'merge', '--no-edit', 'dev-before-approval');
+  }
   gitIn(seed, 'push', 'origin', 'HEAD:refs/heads/feature/31-summary');
   const approved = gitIn(seed, 'rev-parse', 'HEAD');
   const work = join(root, 'work');
@@ -54,7 +63,7 @@ function setup(opts = {}) {
   gitIn(work, 'config', 'user.name', 'relevo');
   gitIn(work, 'config', 'user.email', 'relevo@example.com');
 
-  const state = { labels: opts.labels ?? ['relevo:pr-open', 'relevo:ship'], issueState: 'OPEN', merged: null, comments: [], edits: [], dispatched: [], pushCalls: [], polls: 0, clock: 0, mergeAttempts: 0 };
+  const state = { labels: opts.labels ?? ['relevo:pr-open', 'relevo:ship'], issueState: 'OPEN', merged: null, comments: [], edits: [], dispatched: [], pushCalls: [], polls: 0, clock: 0, mergeAttempts: 0, runLookups: 0 };
   const branchHead = () => {
     try {
       return gitIn(root, '--git-dir', origin, 'rev-parse', 'refs/heads/feature/31-summary');
@@ -83,6 +92,11 @@ function setup(opts = {}) {
       const [from, to] = args[1].replace('repos/o/r/compare/', '').split('...');
       const files = gitIn(root, '--git-dir', origin, 'diff', '--name-only', `${from}...${to}`).split('\n').filter(Boolean);
       return JSON.stringify({ files: files.map((filename) => ({ filename })) });
+    }
+    if (args[1]?.startsWith('repos/o/r/actions/runs?')) {
+      state.runLookups += 1;
+      const sha = new URL(args[1], 'https://api.github.test/').searchParams.get('head_sha');
+      return JSON.stringify({ workflow_runs: opts.runsOf?.(sha, state) ?? [] });
     }
     if (args[1] === 'graphql') {
       const oid = args.find((a) => a.startsWith('oid=')).slice(4);
@@ -590,4 +604,157 @@ test('Scenario: A ship that ended without an outcome and without the catalog - t
     assert.equal(r.status, 0, r.stderr);
     assert.match(readFileSync(join(dir, 'body'), 'utf8'), expected);
   });
+});
+
+// ---------- runs held for approval, and a merged head without checks
+
+const HELD = [{ status: 'completed', conclusion: 'action_required' }];
+const NO_REVIEW_YML = `${RELEVO_YML}review:\n  mode: none\n`;
+
+/** A setup whose base branch moves after the approval: GitHub reports a conflict until the run has merged it. */
+function movedBase({ file = 'lib/other.dart', runsOf, ...opts } = {}) {
+  let s;
+  const holdsBase = () => spawnSync('git', ['--git-dir', s.origin, 'merge-base', '--is-ancestor', 'refs/heads/dev', 'refs/heads/feature/31-summary']).status === 0;
+  s = setup({
+    baseConfig: NO_REVIEW_YML,
+    mergeable: () => (s.branchHead() !== s.approved && !holdsBase() ? 'CONFLICTING' : 'MERGEABLE'),
+    runsOf: runsOf && ((sha, st) => (sha === s.approved ? [] : runsOf(sha, st))),
+    ...opts,
+  });
+  gitIn(s.seed, 'fetch', 'origin');
+  gitIn(s.seed, 'switch', '-c', 'dev-change', 'origin/dev');
+  write(s.seed, file, 'changed on dev\n');
+  gitIn(s.seed, 'add', '.');
+  gitIn(s.seed, 'commit', '-m', 'change on dev');
+  gitIn(s.seed, 'push', 'origin', 'HEAD:refs/heads/dev');
+  return s;
+}
+
+const applyAgain = (s) => {
+  s.state.labels.push('relevo:ship');
+  return runUnattendedShip(s.ctx());
+};
+const assertHeld = (s, out) => {
+  assert.equal(out.kind, 'ship_held', JSON.stringify(out));
+  assert.equal(s.state.merged, null);
+  assert.equal(s.state.mergeAttempts, 0);
+  assert.ok(!s.state.labels.includes('relevo:ship'), 'the label was removed');
+  assert.match(s.state.comments.at(-1), /1\. Open pull request #40\.\n2\. Select \*\*Approve workflows to run\*\*\.\n3\. Apply the relevo:ship label again when the checks pass\./);
+};
+
+test('Scenario: Runs waiting and no checks that count - the run stops at once and gives the three steps', async () => {
+  const s = movedBase({ runsOf: () => HELD });
+  const out = await runUnattendedShip(s.ctx());
+  assertHeld(s, out);
+  assert.equal(s.state.clock, 0, 'it did not wait');
+  assert.doesNotMatch(s.state.comments.at(-1), /also has to be solved/);
+});
+
+test('Scenario: Shipped after the approval - the label again merges without review.ship_without_ci', async () => {
+  let approvedRuns = false;
+  const s = movedBase({ runsOf: () => (approvedRuns ? [] : HELD), archiveChecks: () => (approvedRuns ? GOOD : []) });
+  assertHeld(s, await runUnattendedShip(s.ctx()));
+  approvedRuns = true;
+  const out = await applyAgain(s);
+  assert.equal(out.outcome, 'merged', JSON.stringify(out));
+  assert.match(s.state.comments.at(-1), /checks of the merged commit/);
+});
+
+test('Scenario: Applied again while still waiting - the run stops again with the same instructions', async () => {
+  const s = movedBase({ runsOf: () => HELD });
+  assertHeld(s, await runUnattendedShip(s.ctx()));
+  const head = s.branchHead();
+  assertHeld(s, await applyAgain(s));
+  assert.equal(s.state.comments[1], s.state.comments[0]);
+  assert.equal(s.branchHead(), head, 'nothing more was pushed');
+});
+
+test('Scenario: Ship without CI does not skip held runs', async () => {
+  const s = movedBase({ baseConfig: `${NO_REVIEW_YML}  ship_without_ci: true\n`, approvedChecks: [], runsOf: () => HELD });
+  assertHeld(s, await runUnattendedShip(s.ctx()));
+});
+
+test('Scenario: Stale review and held runs - one comment asks for both', async () => {
+  const s = movedBase({ baseConfig: RELEVO_YML, runsOf: () => HELD });
+  assertHeld(s, await runUnattendedShip(s.ctx()));
+  assert.equal(s.state.comments.length, 1);
+  assert.match(s.state.comments[0], /also has to be solved: .*a new approval is needed on the current code/);
+});
+
+test('Scenario: Held runs that appear late - the run waits for them', async () => {
+  const s = movedBase({ runsOf: (sha, st) => (st.clock >= 30 * 1000 ? HELD : []) });
+  assertHeld(s, await runUnattendedShip(s.ctx()));
+  assert.ok(s.state.clock >= 30 * 1000 && s.state.clock <= 60 * 1000, `clock ${s.state.clock}`);
+});
+
+test('Scenario: Archive commit with held runs and passing approved checks - they count and it ships', async () => {
+  const s = setup({ runsOf: () => HELD });
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.outcome, 'merged', JSON.stringify(out));
+  assert.equal(s.state.runLookups, 0);
+});
+
+test('Scenario: No checks and nothing waiting - no merge, and the comment gives both ways', async () => {
+  const s = movedBase();
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.kind, 'ship_no_head_ci', JSON.stringify(out));
+  assert.equal(s.state.merged, null);
+  assert.equal(s.state.clock, 60 * 1000, 'it gave the held runs the whole settle time');
+  assert.match(s.state.comments.at(-1), /no check ran on the commit that would be merged/);
+  assert.match(s.state.comments.at(-1), /close and reopen pull request #40/);
+  assert.match(s.state.comments.at(-1), /`\/relevo:ship 31`, which merges without checks only if you confirm it/);
+});
+
+test('Scenario: Repository without CI - the message stays as before, also on an archived head', async () => {
+  const s = setup({ approvedChecks: [] });
+  gitIn(s.seed, 'mv', 'openspec/changes/31-summary', 'openspec/changes/2026-10-23-31-summary');
+  mkdirSync(join(s.seed, 'openspec/changes/archive'), { recursive: true });
+  gitIn(s.seed, 'mv', 'openspec/changes/2026-10-23-31-summary', 'openspec/changes/archive/2026-10-23-31-summary');
+  gitIn(s.seed, 'commit', '-m', 'chore(openspec): archive 31-summary (#31)');
+  gitIn(s.seed, 'push', 'origin', 'HEAD:refs/heads/feature/31-summary');
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.kind, 'ship_no_ci', JSON.stringify(out));
+  assert.equal(s.state.merged, null);
+});
+
+test('Scenario: After merging a base that changed only specifications - the approved checks count and only the review is asked again', async () => {
+  const unreviewed = movedBase({ file: 'openspec/specs/other/spec.md', runsOf: () => HELD });
+  const out = await runUnattendedShip(unreviewed.ctx());
+  assert.equal(out.outcome, 'merged', JSON.stringify(out));
+  assert.equal(unreviewed.state.runLookups, 0, 'no workflow approval is looked for');
+  assert.ok(unreviewed.state.comments.at(-1).includes(`approved head ${unreviewed.approved.slice(0, 7)}`));
+
+  const reviews = [{ author: { login: 'persona-c' }, state: 'APPROVED', submittedAt: '2026-10-14T10:00:00Z', commit: { oid: null } }];
+  const peer = movedBase({ file: 'openspec/specs/other/spec.md', baseConfig: RELEVO_YML, reviews, runsOf: () => HELD });
+  reviews[0].commit.oid = peer.approved;
+  const first = await runUnattendedShip(peer.ctx());
+  assert.equal(first.kind, 'ship_stopped', JSON.stringify(first));
+  assert.match(peer.state.comments.at(-1), /a new approval is needed on the current code/);
+  assert.doesNotMatch(peer.state.comments.at(-1), /Approve workflows/);
+
+  // The next run finds the archive on top of the merge and its revert: the approved head is still found behind them.
+  reviews[0].commit.oid = peer.branchHead();
+  const second = await applyAgain(peer);
+  assert.equal(second.outcome, 'merged', JSON.stringify(second));
+  assert.ok(peer.state.comments.at(-1).includes(`approved head ${peer.approved.slice(0, 7)}`));
+});
+
+test('an approved head that is the author\'s own merge of the base keeps its checks', async () => {
+  const s = setup({ authorMerge: true, runsOf: () => HELD });
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.outcome, 'merged', JSON.stringify(out));
+  assert.ok(s.state.comments.at(-1).includes(`approved head ${s.approved.slice(0, 7)}`));
+});
+
+test('held runs on a head without checks stop before anything is archived', async () => {
+  const s = setup({ approvedChecks: [], runsOf: () => HELD });
+  assertHeld(s, await runUnattendedShip(s.ctx()));
+  assert.equal(s.branchHead(), s.approved);
+});
+
+test('with the ship App no held run is looked for and the message stays as before', async () => {
+  const s = movedBase({ file: 'openspec/specs/other/spec.md', runsOf: () => HELD });
+  const out = await runUnattendedShip(s.ctx({ hasApp: true }));
+  assert.equal(out.kind, 'ship_no_ci', JSON.stringify(out));
+  assert.equal(s.state.runLookups, 0);
 });
