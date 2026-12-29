@@ -1293,7 +1293,7 @@ export function runChecks(f) {
 
 /**
  * What the ship workflow needs, when it is on the default branch: the App secrets when the base branch requires checks
- * (a push with the workflow token starts none, so the archive commit would never get them), and whether it is paused.
+ * (the runs of a push with the workflow token wait for a person's approval, so the archive commit gets none on its own), and whether it is paused.
  * Its label is checked with the other labels, and it needs no model credential.
  */
 function shipChecks(f) {
@@ -1304,7 +1304,7 @@ function shipChecks(f) {
   if (f.protection?.base?.requiredChecks) {
     if (f.secrets === null) r.push(warn('ship.app', `${base} requires status checks and the secrets could not be listed, so the ship App was not checked`, `check that ${SHIP_APP_SECRETS.join(' and ')} exist`));
     else if (SHIP_APP_SECRETS.every((s) => f.secrets.includes(s))) r.push(pass('ship.app', `${base} requires status checks and the ship App secrets exist, so the relevo:ship label pushes with the App and the checks run on the archive commit`));
-    else r.push(fail('ship.app', `${base} requires status checks, so the relevo:ship label cannot ship here: the archive commit pushed with the workflow token would never get its checks`, `create a GitHub App for this repository and store its id and private key as ${SHIP_APP_SECRETS.join(' and ')} (docs/execution.md, "Shipping with a label"), or ship with /relevo:ship`));
+    else r.push(fail('ship.app', `${base} requires status checks, so the relevo:ship label cannot ship here: the workflow runs of the archive commit pushed with the workflow token are held until a person approves them`, `create a GitHub App for this repository and store its id and private key as ${SHIP_APP_SECRETS.join(' and ')} (docs/execution.md, "Shipping with a label"), or ship with /relevo:ship`));
   } else {
     r.push(pass('ship.app', `${base} requires no status checks, so the checks of the approved head carry over to the archive commit and the ship workflow needs no App`));
   }

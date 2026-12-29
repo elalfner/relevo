@@ -171,3 +171,7 @@ _Avoid_: mode, track
 **Hand-off time**:
 The time between a hand-off and the action of the person it names. It is counted apart from the time a run works.
 _Avoid_: waiting time, dead time, latency
+
+**Workflow approval**:
+The permission that a person with write access gives on GitHub so that the held workflow runs of a pull request start.
+_Avoid_: approval (on its own)

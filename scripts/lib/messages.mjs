@@ -343,7 +343,7 @@ export const CATALOG = {
     ship_needs_app: [
       '@{{actor}} #{{issue}} was not shipped: {{base}} requires status checks',
       '',
-      'The archive commit needs its own checks, and a push with the workflow token starts none. Create a GitHub App for this repository and store its id and private key as the secrets RELEVO_SHIP_APP_ID and RELEVO_SHIP_APP_KEY (see docs/execution.md), or run `/relevo:ship {{issue}}`. Nothing was archived; the label was removed.',
+      'The archive commit needs its own checks, and the workflow runs of a push made with the workflow token are held until a person approves them. Create a GitHub App for this repository and store its id and private key as the secrets RELEVO_SHIP_APP_ID and RELEVO_SHIP_APP_KEY (see docs/execution.md), or run `/relevo:ship {{issue}}`. Nothing was archived; the label was removed.',
     ],
     ship_held: [
       '@{{actor}} #{{issue}} was not shipped: workflow runs of this pull request are waiting for approval',
@@ -657,7 +657,7 @@ export const CATALOG = {
     ship_needs_app: [
       '@{{actor}} #{{issue}} no se fusionó: {{base}} exige status checks',
       '',
-      'El commit del archivo necesita sus propios checks, y un push con el token del workflow no lanza ninguno. Crea una GitHub App para este repositorio y guarda su id y su clave privada como los secrets RELEVO_SHIP_APP_ID y RELEVO_SHIP_APP_KEY (ver docs/execution.es.md), o ejecuta `/relevo:ship {{issue}}`. No se archivó nada; se quitó la etiqueta.',
+      'El commit del archivo necesita sus propios checks, y las ejecuciones de workflows de un push hecho con el token del workflow quedan retenidas hasta que una persona las aprueba. Crea una GitHub App para este repositorio y guarda su id y su clave privada como los secrets RELEVO_SHIP_APP_ID y RELEVO_SHIP_APP_KEY (ver docs/execution.es.md), o ejecuta `/relevo:ship {{issue}}`. No se archivó nada; se quitó la etiqueta.',
     ],
     ship_held: [
       '@{{actor}} #{{issue}} no se fusionó: hay ejecuciones de workflows de este pull request esperando aprobación',

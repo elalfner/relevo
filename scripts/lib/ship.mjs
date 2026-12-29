@@ -99,8 +99,9 @@ export function shipDecision({ config, pr, invoker, baseline, labels, issue, bas
   if (pr.mergeable === 'CONFLICTING') reasons.push('the pull request has conflicts: the author must synchronise the branch with the base branch');
   else if (pr.mergeable !== 'MERGEABLE') reasons.push('GitHub has not finished checking whether the pull request can be merged: try again in a minute');
 
-  // A push with the workflow token starts no workflows, so the archive commit may have no checks: the checks of the
-  // approved head still vouch for the code when only the specifications changed since.
+  // The workflow runs of a push made with the workflow token are held until a person approves them, so the archive
+  // commit may have no checks: the checks of the approved head still vouch for the code when only the specifications
+  // changed since.
   let checks = checkRollup(pr.statusCheckRollup);
   let checksFrom = 'head';
   let checksOid = pr.headRefOid ?? null;

@@ -6,5 +6,5 @@
 
 ## 2. Texts and documentation
 
-- [ ] 2.1 Correct the texts of C4 (workflow template header, `ship_needs_app`, doctor `ship.app`, `ship.mjs` comment, `docs/execution.md` and `docs/execution.es.md`); verify with `npm test`
-- [ ] 2.2 Add the "Workflow approval" entry to `GLOSSARY.md` exactly as written in design.md "Documentation from the issue"; verify by reading it
+- [x] 2.1 Correct the texts of C4 (workflow template header, `ship_needs_app`, doctor `ship.app`, `ship.mjs` comment, `docs/execution.md` and `docs/execution.es.md`); verify with `npm test`
+- [x] 2.2 Add the "Workflow approval" entry to `GLOSSARY.md` exactly as written in design.md "Documentation from the issue"; verify by reading it
