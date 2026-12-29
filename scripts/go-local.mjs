@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Builds an issue on this machine, with your Claude or Antigravity session, as the cloud would. Usage:
-//   node scripts/go-local.mjs <issue> [--config relevo.yml] [--agent claude|antigravity] [--dry-run] [--retry|--resume]
+//   node scripts/go-local.mjs <issue> [--config relevo.yml] [--agent claude|antigravity] [--dry-run] [--retry|--resume] [--route pipeline|direct]
 //   node scripts/go-local.mjs status <issue> [--config relevo.yml]
 // --agent overrides agent.build (default inside an Antigravity runtime: antigravity).
+// --route builds with that route for this run, whatever the line `Route:` of the issue says; the issue does not change.
 // --retry builds a `build-failed` issue again without `ready` (no cloud). `/relevo:go <n> --retry` confirms any deletion.
 // --resume continues a `build-failed` or abandoned local build from its branch: it saves the uncommitted work of the kept worktree
 //          (rescue-local.mjs), never removes it, and builds the pending tasks.
@@ -20,6 +21,7 @@ import { agySettings } from './lib/agent-guard.mjs';
 import { loadConfig } from './lib/config.mjs';
 import { realState } from './lib/build-state.mjs';
 import { runLocal } from './lib/go-local.mjs';
+import { routeFlagProblem } from './lib/issue-route.mjs';
 import { prepareDependencies } from './lib/install-deps.mjs';
 import { setupWorktree } from './lib/worktree-setup.mjs';
 import { recordTreeBaseline } from './lib/tree-baseline.mjs';
@@ -39,11 +41,14 @@ const opt = (name) => {
   return i === -1 ? undefined : args[i + 1];
 };
 const statusMode = args[0] === 'status';
-const issue = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--config' && args[i - 1] !== '--agent' && !(statusMode && i === 0));
+const issue = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--config' && args[i - 1] !== '--agent' && args[i - 1] !== '--route' && !(statusMode && i === 0));
 const fail = (message, code = 2) => {
   console.error(message);
   process.exit(code);
 };
+// Checked before anything is read: a run never starts with a route it cannot follow.
+const route = flag('route') ? opt('route') : null;
+if (flag('route') && routeFlagProblem(route)) fail(routeFlagProblem(route));
 
 const configPath = resolve(opt('config') ?? 'relevo.yml');
 if (!existsSync(configPath)) fail(`relevo.yml not found at ${configPath}. Run /relevo:init to create it.`);
@@ -94,6 +99,7 @@ const result = await runLocal({
   dryRun: flag('dry-run'),
   retry: flag('retry'),
   resume: flag('resume'),
+  route,
   agent: opt('agent') ?? null,
   env: process.env,
   prepareSettings,
