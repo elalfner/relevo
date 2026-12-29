@@ -13,4 +13,4 @@
 
 ## 3. Documentation
 
-- [ ] 3.1 Write the documentation of `design.md`, heading "Documentation from the issue", exactly as given: the entries in `GLOSSARY.md` and the decision record `docs/adr/the-route-of-a-build-is-a-line-of-the-issue.md`.
+- [x] 3.1 Write the documentation of `design.md`, heading "Documentation from the issue", exactly as given: the entries in `GLOSSARY.md` and the decision record `docs/adr/the-route-of-a-build-is-a-line-of-the-issue.md`.

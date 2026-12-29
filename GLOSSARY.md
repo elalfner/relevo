@@ -155,3 +155,15 @@ _Avoid_: fresh start, new session
 **Recovery**:
 The one command that says how an issue continues after a failed build, decided from what the issue and its branch hold now.
 _Avoid_: workaround, guessed next step
+
+**Pipeline build**:
+The build of `go`: an agent for each group of tasks, the validation gate, the five QA lenses and the retries.
+_Avoid_: full build, normal build
+
+**Direct build**:
+The build in a single step, with the validation gate and each QA lens run once and no automatic retry.
+_Avoid_: quick build, fast path, light build
+
+**Route**:
+Which of the two builds an issue gets, written as a line of the issue.
+_Avoid_: mode, track
