@@ -10,9 +10,12 @@
 - The new case is `bugs/vue/retry-after-lost-answer`: a small write whose server keeps the first record of an idempotency key, and a screen that keeps the key across a retry. It follows the style of the other `bugs/vue` cases (plain modules and a vitest spec, which `node --test` must not pick up: name it `*.spec.js`). The good variant differs only by the fix and has no other defect a lens would report (the in-flight double submit included).
 - `tests/eval-lenses.test.mjs` counts four `bugs` cases; it counts five.
 
+- A correction of the review: the first seeded case did not measure anything, because the lens rejected its bad variant without the new lines too (3 of 3 runs). D3 keeps the lines only if they are measured, so either a case is found that the lens misses without them (at least 2 of 3 runs) and finds with them, or the lines of `agents/qa-bugs.md` go and the case stays as a regression case. This overrides D1 for the lens only if no such case is found. The lines of `agents/dev.md` are not measured by this harness and stay.
+- To remove the lines for a measurement, `--without-rule <text>` of `scripts/eval-lenses.mjs` drops every line of the lens that holds the text.
+
 ## Assumptions
 
-- The lens evaluation is not run by the build: it spends usage, and the issue leaves it to a person, who records it in `docs/lens-evaluation.md`. The case counts written in that page are left as they are.
+- The person who reviews asked for the case to be measured, so this correction runs the lens evaluation on this case only, within a small spending limit. The case counts written in `docs/lens-evaluation.md` are left as they are.
 - No CHANGELOG entry: the project updates it for a release.
 ## From the issue: Decisions
 

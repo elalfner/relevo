@@ -7,7 +7,7 @@ A write can reach the server and its answer can be lost. If the person then chan
 ## What Changes
 
 - The developer agent is told the case of a lost answer followed by a retry, and to report an open question when what the person should see is not settled.
-- The `bugs` lens is told to report a retry that can report success for an input the server did not save.
+- The `bugs` lens gets no new lines: the evaluation shows it already reports a retry that can report success for an input the server did not save. The requirement states that behaviour.
 - The lens evaluation gets a seeded case of this defect, with a bad and a good variant.
 
 A build whose write can be retried does not report success for an input that the server did not save. Out of scope: new questions in `issue` or `think`; leaving a view while a write is in flight and typed text lost when the layout changes; the other lenses.
@@ -25,4 +25,4 @@ None.
 
 ## Impact
 
-`agents/dev.md`, `agents/qa-bugs.md`, `tests/fixtures/lens-defects/bugs/`, tests of the evaluation and of the agent files. No new dependency.
+`agents/dev.md`, `docs/lens-evaluation.md`, `tests/fixtures/lens-defects/bugs/`, tests of the evaluation and of the agent files. No new dependency.

@@ -19,3 +19,7 @@ The evaluation harness SHALL include a `bugs` case for this defect, with a bad v
 #### Scenario: The seeded case
 - **WHEN** the lens evaluation runs the seeded case of this defect
 - **THEN** the lens rejects the bad variant and passes the good one
+
+#### Scenario: The seeded case measures the lines of the lens
+- **WHEN** the lens evaluation runs the seeded case on the lens without the lines of `agents/qa-bugs.md` for this defect, three times
+- **THEN** the lens misses the defect in at least two of the runs, or, when no case that was tried does that, `agents/qa-bugs.md` carries no line for this defect

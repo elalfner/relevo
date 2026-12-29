@@ -63,8 +63,6 @@ Review the diff against the base branch (`git diff origin/<base> -- . ':(exclude
 - **Removed behaviour.** For every line the diff deletes or replaces, name the invariant or behaviour it enforced and find where the new code re-establishes it. If you cannot find it, that is a candidate.
 - **Callers and callees.** For every function the diff changes, search for its callers and check each one against the change: a new precondition, a changed return shape or type, a new error, an ordering or timing dependency. Check the callees as well: does another change of the same diff make a call unsafe.
 - **Later state.** What holds at the moment the code runs but not afterwards: a value checked when something is switched on and changeable by another path later, a second actor or role, a repeated or concurrent call, a limit or counter that can leave its range, and a sensitive action (a credential, a permission, a deletion, money) that leaves no trace where the project records the others.
-  - A lost answer, then a retry: the server saved the write, the answer never arrived, and a retry with a different input reports success while the server keeps the first one (the first record of an idempotency key). Report it with the sequence of calls.
-  - Not a finding: a retry with the same input, a screen that shows the refusal of a second write with the same key, a change that writes nothing or a write that cannot be retried.
 
 ### 3. Check each candidate
 

@@ -222,32 +222,30 @@ test('Scenario: The seeded case (#388)', async () => {
   const found = loadCases(root).find((c) => c.id === id);
   assert.deepEqual(Object.keys(found.bad), Object.keys(found.good));
   const changed = Object.keys(found.bad).filter((file) => found.bad[file] !== found.good[file]);
-  assert.deepEqual(changed, ['src/lib/reminderForm.js', 'src/lib/reminderForm.spec.js']);
+  assert.deepEqual(changed, ['src/lib/standingOrderForm.js']);
 
   // The defect is real in the bad variant and gone in the good one: the answer of the first save is lost,
-  // the person changes the text and saves again.
+  // the person changes a quantity and saves again.
   const retried = async (variant) => {
-    const from = (file) => import(pathToFileURL(join(found.folder, variant, 'src/lib', file)).href);
-    const { createReminderForm } = await from('reminderForm.js');
-    const { createReminderServer } = await from('reminderServer.js');
-    const server = createReminderServer();
+    const from = (file) => import(pathToFileURL(join(found.folder, variant, 'src', file)).href);
+    const { createStandingOrderForm } = await from('lib/standingOrderForm.js');
+    const { createStandingOrderApi } = await from('server/standingOrderApi.js');
+    const api = createStandingOrderApi();
     let lost = false;
-    const form = createReminderForm(async (key, text) => {
-      const record = await server.save(key, text);
-      if (lost) return record;
+    const form = createStandingOrderForm('u1', async (request) => {
+      const reply = await api.save(request);
+      if (lost) return reply;
       lost = true;
       throw new Error('no answer');
     });
-    form.type('first');
+    form.setQuantity('milk', 2);
     await form.save();
-    form.type('second');
+    form.setQuantity('milk', 5);
     await form.save();
-    return { message: form.message, saved: server.list().map((r) => r.text) };
+    return { status: form.status, saved: api.read('u1') };
   };
-  assert.deepEqual(await retried('bad'), { message: 'Reminder saved.', saved: ['first'] });
-  const good = await retried('good');
-  assert.deepEqual(good.saved, ['first']);
-  assert.match(good.message, /Only your earlier text was saved: "first"/);
+  assert.deepEqual(await retried('bad'), { status: 'saved', saved: [{ sku: 'milk', qty: 2 }] });
+  assert.deepEqual(await retried('good'), { status: 'saved', saved: [{ sku: 'milk', qty: 5 }] });
 });
 
 test('a finding that matches but is labelled PLAUSIBLE is found and not confirmed', () => {

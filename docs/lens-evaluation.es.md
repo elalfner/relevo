@@ -167,6 +167,27 @@ Variantes buenas marcadas según la categoría del caso: `bugs` 1 y 1, `code` 1 
 - Los costos son las cifras nocionales de una ejecución con suscripción, no una factura. La estimación impresa antes de la ejecución fue de 7.97 USD y los dos lados sumaron 27.78 USD.
 - La ejecución se detuvo por un límite de uso tras 127 llamadas y se reanudó con la misma carpeta `--out`; las llamadas terminadas se reutilizaron.
 
+## Un reintento después de una respuesta perdida (2026-12-29)
+
+El cambio para [#388](https://github.com/elalfner/relevo/issues/388) añadió dos líneas a `agents/qa-bugs.md` sobre un guardado cuya respuesta se pierde y que se reintenta con otra entrada, con un caso sembrado `bugs/vue/retry-after-lost-answer`. Las líneas solo se mantenían si se encontraba un caso que a la lente se le escape sin ellas en al menos 2 de 3 ejecuciones y que encuentre con ellas. A la lente no se le escapó ningún caso, así que **las líneas se quitaron**. Todas las ejecuciones usaron `node scripts/eval-lenses.mjs --lens bugs --cases retry-after-lost-answer --yes --max-budget-usd 1`, con `sonnet` en `high`, el 2026-12-29. Una ejecución es una llamada sobre la variante mala y otra sobre la buena. «Sin» es `--without-rule "retry"`, que también quita otras dos líneas de la lente que contienen esa palabra. El caso conservado se ejecutó al final, sobre el archivo de la lente con las dos líneas ya quitadas y sin `--without-rule`.
+
+| Caso | Líneas | Ejecuciones | Defecto encontrado | Variante buena marcada | Costo (USD) |
+| --- | --- | --- | --- | --- | --- |
+| Primer caso, con comentarios que explican el servidor y la respuesta perdida | con | 1 | 1 | 0 | 0.16 |
+| Primer caso | quitada solo la línea del hallazgo | 1 | 1 | 0 | 0.08 |
+| Primer caso | sin | 3 | 3 | 0 | 0.23 |
+| Diseño 1: un upsert que ignora un id duplicado | sin | 2 | 2 | 0 | 0.14 |
+| Diseño 2: un servidor que repite la respuesta de una clave, en cuatro archivos | sin | 2 | 2 | 2 | 0.20 |
+| Diseño 3: la clave se renueva cuando cambian los productos, no las cantidades | sin | 2 | 2 | 0 | 0.18 |
+| Diseño 4: una clave por cada semana pendiente, en cuatro archivos | sin | 2 | 2 | 0 | 0.18 |
+| Caso conservado (diseño 3 sin un comentario), lente con las líneas quitadas | sin | 3 | 3 | 0 | 0.29 |
+
+- Un diseño se detuvo tras dos ejecuciones que encontraron el defecto, porque ya no se le podía escapar en 2 de 3. Por eso los diseños 1 a 4 no se ejecutaron con las líneas.
+- En los diseños 1 a 4 y en el caso conservado se leyó cada informe sobre una variante mala: cada uno describe el defecto sembrado con su secuencia de llamadas, marcado `CONFIRMED`.
+- La variante buena del diseño 2 se marcó las dos veces por un segundo defecto real del caso (dos peticiones solapadas con la misma clave ejecutan el manejador las dos), así que ese diseño no servía en ningún caso.
+- **Qué dice.** En diffs sembrados y pequeños la lente ya encuentra este defecto con sus propios ángulos (una llamada repetida, quién llama y a quién se llama). No dice que lo encuentre en un cambio real y grande, como la construcción de la primera ejecución comparativa, donde se le escapó.
+- El caso conservado queda como caso de regresión. Las dos líneas que el cambio añadió a `agents/dev.md` no se midieron: este arnés no ejecuta al desarrollador.
+
 ## Lo que esto no demuestra
 
 - Es una muestra pequeña de 11 casos; cada caso se ejecutó una vez en cada ejecución, así que se sabe poco de cuánto varía una lente entre ejecuciones.
