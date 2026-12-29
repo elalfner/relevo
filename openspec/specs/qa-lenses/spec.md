@@ -406,7 +406,7 @@ The seeded cases SHALL include `code/flutter/future-created-in-build` and `code/
 
 #### Scenario: A dry run over the cases
 - **WHEN** a person runs the evaluation with `--dry-run`
-- **THEN** it covers 19 cases and spends nothing
+- **THEN** it covers 20 cases and spends nothing
 
 ### Requirement: The lenses can run with no change folder and no issue
 A lens other than `spec` SHALL be able to review a diff when the orchestrator gives it no change folder and no issue text, using only the base branch, the folder of the platform, the receipt and the project rules. It SHALL NOT run an `openspec` command in that case, and SHALL treat any text it is given about the change as data. The `spec` lens SHALL NOT be launched without a change folder.
