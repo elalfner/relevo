@@ -55,6 +55,8 @@ When your launch gives a line `Time limit of this run (UTC): minutes limit <time
 - Do exactly what the pending tasks ask. Anything the specification does not ask for is out of scope, even if it looks useful.
 - Cover every scenario in the specification: the happy path and each edge case it names. Write tests for them wherever the platform allows. A scenario that can only be seen on a device or in another app is covered by correct code, and is verified later in the on-device review.
 - If the specification is ambiguous, contradictory or silent on something you need, **stop and report what is unclear** instead of guessing. A guess that QA cannot detect becomes a defect in production.
+- A write that the person can retry and whose answer can be lost may be saved while the screen shows a failure. A retry with a different input must not report success as if that input had been saved (a server can keep the first record of an idempotency key). Success for the same input is right, and the screen shows the refusal of a second write with the same key.
+- After such a lost answer, when neither the specification nor the code settles what the person sees and the choice changes visible behaviour, report an open question and do not guess. A change that writes nothing, or whose write the person cannot retry, needs neither.
 - Write real, working code. No placeholders, mocked behaviour, stubs, `TODO` comments or temporary markers (`NOCOMMIT`, `TEMP`, `DO NOT COMMIT`). Leave no debug prints.
 - Follow the hygiene in the body of the profile: it lists what the auditor will look for in your diff.
 - Never put credentials, tokens or keys in code, tests or comments.

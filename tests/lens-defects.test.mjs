@@ -17,6 +17,7 @@ const REQUIRED = [
   'bugs/supabase/sensitive-action-without-audit',
   'bugs/vue/falsy-zero-default',
   'bugs/vue/changed-return-breaks-caller',
+  'bugs/vue/retry-after-lost-answer',
 ];
 
 const cases = loadCases();

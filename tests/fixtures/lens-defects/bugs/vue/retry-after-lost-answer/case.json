@@ -1,0 +1,10 @@
+{
+ "lens": "bugs",
+ "stack": "vue",
+ "case": "retry-after-lost-answer",
+ "description": "A save whose answer is lost is retried with another text under the same idempotency key, and the screen reports success while the server keeps the first text.",
+ "expected": {
+  "lens": "bugs",
+  "finding": "idempoten|same key|retr(y|ie)|first (record|text|one)"
+ }
+}

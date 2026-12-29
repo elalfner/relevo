@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, loadCases, selectCases, estimate, evaluate, stubRunner, lensPrompt, readLens, judge, confirmedOf, casePrompt } from '../scripts/lib/lens-eval.mjs';
 
 const run = (args, opts = {}) => spawnSync(process.execPath, ['scripts/eval-lenses.mjs', ...args], { encoding: 'utf8', input: '', ...opts });
@@ -194,10 +195,10 @@ test('--model overrides the model of every lens and is named in the report', asy
 
 // ---- the bugs lens (add-qa-bugs-lens)
 
-test('the harness accepts the bugs lens, finds its four seeded cases and reads its agent file', () => {
+test('the harness accepts the bugs lens, finds its five seeded cases and reads its agent file', () => {
   const opts = parseArgs(['--lens', 'bugs']);
   const cases = selectCases(loadCases(), opts);
-  assert.equal(cases.length, 4);
+  assert.equal(cases.length, 5);
   assert.ok(cases.every((c) => c.meta.lens === 'bugs'));
   assert.match(readLens('bugs').body, /You are the bugs lens of QA/);
 });
@@ -206,13 +207,47 @@ test('the bugs lens is counted like the others: a miss, a false positive, and ho
   const opts = parseArgs(['--lens', 'bugs']);
   const cases = selectCases(loadCases(), opts);
   const clean = await evaluate(cases, opts, stubRunner({ cases }));
-  assert.equal(clean.per.bugs.found, 4);
-  assert.equal(clean.per.bugs.confirmed, 4);
+  assert.equal(clean.per.bugs.found, 5);
+  assert.equal(clean.per.bugs.confirmed, 5);
   assert.equal(clean.per.bugs.falsePositives, 0);
   const odd = await evaluate(cases, opts, stubRunner({ cases, miss: [cases[0].id], falsePositive: [cases[1].id] }));
-  assert.equal(odd.per.bugs.found, 3);
-  assert.equal(odd.per.bugs.confirmed, 3);
+  assert.equal(odd.per.bugs.found, 4);
+  assert.equal(odd.per.bugs.confirmed, 4);
   assert.equal(odd.per.bugs.falsePositives, 1);
+});
+
+test('Scenario: The seeded case (#388)', async () => {
+  const id = 'bugs/vue/retry-after-lost-answer';
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const found = loadCases(root).find((c) => c.id === id);
+  assert.deepEqual(Object.keys(found.bad), Object.keys(found.good));
+  const changed = Object.keys(found.bad).filter((file) => found.bad[file] !== found.good[file]);
+  assert.deepEqual(changed, ['src/lib/reminderForm.js', 'src/lib/reminderForm.spec.js']);
+
+  // The defect is real in the bad variant and gone in the good one: the answer of the first save is lost,
+  // the person changes the text and saves again.
+  const retried = async (variant) => {
+    const from = (file) => import(pathToFileURL(join(found.folder, variant, 'src/lib', file)).href);
+    const { createReminderForm } = await from('reminderForm.js');
+    const { createReminderServer } = await from('reminderServer.js');
+    const server = createReminderServer();
+    let lost = false;
+    const form = createReminderForm(async (key, text) => {
+      const record = await server.save(key, text);
+      if (lost) return record;
+      lost = true;
+      throw new Error('no answer');
+    });
+    form.type('first');
+    await form.save();
+    form.type('second');
+    await form.save();
+    return { message: form.message, saved: server.list().map((r) => r.text) };
+  };
+  assert.deepEqual(await retried('bad'), { message: 'Reminder saved.', saved: ['first'] });
+  const good = await retried('good');
+  assert.deepEqual(good.saved, ['first']);
+  assert.match(good.message, /Only your earlier text was saved: "first"/);
 });
 
 test('a finding that matches but is labelled PLAUSIBLE is found and not confirmed', () => {
@@ -228,7 +263,7 @@ test('the report says how many findings of the bugs lens were confirmed', async 
   const cases = selectCases(loadCases(), opts);
   const { renderReport } = await import('../scripts/lib/lens-eval.mjs');
   const result = await evaluate(cases, opts, stubRunner({ cases }));
-  assert.match(renderReport(result, opts, estimate(cases, opts), '2026-11-19'), /labelled 4 of the 4 defects it found as CONFIRMED/);
+  assert.match(renderReport(result, opts, estimate(cases, opts), '2026-11-19'), /labelled 5 of the 5 defects it found as CONFIRMED/);
 });
 
 test('the label line is read with a bullet or bold markers, as a lens writes it inside a list', () => {
@@ -395,7 +430,7 @@ test('the estimate counts the runs of both sides and says repeated cases may add
   const expected = cases.reduce((n, c) => n + 2 * (lensesFor(c).length + 2), 0);
   assert.equal(e.runs, expected);
   assert.equal(e.repeatsMayAdd, true);
-  assert.equal(cases.length, 19);
+  assert.equal(cases.length, 20);
   assert.equal(estimate(cases, parseArgs([])).repeatsMayAdd, undefined);
 });
 
@@ -569,14 +604,14 @@ test('--single-model is refused with another value or without --single-agent', (
   }
 });
 
-test('a dry run of one model covers the 19 cases, spends nothing and names that model only', () => {
+test('a dry run of one model covers the 20 cases, spends nothing and names that model only', () => {
   const out = mkdtempSync(join(tmpdir(), 'lens-eval-one-'));
   const r = run(['--single-agent', '--single-model', 'sonnet', '--dry-run', '--out', out]);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /over 19 cases/);
+  assert.match(r.stdout, /over 20 cases/);
   assert.match(r.stdout, /Single agent: sonnet\./);
   const md = readFileSync(join(out, readdirSync(out).find((f) => f.endsWith('.md'))), 'utf8');
-  assert.match(md, /19\/19/);
+  assert.match(md, /20\/20/);
   assert.doesNotMatch(md, /opus`|Single agent, opus/);
 });
 
