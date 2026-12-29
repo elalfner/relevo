@@ -34,6 +34,7 @@ const REQUIRED = {
   review_escalation: ['spec_writer', 'issue', 'pr', 'reviewer', 'hours'],
   cloud_not_configured: ['actor', 'issue'],
   no_assignee: ['actor', 'issue'],
+  assigned_for_build: ['actor', 'issue'],
   approval_record: ['fingerprint'],
   ready_denied: ['issue'],
   ready_denied_maintainer: ['issue'],
@@ -189,9 +190,14 @@ export const CATALOG = {
       '@{{actor}} your next step: run `/relevo:go {{issue}}` on your machine, or add the secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN so that the cloud can build it. The issue stays ready.',
     ],
     no_assignee: [
-      '#{{issue}} was not started: it has no assignee',
+      '#{{issue}} was not started: it has no assignee and the person who asked for the build cannot be assigned',
       '',
-      '@{{actor}} your next step: assign the issue to the person who will review it, approve it with ready again, then apply go or run `/relevo:go {{issue}}` on your machine.',
+      '@{{actor}} your next step: assign the issue to the person who will review it, then apply go or run `/relevo:go {{issue}}` on your machine. The approval stays.',
+    ],
+    assigned_for_build: [
+      '#{{issue}} had no assignee, so it was assigned to @{{actor}}, who asked for the build. The approval stays.',
+      '',
+      'Nothing to do now: if another person should review it, change the assignee.',
     ],
     ready_denied: [
       '#{{issue}} was not built: only people with write access can approve an issue with ready, so the ready and go labels were removed',
@@ -474,9 +480,14 @@ export const CATALOG = {
       '@{{actor}} tu siguiente paso: ejecuta `/relevo:go {{issue}}` en tu máquina, o agrega el secreto ANTHROPIC_API_KEY o CLAUDE_CODE_OAUTH_TOKEN para que la nube pueda construirlo. El issue sigue en ready.',
     ],
     no_assignee: [
-      '#{{issue}} no se inició: no tiene responsable',
+      '#{{issue}} no se inició: no tiene responsable y no se puede asignar a quien pidió el build',
       '',
-      '@{{actor}} tu siguiente paso: asigna el issue a quien lo va a revisar, apruébalo con ready otra vez y luego pon go o ejecuta `/relevo:go {{issue}}` en tu máquina.',
+      '@{{actor}} tu siguiente paso: asigna el issue a quien lo va a revisar y luego pon go o ejecuta `/relevo:go {{issue}}` en tu máquina. La aprobación sigue.',
+    ],
+    assigned_for_build: [
+      '#{{issue}} no tenía responsable, así que se asignó a @{{actor}}, que pidió el build. La aprobación sigue.',
+      '',
+      'Nada que hacer ahora: si lo va a revisar otra persona, cambia el responsable.',
     ],
     ready_denied: [
       '#{{issue}} no se construyó: solo quienes tienen acceso de escritura pueden aprobar un issue con ready, así que se quitaron las etiquetas ready y go',

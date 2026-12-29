@@ -15,6 +15,9 @@
 //              the `go` label, and the build needs both `ready_by` and `go_by` to have the permission of `ready`; every decision
 //              about an issue that carries `go` removes it. On a machine (`local`) see "A local build" below.
 //   person     place `local`: the login of the person who runs the build
+//   assignable { login: bool } whether GitHub lets the login be assigned (see gather). An approved issue with no assignee is assigned to whoever
+//              asks for the build (`person`, or in the cloud who applied `go`): its decision carries `assign` and `assigned` (the login), and in the
+//              cloud `assigned_notice`, a short comment. When that login cannot be assigned it is `no-assignee` and only `go` leaves.
 //   only       place `local`: the issue to build. Only it is planned, whatever its state, so that a draft is told it needs `ready`.
 //
 // A local build (place `local`) needs no `go` label: a `ready` or `queued` issue starts when the person and the approver have the
@@ -81,12 +84,13 @@ export function withoutCredential(decisions, issues = [], labelOverrides = {}) {
       reason: 'the repository has no model credential, so the cloud cannot build it',
       labels: { add: [], remove: issue?.labels?.includes(goName) ? [goName] : [] },
       comment: { kind: 'cloud_not_configured', data: { issue: d.issue, actor: issue?.go_by ?? issue?.ready_by ?? d.assignee } },
-      assign: null,
+      assign: d.assign,
+      ...(d.assigned ? { assigned: d.assigned, assigned_notice: d.assigned_notice } : {}),
     };
   });
 }
 
-export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null, canAsk = false, recovery = null, cloudCanBuild = false }) {
+export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null, canAsk = false, recovery = null, cloudCanBuild = false, assignable = {} }) {
   if (place !== 'cloud' && place !== 'local') throw new Error(`unknown place "${place}": expected cloud or local`);
   const cloud = place === 'cloud';
   const names = resolveLabelNames(config.labels);
@@ -186,6 +190,8 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
     .sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)) || byReadyAt(a, b));
 
   const decisions = [];
+  // The issues with no assignee that this plan gives to whoever asks for the build: issue number -> login.
+  const taking = new Map();
 
   // Files that issues name (see "Gate 4, files shared with another issue"): an issue that is active holds them until it is
   // merged, and so does a candidate ahead of the issue that is waiting or about to start.
@@ -211,6 +217,13 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       comment: extra.comment ?? null,
       assign: extra.assign ?? null,
     };
+    // Said only when the issue goes on: one that goes back to the spec writer is theirs.
+    const taker = taking.get(issue.number);
+    if (taker && ['start', 'queue', 'block'].includes(action)) {
+      out.assign = [taker];
+      out.assigned = taker;
+      if (cloud) out.assigned_notice = { kind: 'assigned_for_build', data: { issue: issue.number, actor: taker } };
+    }
     // An urgent label that is not valid is removed in the decision of the issue, with its own notice. An issue whose
     // run is in progress is left alone.
     if (cloud && action !== 'skip' && hasUrgentLabel(issue) && !isUrgent(issue)) {
@@ -405,7 +418,7 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
     }
 
     const parsed = parseIssueBody(issue.body);
-    const assignee = issue.assignees[0] ?? null;
+    let assignee = issue.assignees[0] ?? null;
     // The platform the issue is for. When it cannot be resolved that is a missing part of the specification.
     const platform = resolvePlatform({ platforms: config.platforms, body: issue.body });
     // Dependencies: the own repository in full is a local reference; a repository outside `links` is a missing part
@@ -467,11 +480,17 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
         return;
       }
       if (!assignee) {
-        decision(issue, 'no-assignee', 'the issue has no assignee', {
-          labels: dropReady(issue),
-          comment: { kind: 'no_assignee', data: { issue: issue.number, actor: by } },
-        });
-        return;
+        // Assigning does not change the approved text, so whoever asks for the build takes the issue and `ready` stays.
+        const asker = !cloud ? person : isRetry(issue) ? by : issue.go_by;
+        if (assignable[asker] !== true) {
+          decision(issue, 'no-assignee', 'the issue has no assignee and whoever asks for the build cannot be assigned', {
+            labels: { add: [], remove: has(issue, 'go') ? [names.go] : [] },
+            comment: { kind: 'no_assignee', data: { issue: issue.number, actor: asker } },
+          });
+          return;
+        }
+        assignee = asker;
+        taking.set(issue.number, asker);
       }
       // Gate 1: the spec. The agent never invents scenarios.
       if (missing.length > 0) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../scripts/lib/config.mjs';
-import { planGo } from '../scripts/lib/plan.mjs';
+import { planGo, withoutCredential } from '../scripts/lib/plan.mjs';
 import { renderMessage } from '../scripts/lib/messages.mjs';
 
 const BODY = '## Scenarios\n- **WHEN** a\n- **THEN** b\n\n## Edge cases\n- c\n';
@@ -62,12 +62,6 @@ test('Scenario: No milestone - the issue passes this gate and is built like any 
   assert.equal(d.action, 'start');
   assert.deepEqual(d.labels, { add: ['relevo:building'], remove: ['relevo:ready', 'relevo:go'] });
   assert.equal(d.comment, null, 'no comment asks for a milestone');
-});
-
-test('no assignee means nobody to hand the result to: no run', () => {
-  const d = one([issue({ assignees: [] })]);
-  assert.equal(d.action, 'no-assignee');
-  assert.equal(d.comment.kind, 'no_assignee');
 });
 
 test('Scenario: Spec incomplete - needs-spec, back to the spec writer, nothing is built', () => {
@@ -804,7 +798,7 @@ test('a rebuild requested by someone without permission is refused like any requ
   assert.equal(d.comment.kind, 'go_denied');
 });
 
-test('a rebuild still passes the gates: no assignee goes back with go removed, no milestone does not matter', () => {
+test('a rebuild still passes the gates: nobody to assign goes back with go removed, no milestone does not matter', () => {
   const d = cloud([issue({ number: 67, labels: ['relevo:build-failed', 'relevo:go'], has_branch: false, assignees: [] })]).decisions[0];
   assert.equal(d.action, 'no-assignee');
   assert.ok(d.labels.remove.includes('relevo:go'));
@@ -1320,4 +1314,66 @@ test('Scenario: A renamed title and no record - a known edit: asked, withdrawn, 
 
 test('an issue that was not edited after ready goes on as before, with canAsk', () => {
   assert.equal(askEdit(approvedOnly({ ready_at: READY_AT }), { ok: true, at: null }).action, 'start');
+});
+
+// --- the issue with no assignee: whoever asks for the build takes it
+
+const nobodyOwns = (over = {}) => issue({ number: 42, assignees: [], go_by: 'persona-e', ...over });
+const canTake = (login, extra = {}) => ({ ...extra, input: { permissions: LOCAL_PERMS, assignable: { [login]: true }, ...(extra.input ?? {}) } });
+
+test('Scenario: No assignee - in the cloud whoever applied go is assigned, ready needs no new approval and a short comment says so', () => {
+  const d = one([nobodyOwns()], canTake('persona-e'));
+  assert.deepEqual([d.action, d.assignee, d.assign, d.assigned], ['start', 'persona-e', ['persona-e'], 'persona-e']);
+  assert.deepEqual(d.assigned_notice, { kind: 'assigned_for_build', data: { issue: 42, actor: 'persona-e' } });
+  assert.deepEqual(d.labels, { add: ['relevo:building'], remove: ['relevo:ready', 'relevo:go'] });
+  assert.equal(d.comment, null);
+});
+
+test('Scenario: No assignee and nobody can be assigned - only go leaves, ready stays and the comment names who asked', () => {
+  const answers = [{ 'persona-e': false }, {}];
+  answers.forEach((assignable) => {
+    const d = one([nobodyOwns()], { input: { permissions: LOCAL_PERMS, assignable } });
+    assert.equal(d.action, 'no-assignee');
+    assert.deepEqual(d.labels, { add: [], remove: ['relevo:go'] });
+    assert.deepEqual(d.comment, { kind: 'no_assignee', data: { issue: 42, actor: 'persona-e' } });
+    assert.equal(d.assign, null);
+    assert.equal(d.assigned_notice, undefined);
+  });
+  const onMachine = localOne(nobodyOwns());
+  assert.deepEqual([onMachine.action, onMachine.labels], ['no-assignee', { add: [], remove: ['relevo:go'] }], 'on a machine too');
+  assert.deepEqual(localOne(nobodyOwns({ labels: ['relevo:ready'] })).labels, { add: [], remove: [] });
+});
+
+test('Scenario: Who is assigned - on a machine or on the web the one who runs go, not who approved or applied go', () => {
+  const i = nobodyOwns({ go_by: 'persona-a' });
+  const d = localOne(i, { input: { assignable: { 'persona-a': true, 'persona-e': true } } });
+  assert.deepEqual([d.action, d.assignee, d.assign], ['start', 'persona-e', ['persona-e']]);
+  assert.equal(d.assigned_notice, undefined, 'only the cloud posts the comment');
+});
+
+test('an issue with no assignee that waits is assigned too: queued for capacity, or blocked', () => {
+  const owned = [1, 2].map((n) => issue({ number: n, labels: ['relevo:built'], assignees: ['persona-e'] }));
+  const full = canTake('persona-e', { config: 'limits:\n  built_unreviewed_per_person: 2\n' });
+  const queued = plan([...owned, nobodyOwns()], full).decisions.find((d) => d.issue === 42);
+  assert.deepEqual([queued.action, queued.assign, queued.comment.data.assignee], ['queue', ['persona-e'], 'persona-e']);
+  const blocked = one([nobodyOwns({ body: `${BODY}\nDepends-on: #7\n` })], canTake('persona-e'));
+  assert.deepEqual([blocked.action, blocked.assign, blocked.assigned_notice.kind], ['block', ['persona-e'], 'assigned_for_build']);
+});
+
+test('an issue with no assignee and an incomplete text goes to the spec writer, and to nobody else', () => {
+  const d = one([nobodyOwns({ body: 'just a title' })], canTake('persona-e'));
+  assert.deepEqual([d.action, d.assign, d.assigned, d.assigned_notice], ['needs-spec', ['persona-a'], undefined, undefined]);
+});
+
+test('a failed build with no assignee is taken by who retries it', () => {
+  const i = failed({ assignees: [] });
+  const d = one([i], { input: { retry: { issue: i.number, by: 'persona-a' }, assignable: { 'persona-a': true } } });
+  assert.deepEqual([d.action, d.assignee, d.assign], ['start', 'persona-a', ['persona-a']]);
+});
+
+test('without a model credential the assignment is still carried with the answer', () => {
+  const i = nobodyOwns();
+  const { decisions } = plan([i], canTake('persona-e'));
+  const [d] = withoutCredential(decisions, [i]);
+  assert.deepEqual([d.action, d.assign, d.assigned_notice.data.actor], ['local', ['persona-e'], 'persona-e']);
 });

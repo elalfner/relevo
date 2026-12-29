@@ -12,7 +12,7 @@
 
 ## 3. The issue with no assignee
 
-- [ ] 3.1 The planner assigns whoever asks for the build, or removes only `go`; `gather` reads whether they can be assigned; messages en and es; the run says it; a files project unchanged; tests per scenario
+- [x] 3.1 The planner assigns whoever asks for the build, or removes only `go`; `gather` reads whether they can be assigned; messages en and es; the run says it; a files project unchanged; tests per scenario
 
 ## 4. Documentation
 

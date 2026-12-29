@@ -177,7 +177,8 @@ export function readRecentBuilds({ gh, repo, workflow = 'relevo-go.yml', limit =
 
 /**
  * Collect everything `planGo` needs. Returns { issues, completed, completedExternal, unreadable, running, permissions, recentBuilds } (the last one a function),
- * and `unread` (the number of `only`) when that issue could not be read.
+ * and `unread` (the number of `only`) when that issue could not be read. `assignable` ({ login: bool }) says, for the logins that could take
+ * a candidate with no assignee, whether GitHub lets them be assigned.
  * `running` is supplied by the caller (workflow runs in progress). `ghLinks` reads issues of linked repositories
  * (`config.links` only; a repository outside the list is never asked).
  */
@@ -285,8 +286,19 @@ export function gather({ gh, ghLinks = gh, repo, config, running = [], retry = n
     }
   });
 
+  // Whoever could ask for the build of an issue with no assignee takes it, if GitHub lets them (204; a 404 or any failure is a no).
+  const assignable = {};
+  new Set(candidates.filter((i) => i.assignees.length === 0).flatMap((i) => [i.go_by, retry?.by, person]).filter(Boolean)).forEach((login) => {
+    try {
+      gh(['api', `repos/${repo}/assignees/${encodeURIComponent(login)}`]);
+      assignable[login] = true;
+    } catch {
+      assignable[login] = false;
+    }
+  });
+
   // The recent builds are read only if a queue comment needs them (planGo calls the function), so a plan that queues nothing pays no extra request.
-  return { issues, completed, completedExternal, unreadable, running, permissions, recentBuilds: () => readRecentBuilds({ gh, repo }), ...(unread === undefined ? {} : { unread }) };
+  return { issues, completed, completedExternal, unreadable, running, permissions, assignable, recentBuilds: () => readRecentBuilds({ gh, repo }), ...(unread === undefined ? {} : { unread }) };
 }
 
 /** The `gh` commands that carry out one decision (labels, assignees and comment). Pure. */
@@ -297,14 +309,9 @@ export function commandsFor(decision, { repo, config }) {
   decision.labels.remove.forEach((l) => edit.push('--remove-label', l));
   (decision.assign ?? []).forEach((a) => edit.push('--add-assignee', a));
   if (edit.length > 5) commands.push(edit);
-  if (decision.comment) {
-    const body = renderMessage(decision.comment.kind, decision.comment.data, config.language);
-    commands.push(['issue', 'comment', String(decision.issue), '--repo', repo, '--body', body]);
-  }
-  if (decision.notice) {
-    const body = renderMessage(decision.notice.kind, decision.notice.data, config.language);
-    commands.push(['issue', 'comment', String(decision.issue), '--repo', repo, '--body', body]);
-  }
+  [decision.assigned_notice, decision.comment, decision.notice].filter(Boolean).forEach(({ kind, data }) => {
+    commands.push(['issue', 'comment', String(decision.issue), '--repo', repo, '--body', renderMessage(kind, data, config.language)]);
+  });
   return commands;
 }
 

@@ -26,7 +26,7 @@ const ALLOWED = {
   'scripts/review-event.mjs': 2,
   'scripts/can-edit-issue.mjs': 1,
   // To migrate with the tasks of the groups 4 to 6 of local-tracker (go, issue, think, status, review, ship).
-  'scripts/lib/github.mjs': 3,
+  'scripts/lib/github.mjs': 2,
   'scripts/lib/go-local.mjs': 1,
   'skills/go/SKILL.md': 2, // the web-session branch, which only exists on GitHub
   'skills/review/SKILL.md': 4, // review-who, the pull request of a github project and its reviewer

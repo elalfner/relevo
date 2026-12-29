@@ -148,6 +148,45 @@ test('end to end: gathered state flows through the planner', () => {
   assert.equal(plan.decisions[0].action, 'start');
 });
 
+test('gather asks GitHub whether who could take an issue with no assignee can be assigned', () => {
+  const world = {
+    issuesByLabel: { 'relevo:ready': [rawIssue(1, ['relevo:ready', 'relevo:go'], { assignees: [] })] },
+    timeline: { 1: [labeled('relevo:ready', 'persona-a', '2026-10-14T08:00:00Z'), labeled('relevo:go', 'persona-c', '2026-10-14T08:05:00Z')] },
+    permissions: { 'persona-a': 'maintain', 'persona-c': 'write', 'persona-e': 'write' },
+    issueDetails: {},
+  };
+  const base = fakeGh(world);
+  const asked = [];
+  const gh = (args) => {
+    const found = args[args.length - 1].match(new RegExp(`^repos/${REPO}/assignees/(.+)$`));
+    if (!found) return base(args);
+    asked.push(found[1]);
+    if (found[1] === 'persona-e') throw new Error('HTTP 404');
+    return '';
+  };
+  const state = gather({ gh, repo: REPO, config, person: 'persona-e' });
+  assert.deepEqual(state.assignable, { 'persona-c': true, 'persona-e': false });
+  assert.deepEqual(asked, ['persona-c', 'persona-e'], 'not who only approved');
+  assert.deepEqual(planGo({ config, ...state }).decisions[0].assign, ['persona-c']);
+
+  asked.length = 0;
+  world.issuesByLabel['relevo:ready'] = [rawIssue(1, ['relevo:ready', 'relevo:go'])];
+  assert.deepEqual(gather({ gh, repo: REPO, config, person: 'persona-e' }).assignable, {});
+  assert.deepEqual(asked, [], 'an issue with an assignee asks nothing');
+});
+
+test('commandsFor assigns, and posts the comment that says so before the one of the decision', () => {
+  const decision = {
+    issue: 9, action: 'queue', labels: { add: ['relevo:queued'], remove: ['relevo:ready'] }, assign: ['persona-c'],
+    assigned: 'persona-c', assigned_notice: { kind: 'assigned_for_build', data: { issue: 9, actor: 'persona-c' } },
+    comment: { kind: 'queued_agents', data: { issue: 9, title: 'T' } },
+  };
+  const [edit, said, comment] = commandsFor(decision, { repo: REPO, config });
+  assert.deepEqual(edit.slice(-2), ['--add-assignee', 'persona-c']);
+  assert.match(said[6], /^#9 had no assignee, so it was assigned to @persona-c/);
+  assert.match(comment[6], /is queued/);
+});
+
 test('commandsFor builds one label/assignee edit and one comment', () => {
   const decision = {
     issue: 31, action: 'needs-spec', labels: { add: ['relevo:needs-spec'], remove: ['relevo:ready'] }, assign: ['persona-a'],

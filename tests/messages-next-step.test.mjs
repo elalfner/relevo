@@ -44,6 +44,7 @@ const KINDS = {
   review_escalation: handoff([{ spec_writer: 'a', issue: 1, pr: '#2', reviewer: 'r', hours: 8 }]),
   cloud_not_configured: handoff([label]),
   no_assignee: handoff([label]),
+  assigned_for_build: wait([label]),
   ready_denied: handoff([label]),
   ready_denied_maintainer: handoff([label]),
   urgent_denied: wait([label]),

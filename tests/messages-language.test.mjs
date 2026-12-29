@@ -73,6 +73,7 @@ const SAMPLE = {
   review_escalation: { spec_writer: 'a', issue: 1, pr: '#2', reviewer: 'r', hours: 8 },
   cloud_not_configured: { actor: 'a', issue: 1 },
   no_assignee: { actor: 'a', issue: 1 },
+  assigned_for_build: { actor: 'a', issue: 1 },
   ready_denied: { issue: 1, actor: 'a' },
   ready_denied_maintainer: { issue: 1, actor: 'a' },
   go_denied: { issue: 1, actor: 'a' },
