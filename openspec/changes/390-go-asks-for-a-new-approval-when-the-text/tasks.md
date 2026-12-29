@@ -22,3 +22,8 @@
 
 - [x] 5.1 Integrate origin/dev (the Route line and the Direct build, #368) into the branch and resolve the conflicts in scripts/lib/plan.mjs, skills/go/SKILL.md and tests/plan.test.mjs keeping both behaviours
 - [x] 5.2 Test: an approved issue with a Route line and no assignee is assigned and keeps its route
+
+## 6. Review corrections [Iteration 2]
+
+- [x] 6.1 Keep the answer of GitHub (status and message) when the read of a dependency in another repository fails, and say it in the report and in the comment of the blocked issue, in every language
+- [x] 6.2 Test: the notice of an unreadable dependency carries the status and message of GitHub, on one bounded line

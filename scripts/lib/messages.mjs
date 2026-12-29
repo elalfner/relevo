@@ -1141,6 +1141,17 @@ function qaRecordMarker(kind, values) {
   return recordMarker({ command, passed, rounds: record.rounds, kind: values.kind, withText: record.withText === true });
 }
 
+/** A dependency in another repository that could not be read, with what GitHub answered when it is known ({ status, message }). */
+export function unreadableDependency({ ref, repo, answer = null }, language = 'en') {
+  const es = pickLanguage(language) === 'es';
+  const answered = answer?.status ? `${es ? 'GitHub respondió' : 'GitHub answered'} ${answer.status}` : '';
+  const said = [answered, answer?.message?.replace(/\.+$/, '')].filter(Boolean).join(': ');
+  const why = said ? `${said}; ` : '';
+  return es
+    ? `${ref} (no se pudo leer: ${why}revisa el secreto RELEVO_LINKS_TOKEN y que ${repo} esté en links)`
+    : `${ref} (could not be read: ${why}check the RELEVO_LINKS_TOKEN secret and that ${repo} is in links)`;
+}
+
 export function renderMessage(kind, data = {}, language = 'en') {
   if (!REQUIRED[kind]) throw new Error(`unknown message kind "${kind}"`);
   const values = { ...data };
@@ -1392,7 +1403,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
     const names = [...template.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
     const optionalEmpty = names.some((n) => !present(values[n]) && !n.endsWith('_suffix'));
     if (names.length > 0 && optionalEmpty) return;
-    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' || n === 'qa_record_marker' || n === 'qa_commit_marker' || n === 'missing' || n === 'next_line' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
+    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' || n === 'qa_record_marker' || n === 'qa_commit_marker' || n === 'missing' || n === 'next_line' || n === 'blockers' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
   });
 
   // Collapse repeated blank lines and trim the ends.

@@ -426,6 +426,21 @@ test('Scenario: Dependency unreadable - it blocks, and the notice says it could 
   assert.match(d.comment.data.blockers, /acme\/api#12 \(could not be read: check the RELEVO_LINKS_TOKEN secret and that acme\/api is in links\)/);
 });
 
+test('Scenario: The notice of an unreadable dependency carries the answer of GitHub - in the reason and the comment, in the language of the project', () => {
+  const input = { unreadable: ['acme/api#12', 'acme/design#3'], unreadableAnswers: { 'acme/api#12': { status: '404', message: 'Not Found' }, 'acme/design#3': { status: '403', message: `${'x'.repeat(159)}.` } } };
+  const line = 'Depends-on: acme/api#12, acme/design#3';
+  const d = one([dep(line)], { config: LINKS, input });
+  const first = 'acme/api#12 (could not be read: GitHub answered 404: Not Found; check the RELEVO_LINKS_TOKEN secret and that acme/api is in links)';
+  assert.ok(d.reason.startsWith(`waiting for ${first}, acme/design#3`), d.reason);
+  const comment = renderMessage('blocked_notice', d.comment.data, 'en');
+  assert.ok(comment.includes(first), comment);
+  assert.ok(comment.includes('GitHub answered 403') && comment.includes('that acme/design is in links) to be merged'), 'a long list is not cut');
+
+  const es = one([dep(line)], { config: `${LINKS}language: es\n`, input });
+  assert.ok(es.reason.startsWith(`waiting for ${first}`), 'the reason stays in English');
+  assert.match(renderMessage('blocked_notice', es.comment.data, 'es'), /acme\/api#12 \(no se pudo leer: GitHub respondió 404: Not Found; revisa el secreto RELEVO_LINKS_TOKEN y que acme\/api esté en links\)/);
+});
+
 test('Scenario: Not linked - the issue goes back to the spec writer, naming the repository and the linked ones', () => {
   const d = one([dep('Depends-on: other/repo#4')], { config: LINKS });
   assert.equal(d.action, 'needs-spec');

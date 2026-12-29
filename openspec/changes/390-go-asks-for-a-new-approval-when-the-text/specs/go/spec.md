@@ -69,6 +69,10 @@ In a remote session the planner SHALL compare the title and the body of the issu
 - **WHEN** there is no record, something changed after `ready`, and nobody can be asked or the person may not approve
 - **THEN** nothing is built, the labels stay and the message says to apply `ready` again and run `/relevo:go <n> --here`, or to apply `go` only where the cloud can build
 
+#### Scenario: The notice of an unreadable dependency carries the answer of GitHub
+- **WHEN** GitHub refuses the read of a dependency in another repository with an error, such as 404 or 403
+- **THEN** the report, or the comment of the blocked issue, names the dependency, gives the status code and the message of that answer on one bounded line, and still says which secret or access to check
+
 #### Scenario: Only a comment, a label or the assignee changed
 - **WHEN** only a comment, a label or the assignee changed after `ready`
 - **THEN** with a matching record it is built, and with no record it counts as a change that may be an edit

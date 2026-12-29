@@ -58,6 +58,7 @@ import { EPISODE_MS } from './limit-retry.mjs';
 import { stallBlock } from './resume-gate.mjs';
 import { contradiction } from './retry-branch.mjs';
 import { labelsToWithdraw } from './edit-withdrawal.mjs';
+import { unreadableDependency } from './messages.mjs';
 
 const MAY_TRIGGER = new Set(['admin', 'maintain', 'write']);
 // In a public repository only maintainers may start work: anyone with write access could otherwise start a
@@ -93,7 +94,7 @@ export function withoutCredential(decisions, issues = [], labelOverrides = {}) {
   });
 }
 
-export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null, canAsk = false, recovery = null, cloudCanBuild = false, assignable = {}, route = null }) {
+export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], unreadableAnswers = {}, repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null, canAsk = false, recovery = null, cloudCanBuild = false, assignable = {}, route = null }) {
   if (place !== 'cloud' && place !== 'local') throw new Error(`unknown place "${place}": expected cloud or local`);
   const cloud = place === 'cloud';
   const names = resolveLabelNames(config.labels);
@@ -102,6 +103,7 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
   const completedSet = new Set(completed);
   const completedExternalSet = new Set(completedExternal.map((r) => r.toLowerCase()));
   const unreadableSet = new Set(unreadable.map((r) => r.toLowerCase()));
+  const answers = new Map(Object.entries(unreadableAnswers).map(([ref, answer]) => [ref.toLowerCase(), answer]));
   const linked = (config.links ?? []);
   const own = repo ? repo.toLowerCase() : null;
 
@@ -528,14 +530,17 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
     }
 
     // Gate 2: dependencies must be merged, in this repository or in a linked one.
-    const blockers = [
+    const waitsFor = (language) => [
       ...localDeps.filter((n) => !completedSet.has(n)).map((n) => `#${n}`),
       ...externalDeps.filter((d) => !completedExternalSet.has(`${d.repo}#${d.number}`.toLowerCase()))
         .map((d) => {
           const ref = `${d.repo}#${d.number}`;
-          return unreadableSet.has(ref.toLowerCase()) ? `${ref} (could not be read: check the RELEVO_LINKS_TOKEN secret and that ${d.repo} is in links)` : ref;
+          if (!unreadableSet.has(ref.toLowerCase())) return ref;
+          return unreadableDependency({ ref, repo: d.repo, answer: answers.get(ref.toLowerCase()) }, language);
         }),
     ];
+    // The reason of a decision is in English like every other one; the comment is in the language of the project.
+    const blockers = waitsFor('en');
     if (blockers.length > 0 && !cloud) {
       // A local build never joins the cloud queue: it says what it waits for and leaves the labels alone.
       report(issue, `waiting for ${blockers.join(', ')}, which is not merged`, { report: 'blocked' });
@@ -546,7 +551,7 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       decision(issue, 'block', `waiting for ${blockers.join(', ')}`, {
         labels: moveTo(issue, 'blocked'),
         comment: entering
-          ? { kind: 'blocked_notice', data: { issue: issue.number, title: issue.title, blockers: blockers.join(', '), ...(isUrgent(issue) ? { urgent: true } : {}) } }
+          ? { kind: 'blocked_notice', data: { issue: issue.number, title: issue.title, blockers: waitsFor(config.language).join(', '), ...(isUrgent(issue) ? { urgent: true } : {}) } }
           : null,
       });
       return;

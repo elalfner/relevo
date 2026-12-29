@@ -340,6 +340,28 @@ test('Scenario: Dependency completed / open / not planned / unreadable - externa
   assert.deepEqual(state.completed, []);
 });
 
+test('Scenario: The notice of an unreadable dependency carries the answer of GitHub - gather keeps the status and message, bounded and harmless', () => {
+  const token = `ghp_${'a'.repeat(36)}`;
+  const errors = {
+    12: { message: 'Command failed: gh api repos/acme/api/issues/12', stderr: '* Request to https://api.github.com\n> Authorization: token ****\ngh: Not Found (HTTP 404)\n' },
+    13: { message: 'Command failed', stderr: `gh: Blocked @acme/all <!-- relevo:stalled --> #7 [x](https://evil.example) ${token} ${'long '.repeat(80)}(HTTP 403)\n` },
+    14: { message: 'Command failed: gh api repos/acme/api/issues/14', stderr: 'error connecting to api.github.com\ncheck your internet connection\n' },
+  };
+  const links = (args) => {
+    const failure = errors[args.at(-1).split('/').at(-1)];
+    throw Object.assign(new Error(failure.message), { stderr: failure.stderr });
+  };
+  const state = gather({ gh: fakeGh(linkedWorld('Depends-on: acme/api#12, acme/api#13, acme/api#14')), ghLinks: links, repo: REPO, config: LINKED });
+  const answers = state.unreadableAnswers;
+  assert.deepEqual(answers['acme/api#12'], { status: '404', message: 'Not Found' });
+  assert.deepEqual(answers['acme/api#14'], { status: null, message: 'error connecting to api.github.com' });
+  const { status, message } = answers['acme/api#13'];
+  assert.equal(status, '403');
+  assert.match(message, /^Blocked acme\/all/);
+  assert.ok(message.length <= 160, 'bounded');
+  assert.doesNotMatch(message, /[\n@<>#!\[\]`]|:\/\/|ghp_/);
+});
+
 test('Scenario: Repository not linked - a repository outside links is never asked', () => {
   const links = fakeLinks({});
   const gh = fakeGh(linkedWorld('Depends-on: other/repo#4'));

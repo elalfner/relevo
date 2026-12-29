@@ -10,6 +10,8 @@ import { lastSharedWait } from './shared-wait.mjs';
 import { retryState } from './limit-retry.mjs';
 import { isRemote } from './gh-web.mjs';
 import { matchApprovedText } from './approval-record.mjs';
+import { redact } from './redact.mjs';
+import { quote } from './resume-check.mjs';
 
 /** The real client: runs the GitHub CLI and returns its output. */
 export function realGh(args) {
@@ -28,6 +30,23 @@ export function realGhLinks({ env = process.env, run = execFileSync } = {}) {
     maxBuffer: 64 * 1024 * 1024,
     ...(token ? { env: { ...env, GH_TOKEN: token } } : {}),
   });
+}
+
+const ANSWER_MAX = 160;
+
+/**
+ * What GitHub answered to a failed `gh api` call: { status: '404' | null, message }. Only the error line of `gh` is read, never a
+ * debug line that could carry a header. The message is posted in an issue comment, so it is one bounded line with no secret, mention,
+ * reference, HTML or link.
+ */
+function githubAnswer(error, env = process.env) {
+  const lines = String(error?.stderr ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const own = String(error?.message ?? error).split('\n')[0];
+  const line = lines.find((l) => l.startsWith('gh: ')) ?? lines.find((l) => !/^[*<>]/.test(l)) ?? (own.startsWith('Command failed') ? '' : own);
+  const status = `${line}\n${String(error?.message ?? '')}`.match(/HTTP (\d{3})/)?.[1] ?? null;
+  const said = line.replace(/^gh: /, '').replace(/\(?HTTP \d{3}\)?:?/g, ' ');
+  const safe = quote(redact(said, { secrets: [env.GH_LINKS_TOKEN, env.GH_TOKEN] }).replace(/[#&\s]+/g, ' '), ANSWER_MAX);
+  return { status, message: safe.replace(/\s+/g, ' ').trim() };
 }
 
 function apiJson(gh, path, { paginate = false } = {}) {
@@ -176,7 +195,7 @@ export function readRecentBuilds({ gh, repo, workflow = 'relevo-go.yml', limit =
 }
 
 /**
- * Collect everything `planGo` needs. Returns { issues, completed, completedExternal, unreadable, running, permissions, recentBuilds } (the last one a function),
+ * Collect everything `planGo` needs. Returns { issues, completed, completedExternal, unreadable, unreadableAnswers (what GitHub said of each), running, permissions, recentBuilds } (the last one a function),
  * and `unread` (the number of `only`) when that issue could not be read. `assignable` ({ login: bool }) says, for the logins that could take
  * a candidate with no assignee, whether GitHub lets them be assigned.
  * `running` is supplied by the caller (workflow runs in progress). `ghLinks` reads issues of linked repositories
@@ -267,13 +286,15 @@ export function gather({ gh, ghLinks = gh, repo, config, running = [], retry = n
   });
   const completedExternal = [];
   const unreadable = [];
+  const unreadableAnswers = {};
   wantedExternal.forEach((ref) => {
     const [other, number] = ref.split('#');
     try {
       const dep = apiJson(ghLinks, `repos/${other}/issues/${number}`);
       if (dep.state === 'closed' && dep.state_reason === 'completed') completedExternal.push(ref);
-    } catch {
+    } catch (error) {
       unreadable.push(ref);
+      unreadableAnswers[ref] = githubAnswer(error);
     }
   });
 
@@ -298,7 +319,7 @@ export function gather({ gh, ghLinks = gh, repo, config, running = [], retry = n
   });
 
   // The recent builds are read only if a queue comment needs them (planGo calls the function), so a plan that queues nothing pays no extra request.
-  return { issues, completed, completedExternal, unreadable, running, permissions, assignable, recentBuilds: () => readRecentBuilds({ gh, repo }), ...(unread === undefined ? {} : { unread }) };
+  return { issues, completed, completedExternal, unreadable, unreadableAnswers, running, permissions, assignable, recentBuilds: () => readRecentBuilds({ gh, repo }), ...(unread === undefined ? {} : { unread }) };
 }
 
 /** The `gh` commands that carry out one decision (labels, assignees and comment). Pure. */
