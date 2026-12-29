@@ -244,6 +244,12 @@ test('Scenario: One line per phase that ran - attempts are summed and the phases
   ]);
 });
 
+test('the agent names Antigravity records are read as those of Claude Code', () => {
+  const agent = (name, label) => ({ agent: name, label, duration_ms: 1, tokens: 1 });
+  const summary = phaseSummary({ agents: [agent('relevo-dev', 'group 3'), agent('relevo-dev'), agent('relevo-qa-security'), agent('relevo-qa-interface'), agent('relevo-other')] });
+  assert.deepEqual(summary.map((e) => [e.phase, e.group]), [['group', 3], ['fix', undefined], ['security', undefined], ['interface', undefined]]);
+});
+
 test('Scenario: A phase did not run - it has no entry, and no zero stands in for it', () => {
   const summary = phaseSummary({ agents: [{ agent: 'relevo:dev', label: 'group 1', duration_ms: 10, tokens: 100 }], phases: [{ phase: 'gate', duration_ms: 2 }] });
   assert.deepEqual(summary.map((e) => e.phase), ['group', 'gate']);

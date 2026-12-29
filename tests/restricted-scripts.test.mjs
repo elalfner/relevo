@@ -10,6 +10,9 @@ import { guardPath, projectList } from '../scripts/lib/guarded-fs.mjs';
 import { RestrictedPathError, checkRestricted, filterRestricted, restrictedInDiff, unquoteGit } from '../scripts/lib/restricted-paths.mjs';
 import { parse as parseYaml } from '../scripts/lib/yaml-lite.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const script = (name) => new URL(`../scripts/${name}`, import.meta.url).pathname;
 // A value that no real secret has: if it ever shows in an output, a script read a restricted file.
 const CANARY = 'canary-value-must-never-appear-0123456789';

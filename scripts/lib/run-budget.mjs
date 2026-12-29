@@ -89,13 +89,14 @@ export function readPhaseDurations(dir) {
 }
 
 // The phase an agent line belongs to, or null for an agent that is no phase of a run. A developer launched with no
-// group label is a correction.
+// group label is a correction. Claude Code names an agent `relevo:dev` and Antigravity `relevo-dev`.
 function phaseOfAgent({ agent, label }) {
-  if (agent === 'relevo:dev') {
+  const name = /^relevo[:-](.+)$/.exec(agent)?.[1];
+  if (name === 'dev') {
     const group = GROUP_RE.exec(label ?? '');
     return group ? { phase: 'group', group: Number(group[1]) } : { phase: 'fix' };
   }
-  const lens = LENSES.find((l) => agent === `relevo:qa-${l}`);
+  const lens = LENSES.find((l) => name === `qa-${l}`);
   return lens ? { phase: lens } : null;
 }
 

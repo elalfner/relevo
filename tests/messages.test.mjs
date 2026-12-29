@@ -7,6 +7,9 @@ import { join } from 'node:path';
 import { pickLanguage, renderMessage } from '../scripts/lib/messages.mjs';
 import { noticeFor } from '../scripts/lib/local-instance.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 // These tests describe the messages of a terminal and of the cloud, where a branch is deleted with git; in a session on the web they give the branches page (see next-step.test.mjs).
 process.env.CLAUDE_CODE_REMOTE = '';
 

@@ -8,6 +8,9 @@ import { loadConfig } from '../scripts/lib/config.mjs';
 import { applyDecisions, commandsFor, gather, labelEvent, readLastEdited, readyEvent, realGhLinks, titleEditedAt } from '../scripts/lib/github.mjs';
 import { planGo } from '../scripts/lib/plan.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const BODY = '## Scenarios\n- **WHEN** a\n- **THEN** b\n\n## Edge cases\n- c\n';
 const config = loadConfig('limits:\n  run_max_cost: 5\nteam:\n  spec_writer: persona-a\n').config;
 const REPO = 'acme/app';

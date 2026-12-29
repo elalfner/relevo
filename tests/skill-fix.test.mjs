@@ -42,6 +42,13 @@ test('the message it renders is a real kind, and the review-state command it use
   assert.ok(readFileSync(root('scripts/review-state.mjs'), 'utf8').includes("case 'sync'"));
 });
 
+test('a fix that does not end well posts the comment that records it ran', () => {
+  const failure = body.split('\n').find((l) => l.startsWith('If QA passed, go on to step 5.'));
+  assert.ok(MESSAGE_KINDS.includes('fix_stopped'));
+  assert.match(failure, /render-message\.mjs fix_stopped`/);
+  assert.match(failure, /`run_started_at`/);
+});
+
 test('the specification comes first, and a script checks it before the developer runs', () => {
   const guard = body.indexOf('fix-guard.mjs openspec/changes/<change>');
   const developer = body.indexOf('Launch the `relevo:dev` agent');

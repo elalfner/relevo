@@ -54,6 +54,7 @@ const REQUIRED = {
   queued_agents: ['issue', 'title'],
   queued_shared_files: ['issue', 'title', 'file', 'other', 'hours'],
   fix_done: ['issue', 'title', 'summary', 'qa', 'commit', 'iteration', 'state'],
+  fix_stopped: ['issue', 'iteration', 'run_started_at'],
   ship_stopped: ['actor', 'issue', 'reasons'],
   ship_retry: ['actor', 'issue', 'reasons'],
   ship_not_approver: ['actor', 'issue'],
@@ -290,6 +291,11 @@ export const CATALOG = {
       '',
       'It names `{{file}}`, which #{{other}} also names and has not been merged yet, so building both at once would conflict. It starts automatically when #{{other}} is merged, or after {{hours}} hours at the latest.',
       '{{wait_marker}}',
+    ],
+    fix_stopped: [
+      '#{{issue}}: fix iteration {{iteration}} ended with no commit and no push.',
+      'Your next step: run `/relevo:fix {{issue}}` again.',
+      '{{fix_run_marker}}',
     ],
     fix_done: [
       '#{{issue}} "{{title}}" fixed (iteration {{iteration}})',
@@ -577,6 +583,11 @@ export const CATALOG = {
       '',
       'Nombra `{{file}}`, que #{{other}} también nombra y aún no se fusionó, así que construir los dos a la vez generaría un conflicto. Empieza solo cuando se fusione #{{other}}, o como máximo pasadas {{hours}} horas.',
       '{{wait_marker}}',
+    ],
+    fix_stopped: [
+      '#{{issue}}: la iteración {{iteration}} del fix terminó sin commit y sin push.',
+      'Tu siguiente paso: ejecuta `/relevo:fix {{issue}}` otra vez.',
+      '{{fix_run_marker}}',
     ],
     fix_done: [
       '#{{issue}} "{{title}}" corregido (iteración {{iteration}})',
@@ -1324,7 +1335,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
   // `phases` and `wait_ms` are what render-message.mjs read; the lines and the marker are only ever built here.
   values.phase_lines = kind === 'built' ? phaseLines(values.phases, PHASE_TEXT[language_]) : '';
   values.wait_line = kind === 'built' && isFigure(values.wait_ms) ? PHASE_TEXT[language_].wait.replace('{n}', formatDuration(values.wait_ms)) : '';
-  values.fix_run_marker = ['fix_done', 'build_failed'].includes(kind) ? fixRunMarker(values.run_started_at) : '';
+  values.fix_run_marker = ['fix_done', 'fix_stopped', 'build_failed'].includes(kind) ? fixRunMarker(values.run_started_at) : '';
   values.qa_record_marker = qaRecordMarker(kind, values);
   // The last commit that passed QA: only the checked identifier is written, and only where QA passed.
   values.qa_commit_marker = ['built', 'fix_done', 'qa_passed'].includes(kind) ? commitMarker(kind === 'qa_passed' ? values.commit : values.qa_commit) : '';

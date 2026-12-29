@@ -7,6 +7,9 @@ import { join } from 'node:path';
 import { RECEIPT_DIR, TAIL_CAP, checkReceipt, couldNotStart, diffHash, excludeSpecs, overallStatus, redSummary, tailOf, toolOf } from '../scripts/lib/validation-gate.mjs';
 import { readPhaseDurations } from '../scripts/lib/run-budget.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const GATE = new URL('../scripts/validation-gate.mjs', import.meta.url).pathname;
 const CHECK = new URL('../scripts/receipt-check.mjs', import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

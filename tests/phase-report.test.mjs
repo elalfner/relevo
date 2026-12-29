@@ -90,16 +90,23 @@ test('the built comment says the hand-off time before this build', () => {
   assert.match(render(BUILT, { ...options, args: ['--language', 'es'] }), /^Tiempo de relevo antes de esta construcción: 9 h$/m);
 });
 
-test('the built comment has no hand-off line when the timeline cannot be read or the project is a files one', () => {
+test('the built comment has no hand-off line when the timeline cannot be read', () => {
   assert.doesNotMatch(render(BUILT, withGh('limits:\n  run_max_cost: 5\n', 'exit 1')), /Hand-off time/);
-  assert.doesNotMatch(render(BUILT, withGh('tracker: files\ngit_provider: local\n', GH)), /Hand-off time/);
+});
+
+test('a files project shows the phase lines and no hand-off line', () => {
+  const options = withGh('tracker: files\ngit_provider: local\nlimits:\n  run_max_cost: 5\n', GH);
+  const out = render(BUILT, { ...options, env: { ...options.env, RELEVO_PROGRESS_DIR: ledger(tmp()) } });
+  assert.equal(phaseLines(out).length, 4);
+  assert.doesNotMatch(out, /Hand-off time/);
 });
 
 test('the comment that ends a fix carries its start, and the hand-off reader takes it from there', () => {
   const started = Date.parse('2026-12-01T02:00:00Z');
   const done = { issue: 31, title: 'T', summary: 's', qa: 'QA PASSED', commit: 'abc1234', iteration: 1, state: 'built' };
   const failed = { assignee: 'ana', issue: 31, title: 'T', finding: 'f', branch: 'b' };
-  for (const [kind, data] of [['fix_done', done], ['build_failed', failed]]) {
+  const stopped = { issue: 31, iteration: 1 };
+  for (const [kind, data] of [['fix_done', done], ['build_failed', failed], ['fix_stopped', stopped]]) {
     for (const language of ['en', 'es']) {
       const body = renderMessage(kind, { ...data, run_started_at: started }, language);
       const comments = [{ user: { type: 'Bot' }, created_at: '2026-12-01T03:00:00Z', body }];

@@ -5,6 +5,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const SCOPE = new URL('../scripts/check-scope.mjs', import.meta.url).pathname;
 const GATE = new URL('../scripts/validation-gate.mjs', import.meta.url).pathname;
 const RECEIPT = new URL('../scripts/receipt-check.mjs', import.meta.url).pathname;

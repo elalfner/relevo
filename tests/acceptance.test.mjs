@@ -5,6 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 // Acceptance tests (task 7.1): each one runs the real scripts, as a skill would, and checks the outcome the
 // scenarios of the specifications name. They do not call GitHub or a device. The parts that only the language
 // model performs (for example "retry the build") are pinned by the text of the skill that says so.

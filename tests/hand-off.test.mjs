@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -100,7 +100,7 @@ test('the wait before the current build is null when there is none or it cannot 
 });
 
 // A `gh` on the PATH that answers the three reads of the script, or fails when `data` is null.
-function run(data, args = ['--issue', '300', '--repo', 'acme/app']) {
+function run(data, args = ['--issue', '300', '--repo', 'acme/app'], prepare = () => {}) {
   const dir = mkdtempSync(join(tmpdir(), 'hand-off-'));
   try {
     writeFileSync(join(dir, 'gh'), `#!/usr/bin/env node
@@ -113,6 +113,7 @@ else if (process.argv[3] === 'user') console.log('maria');
 else process.exit(1);
 `);
     chmodSync(join(dir, 'gh'), 0o755);
+    prepare(dir);
     const env = { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, GH_TOKEN: '', GITHUB_REPOSITORY: '' };
     delete env.RELEVO_PROGRESS_DIR;
     return spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: 'utf8', env });
@@ -133,6 +134,21 @@ test('hand-off.mjs says the times cannot be read and exits 0 when gh fails', () 
   const result = run(null);
   assert.equal(result.status, 0);
   assert.equal(result.stdout, 'The times of issue #300 cannot be read.\n');
+  assert.match(result.stderr, /^hand-off: Command failed: gh api /m);
+});
+
+test('hand-off.mjs says why an invalid relevo.yml cannot be used, and never that there is no run', () => {
+  const result = run({ events: [], comments: [] }, undefined, (dir) => writeFileSync(join(dir, 'relevo.yml'), 'labels:\n  building: wip\n'));
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, 'The times of issue #300 cannot be read.\n');
+  assert.match(result.stderr, /^hand-off: relevo\.yml cannot be used: .*limits/m);
+});
+
+test('hand-off.mjs says why a relevo.yml that cannot be read cannot be used, and never that there is no run', () => {
+  const result = run({ events: [], comments: [] }, undefined, (dir) => mkdirSync(join(dir, 'relevo.yml')));
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, 'The times of issue #300 cannot be read.\n');
+  assert.match(result.stderr, /^hand-off: relevo\.yml cannot be used: EISDIR/m);
 });
 
 test('hand-off.mjs refuses an issue that is not a number', () => {

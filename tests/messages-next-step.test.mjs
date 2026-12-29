@@ -61,6 +61,7 @@ const KINDS = {
   queued_capacity: wait([{ issue: 1, title: 't', assignee: 'a', built: 2, limit: 2, built_issues: '#3' }], STARTS),
   queued_agents: wait([{ issue: 1, title: 't' }], STARTS),
   queued_shared_files: wait([{ issue: 1, title: 't', file: 'f', other: 2, hours: 24 }], STARTS),
+  fix_stopped: handoff([{ issue: 1, iteration: 2, run_started_at: 1000 }]),
   fix_done: handoff([
     { ...fixed, state: 'built' },
     { ...fixed, state: 'in-review' },
