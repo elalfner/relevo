@@ -17,7 +17,8 @@
 //   person     place `local`: the login of the person who runs the build
 //   assignable { login: bool } whether GitHub lets the login be assigned (see gather). An approved issue with no assignee is assigned to whoever
 //              asks for the build (`person`, or in the cloud who applied `go`): its decision carries `assign` and `assigned` (the login), and in the
-//              cloud `assigned_notice`, a short comment. When that login cannot be assigned it is `no-assignee` and only `go` leaves.
+//              cloud `assigned_notice`, a short comment. When that login cannot be assigned it is `no-assignee` and only `go` leaves. A `queued` or
+//              `blocked` issue is taken the same way; the queue of the cloud has no asker, so it posts no comment about it.
 //   only       place `local`: the issue to build. Only it is planned, whatever its state, so that a draft is told it needs `ready`.
 //
 // A local build (place `local`) needs no `go` label: a `ready` or `queued` issue starts when the person and the approver have the
@@ -279,11 +280,23 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
     needs_ready: 'the issue is not approved: it needs the ready label first',
   };
 
+  // On the web with no record only the last change of the whole issue is known: when it is later than `ready` and no rename says
+  // that the text was edited, it cannot be told whether it was.
+  const textUnknown = (issue, edit) => {
+    const readyAt = Date.parse(issue.ready_at ?? '');
+    return edit?.ok === true && edit.any_change === true && edit.record === 'none'
+      && Date.parse(edit.at ?? '') > readyAt && !(Date.parse(issue.title_edited_at ?? '') > readyAt);
+  };
+  const waysOut = (issue) => `apply ready again on #${issue.number} (remove it first if it is there) and run /relevo:go ${issue.number} --here${cloudCanBuild ? ', or apply only go so that the cloud builds it: the cloud reads when the text was last edited' : ''}`;
+
   candidates.forEach((issue) => {
     if (!cloud) {
       // The person who runs a local build needs the permission of `ready`; without it nothing is built and nothing changes.
       if (!person || !mayTrigger.has(permissions[person])) {
-        report(issue, config.trust === 'public' ? 'building needs maintain access in a public repository' : 'building needs write access to the repository', { report: 'no_permission' });
+        const why = config.trust === 'public' ? 'building needs maintain access in a public repository' : 'building needs write access to the repository';
+        // An approved issue whose text cannot be checked also needs a way out, which somebody with that access takes.
+        const unchecked = localState(issue) === null && textUnknown(issue, edits?.[issue.number]);
+        report(issue, unchecked ? `${why}. It cannot be told whether the text changed after ready was applied: someone with that access can ${waysOut(issue)}` : why, { report: 'no_permission' });
         return;
       }
     }
@@ -371,7 +384,6 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       const mismatch = edit.record === 'mismatch';
       const body = !web && later(edit.at);
       const title = later(issue.title_edited_at);
-      const unknown = web && !mismatch && !title && later(edit.at);
       // A local recovery never withdraws approval: approved, or unchanged.
       const recovering = has(issue, 'build-failed') && (cloud ? Boolean(retry) && retry.issue === issue.number : isRetry(issue));
       // An interactive local `go` lets the person who may approve issues approve the text as it is now: nothing is changed
@@ -380,13 +392,13 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       const approval = (edited, extra = {}) => ({ edited, approver: issue.ready_by ?? null, approved_at: issue.ready_at ?? null, ...extra });
       const again = `/relevo:go ${issue.number}${retry ? ' --retry' : ''}`;
       // No record and only a later change: the text may or may not have been edited, so nothing is withdrawn.
-      if (unknown) {
+      if (textUnknown(issue, edit)) {
         if (askable) {
           report(issue, 'the issue changed after ready was applied and it cannot be told whether its text did: the person may approve the text as it is now', { report: 'approve_edited', approval: approval('unknown') });
           return;
         }
-        const goOnly = cloudCanBuild ? `, or apply only go so that the cloud builds it: the cloud reads when the text was last edited` : '';
-        report(issue, `it cannot be told whether the text changed after ready was applied (a session on the web sees only that something changed): nothing was deleted or built and the labels stay. Apply ready again on #${issue.number} (remove it first if it is there) and run /relevo:go ${issue.number} --here${goOnly}`, { report: recovering ? 'retry_edited' : 'unverified_text' });
+        const ways = waysOut(issue);
+        report(issue, `it cannot be told whether the text changed after ready was applied (a session on the web sees only that something changed): nothing was deleted or built and the labels stay. ${ways[0].toUpperCase()}${ways.slice(1)}`, { report: recovering ? 'retry_edited' : 'unverified_text' });
         return;
       }
       if (body || title || mismatch) {
@@ -454,7 +466,8 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       });
     };
 
-    if (has(issue, 'ready') || isRetry(issue)) {
+    const approved = has(issue, 'ready') || isRetry(issue);
+    if (approved) {
       // Trigger: only people with write access may start work. In the cloud the build needs two of them: who approved (`ready_by`)
       // and who requested it (`go_by`); a rebuild of a `build-failed` issue asked with `go` needs only the request, `go_by`.
       const by = startedBy(issue);
@@ -479,24 +492,30 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
         goDenied();
         return;
       }
-      if (!assignee) {
-        // Assigning does not change the approved text, so whoever asks for the build takes the issue and `ready` stays.
-        const asker = !cloud ? person : isRetry(issue) ? by : issue.go_by;
-        if (assignable[asker] !== true) {
-          decision(issue, 'no-assignee', 'the issue has no assignee and whoever asks for the build cannot be assigned', {
-            labels: { add: [], remove: has(issue, 'go') ? [names.go] : [] },
-            comment: { kind: 'no_assignee', data: { issue: issue.number, actor: asker } },
-          });
-          return;
-        }
+    }
+
+    // Assigning does not change the approved text, so whoever asks for the build takes the issue and its labels stay, also when
+    // the issue waits (`queued`, `blocked`). In the cloud that is who applied `go`: the queue that evaluates the issue again has
+    // no asker, so it posts no comment, builds no `ready` issue without one and leaves the others as they were.
+    if (!assignee && (approved || has(issue, 'queued') || has(issue, 'blocked'))) {
+      const applied = has(issue, 'go') && mayTrigger.has(permissions[issue.go_by]) ? issue.go_by : null;
+      const asker = !cloud ? person : isRetry(issue) ? startedBy(issue) : applied;
+      if (assignable[asker] === true) {
         assignee = asker;
         taking.set(issue.number, asker);
-      }
-      // Gate 1: the spec. The agent never invents scenarios.
-      if (missing.length > 0) {
-        needsSpec();
+      } else if (asker || approved) {
+        decision(issue, 'no-assignee', 'the issue has no assignee and whoever asks for the build cannot be assigned', {
+          labels: { add: [], remove: has(issue, 'go') ? [names.go] : [] },
+          comment: asker ? { kind: 'no_assignee', data: { issue: issue.number, actor: asker } } : null,
+        });
         return;
       }
+    }
+
+    // Gate 1: the spec of an approved issue. The agent never invents scenarios.
+    if (approved && missing.length > 0) {
+      needsSpec();
+      return;
     }
 
     // An issue that was edited after it passed the gate can still name a repository that is not linked.

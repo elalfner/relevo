@@ -1529,6 +1529,16 @@ test('Scenario: renamed labels - the conditions of the queue jobs name the effec
   assert.equal(queueLabels(workflows['relevo-queue.yml'], {}), workflows['relevo-queue.yml']);
 });
 
+test('a label name with ": " or " #" stays whole in the condition of the record job: it is a YAML block scalar', () => {
+  for (const ready of ['status: ready', 'flow #ready']) {
+    const text = queueLabels(workflows['relevo-queue.yml'], { ready });
+    const record = /^  record:\n([\s\S]*?)^    runs-on:/m.exec(text)[1];
+    const block = /^    if: >-\n((?:      .*\n)+)/m.exec(record);
+    assert.ok(block, ready);
+    assert.ok(block[1].trimEnd().endsWith(`github.event.label.name == '${ready}'`), ready);
+  }
+});
+
 // ---------- the digest needs digest.issue
 
 const withDigest = (issue) => {

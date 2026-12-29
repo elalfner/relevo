@@ -146,7 +146,8 @@ jobs:
     # The text that `ready` approved, as a fingerprint in a comment on the issue. The title and the body come from the event, so an
     # edit made before this job runs is not recorded as approved. Not paused by RELEVO_CLOUD_GO. It uses only the token of this
     # run (`issues: write`) and reads no secret.
-    if: github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'relevo:ready'
+    if: >-
+      github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'relevo:ready'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

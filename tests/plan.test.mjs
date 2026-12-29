@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { loadConfig } from '../scripts/lib/config.mjs';
 import { planGo, withoutCredential } from '../scripts/lib/plan.mjs';
 import { renderMessage } from '../scripts/lib/messages.mjs';
+import { commandsFor } from '../scripts/lib/github.mjs';
 
 const BODY = '## Scenarios\n- **WHEN** a\n- **THEN** b\n\n## Edge cases\n- c\n';
 const cfgFor = (extra = '') => {
@@ -1299,6 +1300,10 @@ test('Scenario: No record and nobody to ask - the labels stay and the message na
   assert.match(webAsk('none', {}, { input: { canAsk: false, cloudCanBuild: true } }).reason, /run \/relevo:go 42 --here, or apply only go /);
   const denied = webAsk('none', {}, { input: { person: 'persona-r' } });
   assert.deepEqual([denied.action, denied.report, denied.labels], ['report', 'no_permission', UNTOUCHED]);
+  assert.match(denied.reason, /^building needs write access .* cannot be told whether the text changed .* apply ready again on #42 .* run \/relevo:go 42 --here$/);
+  assert.match(webAsk('none', {}, { input: { person: 'persona-r', cloudCanBuild: true } }).reason, /--here, or apply only go /);
+  // With a record to compare with, or nothing changed, there is nothing to get out of.
+  ['match', 'mismatch'].forEach((record) => assert.doesNotMatch(webAsk(record, {}, { input: { person: 'persona-r' } }).reason, /--here/));
 });
 
 test('Scenario: A renamed title and no record - a known edit: asked, withdrawn, or nothing changes for a failed build', () => {
@@ -1358,6 +1363,28 @@ test('an issue with no assignee that waits is assigned too: queued for capacity,
   assert.deepEqual([queued.action, queued.assign, queued.comment.data.assignee], ['queue', ['persona-e'], 'persona-e']);
   const blocked = one([nobodyOwns({ body: `${BODY}\nDepends-on: #7\n` })], canTake('persona-e'));
   assert.deepEqual([blocked.action, blocked.assign, blocked.assigned_notice.kind], ['block', ['persona-e'], 'assigned_for_build']);
+});
+
+['relevo:queued', 'relevo:blocked'].forEach((label) => {
+  test(`an approved ${label} issue with no assignee is taken on a machine by who runs go, or keeps its label`, () => {
+    const i = nobodyOwns({ labels: [label, 'relevo:go'] });
+    const taken = localOne(i, { input: { assignable: { 'persona-e': true } } });
+    assert.deepEqual([taken.action, taken.assignee, taken.assign, taken.assigned], ['start', 'persona-e', ['persona-e'], 'persona-e']);
+    const refused = localOne(i);
+    assert.deepEqual([refused.action, refused.labels, refused.assign], ['no-assignee', { add: [], remove: ['relevo:go'] }, null]);
+    assert.deepEqual(refused.comment, { kind: 'no_assignee', data: { issue: 42, actor: 'persona-e' } });
+  });
+
+  test(`the cloud takes a ${label} issue for who applied go, and the queue that has no asker comments nothing about the assignee`, () => {
+    const asked = one([nobodyOwns({ labels: [label, 'relevo:go'] })], canTake('persona-e'));
+    assert.deepEqual(asked.assign, ['persona-e']);
+    const again = one([nobodyOwns({ labels: [label], go_by: undefined })]);
+    assert.deepEqual([again.action, again.assign, again.comment], ['start', null, null]);
+    // With `ready` too it is an approved issue: nothing is built without an assignee, and nothing is posted on each run.
+    const held = one([nobodyOwns({ labels: [label, 'relevo:ready'], go_by: undefined })]);
+    assert.deepEqual([held.action, held.labels, held.comment], ['no-assignee', UNTOUCHED, null]);
+    assert.deepEqual(commandsFor(held, { repo: 'o/r', config: cfgFor() }), []);
+  });
 });
 
 test('an issue with no assignee and an incomplete text goes to the spec writer, and to nobody else', () => {

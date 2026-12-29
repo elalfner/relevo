@@ -82,7 +82,7 @@ test('every job uses the runner of the template, which init switches by runs-on'
 
 test('the record job runs on the ready label only and passes the event to the script', () => {
   const record = job('record');
-  const cond = /^    if: (.+)$/m.exec(record)[1];
+  const cond = /^    if: >-\n([\s\S]*?)\n    runs-on/m.exec(record)[1];
   const fires = (action, label) => new Function('github', `return ${cond};`)({ event_name: 'issues', event: { action, label: { name: label } } });
   assert.equal(fires('labeled', 'relevo:ready'), true);
   assert.equal(fires('labeled', 'relevo:go'), false);
