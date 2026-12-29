@@ -13,7 +13,7 @@ const root = new URL('../', import.meta.url).pathname;
 const read = (p) => readFileSync(`${root}${p}`, 'utf8');
 
 // Pages with a Spanish twin. The pilot findings and the action parameters are English-only logs and are not checked here.
-const PAGES = ['get-started', 'install', 'upgrading', 'how-it-works', 'commands', 'configuration', 'stacks', 'execution', 'built-with', 'guide', 'security', 'issue-format'];
+const PAGES = ['get-started', 'install', 'upgrading', 'how-it-works', 'commands', 'configuration', 'stacks', 'execution', 'built-with', 'guide', 'security', 'issue-format', 'native-comparison'];
 const FILES = ['README.md', 'README.es.md', 'docs/README.md', 'docs/README.es.md', ...PAGES.flatMap((n) => [`docs/${n}.md`, `docs/${n}.es.md`])];
 const exists = (f) => existsSync(`${root}${f}`);
 

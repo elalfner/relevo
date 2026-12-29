@@ -124,6 +124,8 @@ Ask for several builds and the queue takes it from there. You test what is ready
 - **Planning that surfaces what you had not thought of.** `/relevo:think` asks until every decision is settled, before any code exists.
 - **It fits your project.** Your rules, your checks, your limits. In the cloud or on your machine.
 
+We built one issue three ways (with no plugin, with OpenSpec and with Relevo) and graded the results blind: Relevo came first. It was one issue and one run each. See the [method, results and limits](docs/native-comparison.md).
+
 ## Your code, under control
 
 - The agent never approves or merges: a person does.
