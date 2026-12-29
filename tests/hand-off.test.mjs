@@ -154,3 +154,16 @@ test('hand-off.mjs says why a relevo.yml that cannot be read cannot be used, and
 test('hand-off.mjs refuses an issue that is not a number', () => {
   assert.equal(run(null, ['--issue', '3/../4', '--repo', 'acme/app']).status, 2);
 });
+
+test('an abandoned local build: neither its work nor the hand-off after it is recorded', () => {
+  const label = (name, created_at) => ({ event: 'labeled', label: { name: `relevo:${name}` }, created_at });
+  const events = [label('building', '2026-12-01T18:00:00Z'), label('build-failed', '2026-12-02T09:00:00Z'), label('building', '2026-12-02T09:00:00Z'), label('built', '2026-12-02T10:00:00Z')];
+  const comments = [{ body: 'x\n<!-- relevo:run-abandoned -->', created_at: '2026-12-02T09:00:00Z', user: { login: 'me', type: 'User' } }];
+  const figures = (entries) => entries.map((e) => [e.type, e.ms]);
+  assert.deepEqual(figures(handOffTimes({ events, comments, viewer: 'me' })), [['run', null], ['wait', null], ['run', 3600000]]);
+  assert.equal(waitBeforeCurrentRun({ events, comments, viewer: 'me' }), null);
+  // The hand-off is still open when the comment is read.
+  assert.deepEqual(figures(handOffTimes({ events: events.slice(0, 2), comments, viewer: 'me' })), [['run', null]]);
+  // A stranger's comment changes nothing.
+  assert.equal(handOffTimes({ events, comments, viewer: 'other' })[0].ms, 15 * 3600000);
+});

@@ -38,6 +38,14 @@ The system SHALL give the time between a hand-off and the action of the person i
 - **WHEN** an issue is `built` and a person later starts its review
 - **THEN** the time between `built` and the start of the review is recorded as hand-off time, apart from the time the run worked
 
+#### Scenario: An abandoned local build
+- **WHEN** a local build ends without saying so and a later command marks the issue `build-failed`
+- **THEN** neither the work time of that build nor the hand-off time after it is recorded
+
+#### Scenario: A fix that stops before its commit
+- **WHEN** a `fix` stops after its iteration started and before it commits
+- **THEN** the run records that it ran, so that its time is not counted as hand-off time
+
 #### Scenario: Reading the runs of an issue
 - **WHEN** a person reads the figures of #300 and #311
 - **THEN** the work time of each run and the hand-off time between its runs can be read apart, and a time that was never recorded says so

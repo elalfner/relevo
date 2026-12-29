@@ -55,6 +55,7 @@ const REQUIRED = {
   queued_shared_files: ['issue', 'title', 'file', 'other', 'hours'],
   fix_done: ['issue', 'title', 'summary', 'qa', 'commit', 'iteration', 'state'],
   fix_stopped: ['issue', 'iteration', 'run_started_at'],
+  build_abandoned: ['issue'],
   ship_stopped: ['actor', 'issue', 'reasons'],
   ship_retry: ['actor', 'issue', 'reasons'],
   ship_not_approver: ['actor', 'issue'],
@@ -291,6 +292,11 @@ export const CATALOG = {
       '',
       'It names `{{file}}`, which #{{other}} also names and has not been merged yet, so building both at once would conflict. It starts automatically when #{{other}} is merged, or after {{hours}} hours at the latest.',
       '{{wait_marker}}',
+    ],
+    build_abandoned: [
+      '#{{issue}}: the last local build ended without saying so. Its work time and the hand-off time after it are not recorded.',
+      'Nothing to do now: this only records it.',
+      '{{abandoned_marker}}',
     ],
     fix_stopped: [
       '#{{issue}}: fix iteration {{iteration}} ended with no commit and no push.',
@@ -583,6 +589,11 @@ export const CATALOG = {
       '',
       'Nombra `{{file}}`, que #{{other}} también nombra y aún no se fusionó, así que construir los dos a la vez generaría un conflicto. Empieza solo cuando se fusione #{{other}}, o como máximo pasadas {{hours}} horas.',
       '{{wait_marker}}',
+    ],
+    build_abandoned: [
+      '#{{issue}}: el último build local terminó sin avisar. Su tiempo de trabajo y el de relevo posterior no quedan registrados.',
+      'Nada que hacer ahora: esto solo lo deja anotado.',
+      '{{abandoned_marker}}',
     ],
     fix_stopped: [
       '#{{issue}}: la iteración {{iteration}} del fix terminó sin commit y sin push.',
@@ -1336,6 +1347,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
   values.phase_lines = kind === 'built' ? phaseLines(values.phases, PHASE_TEXT[language_]) : '';
   values.wait_line = kind === 'built' && isFigure(values.wait_ms) ? PHASE_TEXT[language_].wait.replace('{n}', formatDuration(values.wait_ms)) : '';
   values.fix_run_marker = ['fix_done', 'fix_stopped', 'build_failed'].includes(kind) ? fixRunMarker(values.run_started_at) : '';
+  values.abandoned_marker = kind === 'build_abandoned' ? '<!-- relevo:run-abandoned -->' : '';
   values.qa_record_marker = qaRecordMarker(kind, values);
   // The last commit that passed QA: only the checked identifier is written, and only where QA passed.
   values.qa_commit_marker = ['built', 'fix_done', 'qa_passed'].includes(kind) ? commitMarker(kind === 'qa_passed' ? values.commit : values.qa_commit) : '';

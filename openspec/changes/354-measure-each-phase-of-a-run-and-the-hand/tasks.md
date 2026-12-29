@@ -16,3 +16,8 @@
 - [x] 3.1 `messages.mjs` and `render-message.mjs`: phase lines and the wait line in `built` (en, es), read by the script; fix-run marker in `fix_done` and `build_failed` from `run_started_at`. Tests.
 - [x] 3.2 `skills/go` (and `references/qa-run.md`) pass `--label "group <k>"` for developer launches; `skills/fix` notes its start time and passes `run_started_at`.
 - [x] 3.3 Add the glossary entry to `GLOSSARY.md` exactly as in "Documentation from the issue".
+
+## 4. Review corrections
+
+- [x] 4.1 Test: an abandoned local build records neither its work nor the hand-off after it (`go-local.mjs`, `messages.mjs`, `hand-off.mjs`).
+- [x] 4.2 `skills/fix` posts `fix_stopped` on every stop before the commit. Test.

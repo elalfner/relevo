@@ -49,6 +49,10 @@ test('a fix that does not end well posts the comment that records it ran', () =>
   assert.match(failure, /`run_started_at`/);
 });
 
+test('a fix that stops before the commit records that it ran, wherever it stops', () => {
+  assert.match(body, /before any other stop between the moment `<K>` is known and the commit: `openspec validate` that still fails, a `review\.prepare` that fails, or a commit the script refuses/);
+});
+
 test('the specification comes first, and a script checks it before the developer runs', () => {
   const guard = body.indexOf('fix-guard.mjs openspec/changes/<change>');
   const developer = body.indexOf('Launch the `relevo:dev` agent');

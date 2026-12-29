@@ -5,6 +5,10 @@
 // `build-failed` or `needs-spec`. A fix applies no `building`: the comment that ends it carries
 // `<!-- relevo:fix-run {"started_at":<epoch ms>} -->`, and its end is the date of that comment. A time that cannot be
 // read is null, never zero.
+//
+// A build nobody saw end (a machine that died) is moved to `build-failed` only by the next command, so that date is not
+// its end: the comment that command posts carries `<!-- relevo:run-abandoned -->`, and neither the run nor the hand-off
+// after it is recorded.
 
 import { apiJson } from './github.mjs';
 import { LABELS, resolveLabelNames } from './labels.mjs';
@@ -17,10 +21,14 @@ const RUN_ENDS = ['built', 'build-failed', 'needs-spec'];
 // Only on a line of its own, as Relevo writes it.
 const MARKER_RE = /^<!-- relevo:fix-run (\{[^\n]*?\}) -->[ \t\r]*$/gm;
 
-// The fix a comment ends, or null. Only a comment of a bot or of the login `gh` posts as counts: a stranger cannot
-// write figures.
+const ABANDONED_RE = /^<!-- relevo:run-abandoned -->[ \t\r]*$/m;
+
+// Only a comment of a bot or of the login `gh` posts as is read: a stranger cannot write figures.
+const trusted = (comment, viewer) => comment?.user?.type === 'Bot' || Boolean(viewer && comment?.user?.login === viewer);
+
+// The fix a comment ends, or null.
 function fixRunOf(comment, viewer) {
-  if (comment?.user?.type !== 'Bot' && !(viewer && comment?.user?.login === viewer)) return null;
+  if (!trusted(comment, viewer)) return null;
   const found = [...String(comment.body ?? '').matchAll(MARKER_RE)];
   if (found.length !== 1) return null;
   let start;
@@ -45,6 +53,11 @@ function moments(events, comments, labels, viewer) {
     if (start < until) return;
     until = end;
     list.push({ at: start, rank: 0 }, { at: end, rank: 2 });
+  });
+  // After a label of the same second: the comment follows the label it corrects.
+  comments.filter((c) => trusted(c, viewer) && ABANDONED_RE.test(String(c.body ?? ''))).forEach((c) => {
+    const at = Date.parse(c.created_at ?? '');
+    if (Number.isFinite(at)) list.push({ at, rank: 1.5 });
   });
   return list.sort((a, b) => a.at - b.at || a.rank - b.rank);
 }
@@ -73,15 +86,27 @@ export function handOffTimes({ events = [], comments = [], labels = {}, viewer =
   };
   const closeWait = (to, at) => {
     if (!wait) return;
-    entries.push({ type: 'wait', from: wait.from, to, at: wait.at, ms: at === null ? null : Math.max(0, at - wait.at) });
+    entries.push({ type: 'wait', from: wait.from, to, at: wait.at, ms: at === null || wait.unknown ? null : Math.max(0, at - wait.at) });
     wait = null;
   };
   const openWait = (from, at) => {
     if (!wait && HANDED_OFF.includes(from)) wait = { from, at };
   };
 
+  // The last build that ended in `build-failed` was abandoned: its end and the hand-off that follows are unknown.
+  const abandon = () => {
+    const i = entries.findLastIndex((e) => e.type === 'run' && e.outcome === 'build-failed');
+    if (i === -1) return;
+    entries[i].ms = null;
+    const next = entries.slice(i + 1).find((e) => e.type === 'wait');
+    if (next) next.ms = null;
+    else if (wait) wait.unknown = true;
+  };
+
   moments(events, comments, labels, viewer).forEach(({ at, rank, key }) => {
-    if (rank === 0) {
+    if (rank === 1.5) {
+      abandon();
+    } else if (rank === 0) {
       dropRun();
       closeWait('fix', at);
       fix = at;
