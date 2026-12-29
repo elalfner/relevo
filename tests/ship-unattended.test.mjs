@@ -610,6 +610,7 @@ test('Scenario: A ship that ended without an outcome and without the catalog - t
 
 const HELD = [{ status: 'completed', conclusion: 'action_required' }];
 const NO_REVIEW_YML = `${RELEVO_YML}review:\n  mode: none\n`;
+const PREVIEW = { __typename: 'StatusContext', context: 'preview', state: 'SUCCESS' };
 
 /** A setup whose base branch moves after the approval: GitHub reports a conflict until the run has merged it. */
 function movedBase({ file = 'lib/other.dart', runsOf, ...opts } = {}) {
@@ -703,6 +704,49 @@ test('Scenario: No checks and nothing waiting - no merge, and the comment gives 
   assert.match(s.state.comments.at(-1), /no check ran on the commit that would be merged/);
   assert.match(s.state.comments.at(-1), /close and reopen pull request #40/);
   assert.match(s.state.comments.at(-1), /`\/relevo:ship 31`, which merges without checks only if you confirm it/);
+  assert.doesNotMatch(s.state.comments.at(-1), /also has to be solved/);
+});
+
+test('Scenario: No checks and nothing waiting - with a stale review the comment gives both ways and the reason', async () => {
+  const s = movedBase({ baseConfig: RELEVO_YML });
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.kind, 'ship_no_head_ci', JSON.stringify(out));
+  assert.equal(s.state.mergeAttempts, 0);
+  assert.match(s.state.comments.at(-1), /close and reopen pull request #40[^]*`\/relevo:ship 31`/);
+  assert.match(s.state.comments.at(-1), /also has to be solved: .*a new approval is needed on the current code/);
+});
+
+test('a check of another service on a head that changes code does not stand for its held runs', async () => {
+  const s = movedBase({ runsOf: () => HELD, archiveChecks: () => [PREVIEW] });
+  assertHeld(s, await runUnattendedShip(s.ctx()));
+  assertHeld(s, await applyAgain(s));
+});
+
+test('held runs that appear after a check of another service are still waited for', async () => {
+  const s = movedBase({ runsOf: (sha, st) => (st.clock >= 30 * 1000 ? HELD : []), archiveChecks: () => [PREVIEW] });
+  assertHeld(s, await runUnattendedShip(s.ctx()));
+});
+
+test('a check that fails while the held runs are waited for stops the merge', async () => {
+  const failed = { ...PREVIEW, context: 'scan', state: 'FAILURE' };
+  const s = movedBase({ archiveChecks: (st) => (st.clock >= 30 * 1000 ? [PREVIEW, failed] : [PREVIEW]) });
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.kind, 'ship_stopped', JSON.stringify(out));
+  assert.match(out.reasons, /checks are failing: scan/);
+  assert.equal(s.state.mergeAttempts, 0);
+});
+
+test('an archive commit whose approved checks passed ships with held runs, and its own checks are still judged', async () => {
+  const s = setup({ runsOf: () => HELD, archiveChecks: () => [PREVIEW] });
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.outcome, 'merged', JSON.stringify(out));
+  assert.equal(s.state.runLookups, 0);
+
+  const failing = setup({ runsOf: () => HELD, archiveChecks: () => [{ ...PREVIEW, state: 'FAILURE' }] });
+  const stopped = await runUnattendedShip(failing.ctx());
+  assert.equal(stopped.kind, 'ship_stopped', JSON.stringify(stopped));
+  assert.match(stopped.reasons, /checks are failing: preview/);
+  assert.equal(failing.state.mergeAttempts, 0);
 });
 
 test('Scenario: Repository without CI - the message stays as before, also on an archived head', async () => {

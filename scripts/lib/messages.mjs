@@ -360,6 +360,7 @@ export const CATALOG = {
       '',
       'Your next step: close and reopen pull request {{pr}}, and apply the relevo:ship label again when the checks pass.',
       'The other way is `/relevo:ship {{issue}}`, which merges without checks only if you confirm it.',
+      'Before applying the label again, this also has to be solved: {{reasons}}',
       'Nothing was merged and the issue keeps its state; the relevo:ship label was removed.',
     ],
     ship_done: [
@@ -674,6 +675,7 @@ export const CATALOG = {
       '',
       'Tu siguiente paso: cierra y vuelve a abrir el pull request {{pr}}, y vuelve a poner la etiqueta relevo:ship cuando los checks pasen.',
       'La otra opción es `/relevo:ship {{issue}}`, que fusiona sin checks solo si lo confirmas.',
+      'Antes de volver a poner la etiqueta, también hay que resolver esto: {{reasons}}',
       'No se fusionó nada y el issue conserva su estado; se quitó la etiqueta relevo:ship.',
     ],
     ship_done: [

@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { loadConfig } from './config.mjs';
 import { clearAll, resolveLabelNames } from './labels.mjs';
 import { renderMessage } from './messages.mjs';
-import { shipDecision } from './ship.mjs';
+import { checkRollup, shipDecision } from './ship.mjs';
 import { baselineChecks, commitRollup, heldRuns, loadPr, requiredChecks } from './ship-github.mjs';
 
 const ARCHIVE_SUBJECT = 'chore(openspec): archive ';
@@ -224,30 +224,37 @@ export async function runUnattendedShip(ctx) {
     let pushed = false;
     // labelRules, plus what only the runs of the commit tell. Without the App a push with the workflow token leaves its
     // runs held until a person approves them: they are no checks, and applying the label again cannot start them.
-    const verdict = async (pr, decision) => {
-      const rule = labelRules({ decision, config });
-      const summary = decision.summary;
-      if (hasApp || !summary || summary.checksFrom === 'baseline') return rule;
-      const none = summary.checks === 'none';
-      if (!none && !pushed && change.state !== 'archived') return rule;
+    // Returns the pull request and the decision too: they are read again after waiting for the held runs.
+    let baselineNow = baseline;
+    const verdict = async (read) => {
+      let { pr, decision } = read;
+      const result = (rule = labelRules({ decision, config })) => ({ pr, decision, rule });
+      const { summary } = decision;
+      if (hasApp || !summary || summary.checksFrom === 'baseline') return result();
+      if (summary.checks !== 'none' && !pushed && change.state !== 'archived') return result();
+      // The passing checks of the approved head vouch for an archive commit, whatever is held on it.
+      const approved = approvedHead();
+      const carried = baselineChecks(gh, repo, approved, summary.head);
+      if (carried?.archiveOnly && checkRollup(carried.rollup).state === 'passing') return result();
       let held = heldRuns(gh, repo, summary.head);
-      if (pushed && none) {
+      // A check of another service can arrive before GitHub creates the held runs, so the push is waited for anyway.
+      if (pushed && held.length === 0) {
         const started = now();
         while (held.length === 0 && now() - started < heldSettleMs && now() < deadline) {
           await sleep(pollMs);
           held = heldRuns(gh, repo, summary.head);
         }
+        if (held.length === 0) ({ pr, decision } = await check(baselineNow));
       }
-      if (held.length > 0) return { kind: 'ship_held', data: { pr: `#${pr.number}`, reasons: decision.reasons.join('; ') } };
-      if (rule?.kind !== 'ship_no_ci') return rule;
-      const approved = approvedHead();
-      if (approved === summary.head || commitRollup(gh, repo, approved).length === 0) return rule;
-      return { kind: 'ship_no_head_ci', data: { pr: `#${pr.number}` } };
+      // What else stops the ship goes in the same comment, so the person learns about everything at once.
+      const data = { pr: `#${pr.number}`, reasons: decision.reasons.join('; ') };
+      if (held.length > 0) return result({ kind: 'ship_held', data });
+      const headWithoutChecks = decision.summary.checks === 'none' && !config.review.ship_without_ci
+        && approved !== summary.head && commitRollup(gh, repo, approved).length > 0;
+      return headWithoutChecks ? result({ kind: 'ship_no_head_ci', data }) : result();
     };
 
-    let { pr, decision } = await check(baseline);
-    let baselineNow = baseline;
-    const rule = await verdict(pr, decision);
+    let { pr, decision, rule } = await verdict(await check(baseline));
     if (rule) stopWith(rule.kind, rule.data);
 
     const required = requiredChecks(gh, repo, base);
@@ -317,8 +324,8 @@ export async function runUnattendedShip(ctx) {
       baselineNow = undefined;
       ({ pr, decision } = await check(undefined));
     }
-    const again = await verdict(pr, decision);
-    if (again) stopWith(again.kind, again.data);
+    ({ pr, decision, rule } = await verdict({ pr, decision }));
+    if (rule) stopWith(rule.kind, rule.data);
 
     const merged = head();
     const merge = () => pushGh(['pr', 'merge', String(pr.number), '--repo', repo, '--squash', '--delete-branch', '--subject', pr.title, '--body', `Issue #${n}`, '--match-head-commit', merged]);
@@ -329,9 +336,8 @@ export async function runUnattendedShip(ctx) {
       if (!MOVED_BASE.test(message)) stopReasons(`GitHub refused the merge: ${message}`);
       // Another pull request entered the base a moment ago: read this one again, decide again with the same rules and
       // try once more. A conflict or any new reason stops here; a second refusal stops with GitHub's message.
-      ({ pr, decision } = await check(baselineNow));
-      const retried = await verdict(pr, decision);
-      if (retried) stopWith(retried.kind, retried.data);
+      ({ pr, decision, rule } = await verdict(await check(baselineNow)));
+      if (rule) stopWith(rule.kind, rule.data);
       try {
         merge();
       } catch (second) {
