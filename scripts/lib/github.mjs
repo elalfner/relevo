@@ -29,7 +29,7 @@ export function realGhLinks({ env = process.env, run = execFileSync } = {}) {
   });
 }
 
-function apiJson(gh, path, { paginate = false } = {}) {
+export function apiJson(gh, path, { paginate = false } = {}) {
   const args = ['api'];
   if (paginate) args.push('--paginate', '--slurp');
   args.push(path);

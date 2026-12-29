@@ -42,6 +42,17 @@ test('the message it renders is a real kind, and the review-state command it use
   assert.ok(readFileSync(root('scripts/review-state.mjs'), 'utf8').includes("case 'sync'"));
 });
 
+test('a fix that does not end well posts the comment that records it ran', () => {
+  const failure = body.split('\n').find((l) => l.startsWith('If QA passed, go on to step 5.'));
+  assert.ok(MESSAGE_KINDS.includes('fix_stopped'));
+  assert.match(failure, /render-message\.mjs fix_stopped`/);
+  assert.match(failure, /`run_started_at`/);
+});
+
+test('a fix that stops before the commit records that it ran, wherever it stops', () => {
+  assert.match(body, /before any other stop between the moment `<K>` is known and the commit: `openspec validate` that still fails, a `review\.prepare` that fails, or a commit the script refuses/);
+});
+
 test('the specification comes first, and a script checks it before the developer runs', () => {
   const guard = body.indexOf('fix-guard.mjs openspec/changes/<change>');
   const developer = body.indexOf('Launch the `relevo:dev` agent');
@@ -242,4 +253,9 @@ test('Scenario: fix with no description, on a build that is not to be fixed - no
   assert.match(intro, /Ask nothing about the defect before step 0 has asked the recovery: on a recovery other than `fix` or `none`, or a `none` with a line, say its line and stop\./);
   assert.match(intro, /Only when the fix goes on with no description, ask the person what is wrong in step 1/);
   assert.ok(body.indexOf('scripts/recovery.mjs') < body.indexOf('### 1. Understand the defect'));
+});
+
+test('a fix notes when it started and gives it to the comment that ends it', () => {
+  assert.match(body, /note when this fix started: `node -p "Date\.now\(\)"`/);
+  assert.match(body, /`run_started_at` \(the number noted in step 0/);
 });

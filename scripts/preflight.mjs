@@ -11,8 +11,10 @@ import { resolve } from 'node:path';
 import { DEFAULT_CHECKS, formatPreflight, runPreflight } from './lib/preflight.mjs';
 import { readFileSync, runList } from './lib/guarded-fs.mjs';
 import { restrictedListFromText } from './lib/restricted-paths.mjs';
+import { recordPhaseDuration } from './lib/run-budget.mjs';
 import { changedSince, loadBaseline } from './lib/tree-baseline.mjs';
 
+const started = Date.now();
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
   return i === -1 ? undefined : process.argv[i + 1];
@@ -49,6 +51,8 @@ const installed = (path) => {
 
 try {
   const result = runPreflight({ checks, readConfig, run, installed });
+  // Kept in the progress folder when there is one. It fails open: the output and the exit code never depend on it.
+  recordPhaseDuration(progressDir(), { phase: 'preflight', durationMs: Date.now() - started });
   const text = formatPreflight(result);
   if (result.ok) console.log(text);
   else console.error(text);

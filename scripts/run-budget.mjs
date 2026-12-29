@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // The budget of a run between its agents. Usage:
-//   node scripts/run-budget.mjs record --agent <name> --tool-uses <n> [--duration-ms <n>] [--tokens <n>]
-//       records what an agent used when it finished; `go` copies the numbers from the usage block that ends its report
+//   node scripts/run-budget.mjs record --agent <name> --tool-uses <n> [--duration-ms <n>] [--tokens <n>] [--label <text>]
+//       records what an agent used when it finished; `go` copies the numbers from the usage block that ends its report,
+//       and names the developer group in the label (`group 2`)
+//   node scripts/run-budget.mjs record --phase <preflight|gate|ci> --duration-ms <n>
+//       records how long a phase that is not an agent took; it counts no turns
 //   node scripts/run-budget.mjs check [--config relevo.yml] [--max-turns <n>|none] [--max-minutes <n>]
 //       prints one line of JSON (`notes` lists what it could not use: an option that is not a whole number, a relevo.yml
 //       that does not validate) and exits 1 only when a limit it can read was reached: the turns of the subagents
@@ -15,7 +18,7 @@ import { progressDir } from './lib/worktree-path.mjs';
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig } from './lib/config.mjs';
-import { budgetStatus, recordAgent, wholeNumber } from './lib/run-budget.mjs';
+import { budgetStatus, recordAgent, recordPhaseDuration, wholeNumber } from './lib/run-budget.mjs';
 import { neverFails, readFileSync } from './lib/guarded-fs.mjs';
 import { writeRunLimits } from './lib/time-limit.mjs';
 
@@ -69,7 +72,8 @@ try {
   if (command === 'record') {
     if (dir) {
       mkdirSync(dir, { recursive: true });
-      recordAgent(dir, { agent: arg('agent'), toolUses: arg('tool-uses'), durationMs: arg('duration-ms'), tokens: arg('tokens') });
+      if (arg('phase') !== undefined) recordPhaseDuration(dir, { phase: arg('phase'), durationMs: arg('duration-ms') });
+      else recordAgent(dir, { agent: arg('agent'), toolUses: arg('tool-uses'), durationMs: arg('duration-ms'), tokens: arg('tokens'), label: arg('label') });
     }
   } else if (command === 'check') {
     const { limits, notes } = limitsOf();

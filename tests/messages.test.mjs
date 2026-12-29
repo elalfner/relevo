@@ -7,6 +7,9 @@ import { join } from 'node:path';
 import { pickLanguage, renderMessage } from '../scripts/lib/messages.mjs';
 import { noticeFor } from '../scripts/lib/local-instance.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 // These tests describe the messages of a terminal and of the cloud, where a branch is deleted with git; in a session on the web they give the branches page (see next-step.test.mjs).
 process.env.CLAUDE_CODE_REMOTE = '';
 
@@ -1025,10 +1028,13 @@ test('Scenario: Recording fails - render-message reads qa_log, keeps no text for
   const log = join(dir, 'qa.jsonl');
   writeFileSync(log, `${JSON.stringify(RECORD.rounds[0])}\n`);
   const cli = new URL('../scripts/render-message.mjs', import.meta.url).pathname;
+  // `built` asks the tracker for the hand-off time: this `gh` answers nothing, so no test run reaches a real one.
+  writeFileSync(join(dir, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}` };
   const render = (data, trust) => {
     const config = join(dir, 'relevo.yml');
     if (trust) writeFileSync(config, `trust: ${trust}\nlimits:\n  run_max_cost: 5\nplatforms:\n  app:\n    path: .\n    stack: flutter\n    targets: [android]\n`);
-    const r = spawnSync('node', [cli, 'built', '--config', trust ? config : join(dir, 'none.yml'), '--language', 'en'], { cwd: dir, encoding: 'utf8', input: JSON.stringify(data) });
+    const r = spawnSync('node', [cli, 'built', '--config', trust ? config : join(dir, 'none.yml'), '--language', 'en'], { cwd: dir, env, encoding: 'utf8', input: JSON.stringify(data) });
     assert.equal(r.status, 0, r.stderr);
     return r.stdout.trimEnd();
   };

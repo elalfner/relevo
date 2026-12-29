@@ -966,6 +966,10 @@ test('Scenario: An issue that does not exist - go shows the line and stops befor
   assert.match(recovery, /A `none` with a `line` says that there is no such issue: whatever `\$ARGUMENTS` has \(`--local`, `--resume`, `--retry`\), show that `line` once and stop, before any worktree is made and before `go-local\.mjs`\./);
 });
 
+test('the developer of a group is recorded with the label that gives the group its own line', () => {
+  assert.match(body, /run-budget\.mjs record --agent [^\n]*--label "group <k>"/);
+});
+
 // "The route of a build" and "A run can override the route" of the go specification.
 const directBuild = body.slice(body.indexOf('**A Direct build** (the `start` decision'), body.indexOf('Then build the pending tasks one group at a time'));
 
@@ -974,6 +978,8 @@ test('Scenario: A Direct build in the cloud - one developer launch with all the 
   assert.match(directBuild, /run none of `task-groups\.mjs`, `replica-plan\.mjs` and `pattern-check\.mjs`/);
   assert.match(directBuild, /Launch `relevo:dev` \*\*once\*\*, in \*\*build\*\* mode, with \*\*all the pending tasks\*\*/);
   assert.match(directBuild, /one checkpoint, `--k 1 --of 1 --tasks/);
+  assert.match(directBuild, /record what it used, with `--label "group 1"`/);
+  assert.match(body, /The one launch of a Direct build takes `--label "group 1"`/);
   assert.match(directBuild, /There is no second launch: when `unmarked` is not empty, take the failure path with the reason `tasks left unfinished`/);
   assert.match(directBuild, /the `qa_retries` of the decision, 0: the gate runs once and each active lens once, and no retry starts by itself\. No lens is turned off/);
 });

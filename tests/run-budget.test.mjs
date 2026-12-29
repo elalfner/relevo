@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { budgetStatus, readLedger, recordAgent, subagentTurns, wholeNumber } from '../scripts/lib/run-budget.mjs';
+import { budgetStatus, phaseSummary, readLedger, readPhaseDurations, recordAgent, recordPhaseDuration, subagentTurns, wholeNumber } from '../scripts/lib/run-budget.mjs';
 import { recordPhase } from '../scripts/lib/phase-log.mjs';
 import { runClock, writeRunLimits } from '../scripts/lib/time-limit.mjs';
 
@@ -194,4 +194,90 @@ test('Scenario: Many turns with no limit - none in relevo.yml is read from the f
   const r = check(dir, ['--config', file]);
   assert.equal(r.code, 0);
   assert.equal(r.json.max_turns, null);
+});
+
+const PREFLIGHT = fileURLToPath(new URL('../scripts/preflight.mjs', import.meta.url));
+// `--checks config` needs no tool of the machine; the run has a relevo.yml or it does not.
+const preflight = (progressFolder, yml) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'relevo-budget-pre-'));
+  if (yml) writeFileSync(join(cwd, 'relevo.yml'), yml);
+  return spawnSync(process.execPath, [PREFLIGHT, '--checks', 'config'], { encoding: 'utf8', env: { ...process.env, RELEVO_PROGRESS_DIR: progressFolder }, cwd });
+};
+
+test('Scenario: A phase that is not an agent is recorded with the agents - record --phase writes it in the same ledger and no limit counts it', () => {
+  const dir = progress();
+  record(dir, 'relevo:dev', 4, ['--label', 'group 2']);
+  assert.equal(run(dir, ['record', '--phase', 'ci', '--duration-ms', '900']).status, 0);
+  assert.equal(recordPhaseDuration(dir, { phase: 'gate', durationMs: 1200 }, 5), true);
+  assert.deepEqual(readPhaseDurations(dir).map((p) => [p.phase, p.duration_ms]), [['ci', 900], ['gate', 1200]]);
+  assert.deepEqual(readLedger(dir).map((e) => [e.agent, e.label]), [['relevo:dev', 'group 2']]);
+  const { json } = check(dir, ['--max-turns', '100']);
+  assert.equal(json.subagent_turns, 5);
+  assert.deepEqual(json.agents, ['relevo:dev']);
+});
+
+test('record writes no phase line for an unknown phase or a bad duration, and no label that is not short plain text', () => {
+  const dir = progress();
+  assert.equal(run(dir, ['record', '--phase', 'deploy', '--duration-ms', '5']).status, 0);
+  assert.equal(run(dir, ['record', '--phase', 'gate', '--duration-ms', '1.5']).status, 0);
+  assert.equal(run(dir, ['record', '--phase', 'gate']).status, 0);
+  record(dir, 'relevo:dev', 1, ['--label', 'see: the findings\nof the lens']);
+  assert.deepEqual(readPhaseDurations(dir), []);
+  assert.equal('label' in readLedger(dir)[0], false);
+});
+
+test('Scenario: One line per phase that ran - attempts are summed and the phases come in the order of a run', () => {
+  const agent = (name, duration_ms, tokens, label) => ({ agent: name, duration_ms, tokens, label });
+  const summary = phaseSummary({
+    agents: [agent('relevo:qa-bugs', 5, 50), agent('relevo:dev', 30, 300, 'group 2'), agent('relevo:qa-spec', 4, 40), agent('relevo:dev', 7, 70), agent('relevo:dev', 10, 100, 'group 1'), agent('relevo:qa-spec', 6, 60), agent('relevo:other', 9, 90)],
+    phases: [{ phase: 'ci', duration_ms: 8 }, { phase: 'gate', duration_ms: 2 }, { phase: 'preflight', duration_ms: 1 }, { phase: 'gate', duration_ms: 3 }],
+  });
+  assert.deepEqual(summary, [
+    { phase: 'preflight', duration_ms: 1, tokens: null },
+    { phase: 'group', group: 1, duration_ms: 10, tokens: 100 },
+    { phase: 'group', group: 2, duration_ms: 30, tokens: 300 },
+    { phase: 'fix', duration_ms: 7, tokens: 70 },
+    { phase: 'gate', duration_ms: 5, tokens: null },
+    { phase: 'spec', duration_ms: 10, tokens: 100 },
+    { phase: 'bugs', duration_ms: 5, tokens: 50 },
+    { phase: 'ci', duration_ms: 8, tokens: null },
+  ]);
+});
+
+test('the agent names Antigravity records are read as those of Claude Code', () => {
+  const agent = (name, label) => ({ agent: name, label, duration_ms: 1, tokens: 1 });
+  const summary = phaseSummary({ agents: [agent('relevo-dev', 'group 3'), agent('relevo-dev'), agent('relevo-qa-security'), agent('relevo-qa-interface'), agent('relevo-other')] });
+  assert.deepEqual(summary.map((e) => [e.phase, e.group]), [['group', 3], ['fix', undefined], ['security', undefined], ['interface', undefined]]);
+});
+
+test('Scenario: A phase did not run - it has no entry, and no zero stands in for it', () => {
+  const summary = phaseSummary({ agents: [{ agent: 'relevo:dev', label: 'group 1', duration_ms: 10, tokens: 100 }], phases: [{ phase: 'gate', duration_ms: 2 }] });
+  assert.deepEqual(summary.map((e) => e.phase), ['group', 'gate']);
+  assert.deepEqual(phaseSummary({}), []);
+});
+
+test('Scenario: Duration without tokens - the entry keeps the duration, and a sum that lacks a part is not known', () => {
+  const lens = (duration_ms, tokens) => ({ agent: 'relevo:qa-code', duration_ms, tokens });
+  assert.deepEqual(phaseSummary({ agents: [lens(5, null)] }), [{ phase: 'code', duration_ms: 5, tokens: null }]);
+  assert.deepEqual(phaseSummary({ agents: [lens(5, 50), lens(6, null)] }), [{ phase: 'code', duration_ms: 11, tokens: null }]);
+  assert.deepEqual(phaseSummary({ agents: [lens(null, null)] }), [], 'nothing is known of it');
+});
+
+test('Scenario: Figures that cannot be recorded or read - preflight answers and exits as it did', () => {
+  const file = join(progress(), 'a-file');
+  writeFileSync(file, '');
+  const unusable = join(file, 'inside');
+  const passed = preflight(unusable, 'limits:\n  run_max_cost: 5\n');
+  assert.deepEqual([passed.status, passed.stdout, passed.stderr], [0, 'preflight ok (config)\n', '']);
+  assert.equal(preflight(unusable, null).status, 1);
+  assert.equal(recordPhaseDuration(unusable, { phase: 'gate', durationMs: 1 }), false);
+  assert.deepEqual(readPhaseDurations(unusable), []);
+});
+
+test('preflight records its duration in the progress folder, when it fails too', () => {
+  const dir = progress();
+  assert.equal(preflight(dir, 'limits:\n  run_max_cost: 5\n').status, 0);
+  assert.equal(preflight(dir, null).status, 1);
+  assert.deepEqual(readPhaseDurations(dir).map((p) => p.phase), ['preflight', 'preflight']);
+  assert.ok(readPhaseDurations(dir).every((p) => p.duration_ms >= 0));
 });

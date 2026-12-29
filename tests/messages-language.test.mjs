@@ -89,6 +89,8 @@ const SAMPLE = {
   blocked_notice: { issue: 1, title: 't', blockers: '#2' },
   queued_capacity: { issue: 1, title: 't', assignee: 'a', built: 2, limit: 2, built_issues: '#3, #4' },
   queued_agents: { issue: 1, title: 't', active: 2, active_issues: '#3, #4', ahead: 1, typical_minutes: 30, typical_samples: 5 },
+  fix_stopped: { issue: 1, iteration: 2, run_started_at: 1000 },
+  build_abandoned: { issue: 1 },
   fix_done: { issue: 1, title: 't', summary: 's', qa: 'ok', commit: 'c', iteration: 1, state: 'built', recipient: 'a', ask: 'check' },
   ship_stopped: { actor: 'a', issue: 1, reasons: 'r' },
   ship_retry: { actor: 'a', issue: 1, reasons: 'r' },

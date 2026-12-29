@@ -167,3 +167,7 @@ _Avoid_: quick build, fast path, light build
 **Route**:
 Which of the two builds an issue gets, written as a line of the issue.
 _Avoid_: mode, track
+
+**Hand-off time**:
+The time between a hand-off and the action of the person it names. It is counted apart from the time a run works.
+_Avoid_: waiting time, dead time, latency

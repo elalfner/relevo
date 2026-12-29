@@ -22,7 +22,10 @@ import { formatFindings } from './lib/scan.mjs';
 import { EXCEPTIONS_FILE, formatExceptionReport, scanWithExceptions } from './lib/scan-exceptions.mjs';
 import { EXIT, RECEIPT_DIR, RECEIPT_FILE, buildReceipt, couldNotStart, overallStatus, toolOf } from './lib/validation-gate.mjs';
 import { readFileSync, runList } from './lib/guarded-fs.mjs';
+import { recordPhaseDuration } from './lib/run-budget.mjs';
+import { progressDir } from './lib/worktree-path.mjs';
 
+const startedAt = Date.now();
 const argv = process.argv.slice(2);
 const has = (n) => argv.includes(`--${n}`);
 const opt = (n) => { const i = argv.indexOf(`--${n}`); return i === -1 ? undefined : argv[i + 1]; };
@@ -97,6 +100,8 @@ try {
       ignored.filter((w) => w.command === c.name).forEach((w) => console.log(w.text));
     });
   }
+  // Kept in the progress folder when there is one. It fails open: the output and the exit code never depend on it.
+  recordPhaseDuration(progressDir(), { phase: 'gate', durationMs: Date.now() - startedAt });
   process.exit(EXIT[status]);
 } catch (err) {
   bad(`the gate could not read the repository: ${String(err.stderr || err.message).trim()}`);

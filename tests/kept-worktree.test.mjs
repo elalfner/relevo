@@ -21,6 +21,9 @@ import { setupWorktree } from '../scripts/lib/worktree-setup.mjs';
 import { DEFAULT_CHECKS } from '../scripts/lib/preflight.mjs';
 import { progressDir, stateDir, worktreePath, writePlace } from '../scripts/lib/worktree-path.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const { config } = loadConfig('limits:\n  run_max_cost: 5\n');
 const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 const S = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url));

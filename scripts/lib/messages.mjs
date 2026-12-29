@@ -9,9 +9,11 @@ import { shortHash } from './issue-hash.mjs';
 import { stalledMarker } from './stalled-marker.mjs';
 import { commitMarker } from './qa-commit.mjs';
 import { pickLanguage, SUPPORTED_LANGUAGES } from './language.mjs';
+import { formatDuration } from './stages.mjs';
 import { joinLimits, nextStep, nextStepPrefix, recoveryStep } from './next-step.mjs';
 import { sharedWaitMarker } from './shared-wait.mjs';
 import { FIX_KINDS, recordMarker } from './qa-record.mjs';
+import { LENSES } from './phase-log.mjs';
 import { quote } from './resume-check.mjs';
 
 // Kept here as well so that existing imports keep working.
@@ -52,6 +54,8 @@ const REQUIRED = {
   queued_agents: ['issue', 'title'],
   queued_shared_files: ['issue', 'title', 'file', 'other', 'hours'],
   fix_done: ['issue', 'title', 'summary', 'qa', 'commit', 'iteration', 'state'],
+  fix_stopped: ['issue', 'iteration', 'run_started_at'],
+  build_abandoned: ['issue'],
   ship_stopped: ['actor', 'issue', 'reasons'],
   ship_retry: ['actor', 'issue', 'reasons'],
   ship_not_approver: ['actor', 'issue'],
@@ -110,6 +114,9 @@ export const CATALOG = {
       'Expected by: {{due}}',
       '{{qa_notes_line}}',
       '',
+      '{{phase_lines}}',
+      '{{wait_line}}',
+      '',
       '{{checklist}}',
       '{{qa_notes_marker}}',
       '{{qa_record_marker}}',
@@ -128,6 +135,7 @@ export const CATALOG = {
       'Full QA report: {{log_url}}',
       '{{next_line}}',
       '{{stalled_marker}}',
+      '{{fix_run_marker}}',
       '{{qa_record_marker}}',
     ],
     toolchain_missing: [
@@ -285,6 +293,16 @@ export const CATALOG = {
       'It names `{{file}}`, which #{{other}} also names and has not been merged yet, so building both at once would conflict. It starts automatically when #{{other}} is merged, or after {{hours}} hours at the latest.',
       '{{wait_marker}}',
     ],
+    build_abandoned: [
+      '#{{issue}}: the last local build ended without saying so. Its work time and the hand-off time after it are not recorded.',
+      'Your next step: if the command that found it stopped, run what it printed in its terminal.',
+      '{{abandoned_marker}}',
+    ],
+    fix_stopped: [
+      '#{{issue}}: fix iteration {{iteration}} ended with no commit and no push.',
+      'Your next step: run `/relevo:fix {{issue}}` again. If its changes are still uncommitted in the folder, put them aside with `git stash -u` first, and never commit by hand what was refused.',
+      '{{fix_run_marker}}',
+    ],
     fix_done: [
       '#{{issue}} "{{title}}" fixed (iteration {{iteration}})',
       '',
@@ -294,6 +312,7 @@ export const CATALOG = {
       'Commit: {{commit}}',
       '@{{recipient}} {{ask}}',
       '{{next_line}}',
+      '{{fix_run_marker}}',
       '{{qa_record_marker}}',
       '{{qa_commit_marker}}',
     ],
@@ -392,6 +411,9 @@ export const CATALOG = {
       'Esperada para: {{due}}',
       '{{qa_notes_line}}',
       '',
+      '{{phase_lines}}',
+      '{{wait_line}}',
+      '',
       '{{checklist}}',
       '{{qa_notes_marker}}',
       '{{qa_record_marker}}',
@@ -410,6 +432,7 @@ export const CATALOG = {
       'Reporte completo de QA: {{log_url}}',
       '{{next_line}}',
       '{{stalled_marker}}',
+      '{{fix_run_marker}}',
       '{{qa_record_marker}}',
     ],
     toolchain_missing: [
@@ -567,6 +590,16 @@ export const CATALOG = {
       'Nombra `{{file}}`, que #{{other}} también nombra y aún no se fusionó, así que construir los dos a la vez generaría un conflicto. Empieza solo cuando se fusione #{{other}}, o como máximo pasadas {{hours}} horas.',
       '{{wait_marker}}',
     ],
+    build_abandoned: [
+      '#{{issue}}: el último build local terminó sin avisar. Su tiempo de trabajo y el de relevo posterior no quedan registrados.',
+      'Tu siguiente paso: si el comando que lo detectó se detuvo, ejecuta lo que indicó en su terminal.',
+      '{{abandoned_marker}}',
+    ],
+    fix_stopped: [
+      '#{{issue}}: la iteración {{iteration}} del fix terminó sin commit y sin push.',
+      'Tu siguiente paso: ejecuta `/relevo:fix {{issue}}` otra vez. Si sus cambios siguen sin commit en la carpeta, apártalos antes con `git stash -u`, y nunca hagas commit a mano de lo que se rechazó.',
+      '{{fix_run_marker}}',
+    ],
     fix_done: [
       '#{{issue}} "{{title}}" corregido (iteración {{iteration}})',
       '',
@@ -576,6 +609,7 @@ export const CATALOG = {
       'Commit: {{commit}}',
       '@{{recipient}} {{ask}}',
       '{{next_line}}',
+      '{{fix_run_marker}}',
       '{{qa_record_marker}}',
       '{{qa_commit_marker}}',
     ],
@@ -1123,6 +1157,31 @@ function qaRecordMarker(kind, values) {
   return recordMarker({ command, passed, rounds: record.rounds, kind: values.kind, withText: record.withText === true });
 }
 
+const PHASE_TEXT = {
+  en: { title: 'Time by phase:', preflight: 'preflight', group: 'developer, group {n}', fix: 'developer, corrections', gate: 'validation gate', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Hand-off time before this build: {n}', locale: 'en-US' },
+  es: { title: 'Tiempo por fase:', preflight: 'comprobaciones previas', group: 'desarrollador, grupo {n}', fix: 'desarrollador, correcciones', gate: 'validación automática', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Tiempo de relevo antes de esta construcción: {n}', locale: 'es-ES' },
+};
+
+const isFigure = (value) => Number.isInteger(value) && value >= 0;
+
+// One line per entry of `phaseSummary` (lib/run-budget.mjs), with the figures that are known.
+function phaseLines(phases, text) {
+  const lines = (Array.isArray(phases) ? phases : []).map(({ phase, group, duration_ms, tokens }) => {
+    const name = LENSES.includes(phase) ? text.lens.replace('{n}', phase) : text[phase]?.replace('{n}', group);
+    const figures = [
+      isFigure(duration_ms) ? formatDuration(duration_ms) : null,
+      isFigure(tokens) ? text.tokens.replace('{n}', tokens.toLocaleString(text.locale)) : null,
+    ].filter(Boolean);
+    return name && figures.length ? `- ${name}: ${figures.join(', ')}` : null;
+  }).filter(Boolean);
+  return lines.length ? [text.title, ...lines].join('\n') : '';
+}
+
+// The hidden start of a fix run, which lib/hand-off.mjs reads from the comment that ends it.
+function fixRunMarker(startedAt) {
+  return /^[1-9]\d{0,14}$/.test(String(startedAt ?? '')) ? `<!-- relevo:fix-run {"started_at":${startedAt}} -->` : '';
+}
+
 export function renderMessage(kind, data = {}, language = 'en') {
   if (!REQUIRED[kind]) throw new Error(`unknown message kind "${kind}"`);
   const values = { ...data };
@@ -1284,6 +1343,11 @@ export function renderMessage(kind, data = {}, language = 'en') {
     // With no ask the person to tell is mentioned in front of the step; with one, the ask has its own line above.
     values.next_line = present(values.recipient) && !present(values.ask) ? `@${values.recipient} ${line}` : line;
   }
+  // `phases` and `wait_ms` are what render-message.mjs read; the lines and the marker are only ever built here.
+  values.phase_lines = kind === 'built' ? phaseLines(values.phases, PHASE_TEXT[language_]) : '';
+  values.wait_line = kind === 'built' && isFigure(values.wait_ms) ? PHASE_TEXT[language_].wait.replace('{n}', formatDuration(values.wait_ms)) : '';
+  values.fix_run_marker = ['fix_done', 'fix_stopped', 'build_failed'].includes(kind) ? fixRunMarker(values.run_started_at) : '';
+  values.abandoned_marker = kind === 'build_abandoned' ? '<!-- relevo:run-abandoned -->' : '';
   values.qa_record_marker = qaRecordMarker(kind, values);
   // The last commit that passed QA: only the checked identifier is written, and only where QA passed.
   values.qa_commit_marker = ['built', 'fix_done', 'qa_passed'].includes(kind) ? commitMarker(kind === 'qa_passed' ? values.commit : values.qa_commit) : '';
@@ -1374,7 +1438,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
     const names = [...template.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
     const optionalEmpty = names.some((n) => !present(values[n]) && !n.endsWith('_suffix'));
     if (names.length > 0 && optionalEmpty) return;
-    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' || n === 'qa_record_marker' || n === 'qa_commit_marker' || n === 'missing' || n === 'next_line' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
+    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' || n === 'qa_record_marker' || n === 'qa_commit_marker' || n === 'fix_run_marker' || n === 'phase_lines' || n === 'missing' || n === 'next_line' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
   });
 
   // Collapse repeated blank lines and trim the ends.
