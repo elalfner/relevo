@@ -8,8 +8,8 @@
 
 ## 2. Hand-off time
 
-- [ ] 2.1 `lib/hand-off.mjs`: runs and waits from label events and fix-run markers, "not recorded" when unknown. Tests with the label history of a failed build, a resume, a fix and a review.
-- [ ] 2.2 `scripts/hand-off.mjs`: reads timeline and comments with `gh api`, prints work time apart from hand-off time in the configured language, fails open. Tests.
+- [x] 2.1 `lib/hand-off.mjs`: runs and waits from label events and fix-run markers, "not recorded" when unknown. Tests with the label history of a failed build, a resume, a fix and a review.
+- [x] 2.2 `scripts/hand-off.mjs`: reads timeline and comments with `gh api`, prints work time apart from hand-off time in the configured language, fails open. Tests.
 
 ## 3. Messages and skills
 
