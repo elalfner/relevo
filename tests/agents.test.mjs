@@ -421,6 +421,30 @@ test('Scenario: the bugs lens owns correctness, labels every finding, reads the 
   assert.match(body, /without launching other agents/);
 });
 
+// ---- a retry after a lost answer (#388): the developer is told the rule, the bugs lens is not
+const agentText = (name) => readFileSync(new URL(`../agents/${name}.md`, import.meta.url), 'utf8');
+
+test('Scenario: the developer, a retry with a different input (#388)', () => {
+  assert.match(agentText('dev'), /can retry and whose answer can be lost.*A retry with a different input must not report success as if that input had been saved/);
+});
+
+test('Scenario: Nothing settles what the person sees (#388)', () => {
+  assert.match(agentText('dev'), /neither the specification nor the code settles what the person sees and the choice changes visible behaviour, report an open question and do not guess/);
+});
+
+test('Scenario: The same input or a refusal (#388)', () => {
+  assert.match(agentText('dev'), /Success for the same input is right, and the screen shows the refusal of a second write with the same key/);
+});
+
+test('Scenario: Nothing to retry (#388)', () => {
+  assert.match(agentText('dev'), /A change that writes nothing, or whose write the person cannot retry, needs neither/);
+});
+
+// No seeded case was missed without them, so the lines were not kept: docs/lens-evaluation.md holds the runs.
+test('Scenario: The seeded case measures the lines of the lens (#388)', () => {
+  assert.doesNotMatch(agentText('qa-bugs'), /lost answer|answer (is|was) lost|never arrived|idempoten|with the same key/i);
+});
+
 test('Scenario: the developer checks its own work once before it reports (#249)', () => {
   const dev = readFileSync(new URL('../agents/dev.md', import.meta.url), 'utf8');
   const section = dev.split('## Check your own work once')[1]?.split(/\n## /)[0];
