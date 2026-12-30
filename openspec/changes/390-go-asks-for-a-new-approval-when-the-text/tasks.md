@@ -32,3 +32,8 @@
 
 - [x] 7.1 Test: go-plan resumes a failed build on the web by the hash of its branch: an unchanged text starts although the issue changed after ready, and a changed text is refused
 - [x] 7.2 Test: the go skill says that a stop on a failed build runs nothing more, deletes no branch and changes no label
+
+## 8. Review corrections [Iteration 4]
+
+- [x] 8.1 In scripts/lib/plan.mjs, never start in the cloud a queued or blocked issue with no assignee that nobody can be given: keep its labels, post no comment when there is no asker, and remove only go when it is there
+- [x] 8.2 Test: in tests/plan.test.mjs, a go refused for the assignee and then evaluated again by the queue builds nothing; correct the two tests that expect a start with no assignee

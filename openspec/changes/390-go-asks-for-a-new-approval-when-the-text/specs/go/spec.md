@@ -34,6 +34,10 @@ A cloud build SHALL start only for an issue that carries the `ready` label and r
 - **WHEN** a build is requested for an approved issue with no assignee and the person who asks for it cannot be assigned, or is not known
 - **THEN** nothing is built, only `go` is removed, `ready` stays and a comment asks to assign the issue and request the build again
 
+#### Scenario: The queue evaluates an issue with no assignee
+- **WHEN** the queue in the cloud evaluates an approved `queued` or `blocked` issue with no assignee, such as one whose `go` was just refused for that reason
+- **THEN** nothing is built, its labels stay and no comment is posted
+
 #### Scenario: Who is assigned
 - **WHEN** an issue with no assignee is built on a machine or on the web, or in the cloud
 - **THEN** the person assigned is the one who runs `go` there, or in the cloud the one who applied `go`
@@ -131,6 +135,33 @@ When `/relevo:go <n>` runs interactively on an issue edited after `ready`, or in
 #### Scenario: A failed build and no approval
 - **WHEN** the recovery of a `build-failed` issue meets an edited text and the person answers stop, or nobody can be asked
 - **THEN** nothing is built, no label changes and no comment withdraws the approval; on a stop the skill runs nothing more, not even the planner without `--can-ask`
+
+### Requirement: A build-failed issue without a branch can be retried
+When the planner is asked to retry an issue (`--retry`, together with `--only <n>`), it SHALL treat that issue, when it is `build-failed`, as if it were `ready`: the same gates apply and the claim SHALL move it from `build-failed` to `building`. It SHALL NOT add or require the `ready` label, and the claim SHALL post no comment of its own. In place of the person who applied `ready` it SHALL use the person who runs the retry: only write access, or a maintainer when `trust` is `public`, may retry.
+
+#### Scenario: Retry of a qa-failed issue without a branch
+- **WHEN** issue 67 is `build-failed`, has no remote branch, and a person with write access runs the planner with `--only 67 --retry --apply --claim`
+- **THEN** the decision is `start`, the issue loses `build-failed` and gains `building`, no `ready` label is added and no comment is posted
+
+#### Scenario: The person may not start work
+- **WHEN** the person who runs the retry has only read access, or `trust` is `public` and the person is not a maintainer
+- **THEN** the decision is `denied` and nothing is claimed
+
+#### Scenario: Gates still apply
+- **WHEN** the retried issue has no assignee or an incomplete specification
+- **THEN** the same decision as for a `ready` issue is returned: with no assignee, whoever retries it is assigned and the build goes on, and nothing is built when they cannot be assigned or the specification is incomplete
+
+#### Scenario: A retried issue without a milestone
+- **WHEN** the retried issue has no milestone and passes the other gates
+- **THEN** the decision is `start`, as for a `ready` issue without one
+
+#### Scenario: Without the flag
+- **WHEN** the planner runs without `--retry` and without naming the issue
+- **THEN** a `build-failed` issue is still ignored
+
+#### Scenario: Named without a flag
+- **WHEN** `/relevo:go 67` runs with no flag on a `build-failed` issue whose recovery is to resume or to build from the beginning
+- **THEN** it does what the recovery says, with the gates of a retry
 
 ## ADDED Requirements
 

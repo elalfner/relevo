@@ -18,7 +18,7 @@
 //   assignable { login: bool } whether GitHub lets the login be assigned (see gather). An approved issue with no assignee is assigned to whoever
 //              asks for the build (`person`, or in the cloud who applied `go`): its decision carries `assign` and `assigned` (the login), and in the
 //              cloud `assigned_notice`, a short comment. When that login cannot be assigned it is `no-assignee` and only `go` leaves. A `queued` or
-//              `blocked` issue is taken the same way; the queue of the cloud has no asker, so it posts no comment about it.
+//              `blocked` issue is taken the same way; the queue of the cloud has no asker, so it builds nothing and posts no comment.
 //   only       place `local`: the issue to build. Only it is planned, whatever its state, so that a draft is told it needs `ready`.
 //   route      place `local`: the value of `--route` for this run, over the line `Route:` of the issue (issue-route.mjs).
 //
@@ -500,15 +500,15 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
     }
 
     // Assigning does not change the approved text, so whoever asks for the build takes the issue and its labels stay, also when
-    // the issue waits (`queued`, `blocked`). In the cloud that is who applied `go`: the queue that evaluates the issue again has
-    // no asker, so it posts no comment, builds no `ready` issue without one and leaves the others as they were.
+    // the issue waits (`queued`, `blocked`). In the cloud that is who applied `go`. With nobody to give it to, nothing is built and
+    // only `go` leaves: the queue that evaluates the issue again has no asker, so it keeps its labels and posts no comment.
     if (!assignee && (approved || has(issue, 'queued') || has(issue, 'blocked'))) {
       const applied = has(issue, 'go') && mayTrigger.has(permissions[issue.go_by]) ? issue.go_by : null;
       const asker = !cloud ? person : isRetry(issue) ? startedBy(issue) : applied;
       if (assignable[asker] === true) {
         assignee = asker;
         taking.set(issue.number, asker);
-      } else if (asker || approved) {
+      } else {
         decision(issue, 'no-assignee', 'the issue has no assignee and whoever asks for the build cannot be assigned', {
           labels: { add: [], remove: has(issue, 'go') ? [names.go] : [] },
           comment: asker ? { kind: 'no_assignee', data: { issue: issue.number, actor: asker } } : null,

@@ -1390,20 +1390,26 @@ test('an issue with no assignee that waits is assigned too: queued for capacity,
     assert.deepEqual(refused.comment, { kind: 'no_assignee', data: { issue: 42, actor: 'persona-e' } });
   });
 
-  test(`the cloud takes a ${label} issue for who applied go, and the queue that has no asker comments nothing about the assignee`, () => {
+  test(`the cloud takes a ${label} issue for who applied go`, () => {
     const asked = one([nobodyOwns({ labels: [label, 'relevo:go'] })], canTake('persona-e'));
     assert.deepEqual(asked.assign, ['persona-e']);
-    const again = one([nobodyOwns({ labels: [label], go_by: undefined })]);
-    assert.deepEqual([again.action, again.assign, again.comment], ['start', null, null]);
-    // With `ready` too it is an approved issue: nothing is built without an assignee, and nothing is posted on each run.
-    const held = one([nobodyOwns({ labels: [label, 'relevo:ready'], go_by: undefined })]);
-    assert.deepEqual([held.action, held.labels, held.comment], ['no-assignee', UNTOUCHED, null]);
-    assert.deepEqual(commandsFor(held, { repo: 'o/r', config: cfgFor() }), []);
+  });
+
+  test(`Scenario: The queue evaluates an issue with no assignee - a ${label} one whose go was just refused builds nothing, keeps its labels and posts no comment`, () => {
+    const refused = one([nobodyOwns({ labels: [label, 'relevo:go'] })]);
+    assert.deepEqual([refused.action, refused.labels], ['no-assignee', { add: [], remove: ['relevo:go'] }]);
+    // What the queue reads next: `go` is gone and nobody asks. With `ready` still there it is the same.
+    [[label], [label, 'relevo:ready']].forEach((labels) => {
+      const again = one([nobodyOwns({ labels, go_by: undefined })]);
+      assert.deepEqual([again.action, again.labels, again.assign, again.comment], ['no-assignee', UNTOUCHED, null, null]);
+      assert.deepEqual(commandsFor(again, { repo: 'o/r', config: cfgFor() }), []);
+    });
   });
 
   test(`the cloud assigns nobody to a ${label} issue whose go was applied by someone without write access`, () => {
     const d = one([nobodyOwns({ labels: [label, 'relevo:go'], go_by: 'reader' })], canTake('reader'));
-    assert.deepEqual([d.action, d.assign, d.assigned, d.assigned_notice], ['start', null, undefined, undefined]);
+    assert.deepEqual([d.action, d.labels, d.comment], ['no-assignee', { add: [], remove: ['relevo:go'] }, null]);
+    assert.deepEqual([d.assign, d.assigned, d.assigned_notice], [null, undefined, undefined]);
   });
 });
 
