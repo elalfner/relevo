@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,7 +83,7 @@ test('Scenario: The preparation made a link - it is left out while it names the 
   put(f.root, 'secrets/.env', 'SECRET=2\n');
   assert.deepEqual(changedSince(links, baseline, f.git), [], 'what is behind a link is not read');
   for (const path of links) {
-    rmSync(join(f.work, path));
+    unlinkSync(join(f.work, path));
     symlinkSync('README.md', join(f.work, path));
   }
   assert.deepEqual(changedSince(links, baseline, f.git), links, 'another target is a change');

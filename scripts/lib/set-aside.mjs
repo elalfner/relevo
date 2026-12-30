@@ -4,7 +4,7 @@
 // deleted or overwritten, and no symbolic link is followed. A restricted file is never moved: in the backup no rule of the list
 // would name it, and its read denial would be gone.
 
-import { chmodSync, constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isRestricted } from './restricted-paths.mjs';
 import { quote } from './resume-check.mjs';
@@ -38,6 +38,12 @@ function copy(from, to) {
   chmodSync(to, entry.mode & 0o7777);
 }
 
+/** Removes a file, a link or a folder. A link goes by itself: `rmSync` of some Node versions leaves one that leads nowhere. */
+function remove(path) {
+  if (lstatSync(path).isSymbolicLink()) unlinkSync(path);
+  else rmSync(path, { recursive: true });
+}
+
 /** A rename or, when `to` is on another file system, a copy and only then the removal of `from`. It writes over nothing. */
 function move(from, to, rename) {
   try {
@@ -54,7 +60,7 @@ function move(from, to, rename) {
     throw error;
   }
   try {
-    rmSync(from, { recursive: true });
+    remove(from);
   } catch (error) {
     error.message = `copied to ${to}, but not removed: ${error.message}`;
     throw error;

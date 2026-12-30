@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -260,7 +260,12 @@ test('--resume needs --only, and cannot be given with --retry', () => {
 });
 
 test('Scenario: Retry in a web session - refused, and the message says to apply ready again and run go without --retry', () => {
-  const r = spawnSync('node', [`${root}scripts/go-plan.mjs`, '--repo', 'o/r', '--config', config, '--only', '7', '--retry'], { encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_REMOTE: 'true' } });
+  // A `gh` that always fails: the refusal must not depend on the sign-in or the network of the machine.
+  const bin = join(dir, 'no-gh');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n');
+  chmodSync(join(bin, 'gh'), 0o755);
+  const r = spawnSync('node', [`${root}scripts/go-plan.mjs`, '--repo', 'o/r', '--config', config, '--only', '7', '--retry'], { encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_REMOTE: 'true', PATH: `${bin}:${process.env.PATH}` } });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /--retry is not available in a session on the web/);
   assert.match(r.stderr, /apply ready again on #7.*without --retry/);
