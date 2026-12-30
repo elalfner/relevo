@@ -184,16 +184,22 @@ export async function runUnattendedShip(ctx) {
     // The approval and the checks have their own baseline: merging the base asks for a new approval, while the checks of
     // the approved head still count when only openspec/ changed. With the App every push starts its own checks.
     const decide = (pr, withBaseline) => {
-      const checksBaseline = hasApp ? withBaseline : approvedHead();
-      return shipDecision({
-        config, pr, invoker: actor, labels, issue: n,
-        baseline: withBaseline,
-        baselineChecks: checksBaseline ? baselineChecks(gh, repo, checksBaseline, pr?.headRefOid) : undefined,
-      });
+      const approved = hasApp ? undefined : approvedHead();
+      const carried = baselineChecks(gh, repo, hasApp ? withBaseline : approved, pr?.headRefOid);
+      const decision = shipDecision({ config, pr, invoker: actor, labels, issue: n, baseline: withBaseline, baselineChecks: carried });
+      return { approved, carried, decision };
     };
+
+    let pushed = false;
+    // When the held runs of a head were first looked for: GitHub is given heldSettleMs from then to create them.
+    const lookedSince = new Map();
+    // Reads the pull request and decides: the rules of labelRules plus what only the runs of the head tell. Without the
+    // App a push with the workflow token leaves its runs held until a person approves them: they are no checks, and
+    // applying the label again cannot start them.
+    // Every round reads the pull request again, so what changed while it waited (closed, merged, a new push, a failing
+    // check) is what gets reported. It waits, up to the shared deadline, for two things: checks still running when
+    // nothing else is in the way, and the held runs of a commit of the ship. Held runs stop it at once.
     // GitHub takes a moment to see a push on the pull request; a head that never matches means someone else pushed.
-    // When the only reason to stop is that checks are still running, it waits for them (up to the shared deadline) and
-    // decides again: any other reason, with or without them, is decided at once.
     const check = async (withBaseline) => {
       const local = head();
       for (;;) {
@@ -213,49 +219,50 @@ export async function runUnattendedShip(ctx) {
         if (unsettled(pr)) {
           stopRetry(`GitHub did not finish checking whether the pull request can be merged after ${mergeableTries} tries over about ${Math.round((mergeableTries * mergeablePollMs) / 1000)} seconds: the state never settled`);
         }
-        const decision = decide(pr, withBaseline);
-        const onlyRunning = decision.summary?.checks === 'pending' && decision.reasons.length === 1;
-        if (!onlyRunning) return { pr, decision };
-        if (now() >= deadline) stopRetry(`${decision.reasons[0]}, still running after ${minutes} minutes`);
+        const { approved, carried, decision } = decide(pr, withBaseline);
+        // A closed or merged pull request has no summary: there is only that reason.
+        const { summary } = decision;
+        const result = (rule = labelRules({ decision, config })) => ({ pr, decision, rule });
+        // What else stops the ship goes in the same comment, so the person learns about everything at once.
+        const comment = (reasons) => ({ pr: `#${pr.number}`, reasons: reasons.join('; ') });
+        const onlyRunning = summary?.checks === 'pending' && decision.reasons.length === 1;
+        // The runs matter when the head has no checks or is a commit of the ship, unless the passing checks of the
+        // approved head vouch for it: they do for an archive commit, whatever is held on it.
+        const runsMatter = !hasApp && !!summary && summary.checksFrom !== 'baseline'
+          && (summary.checks === 'none' || pushed || change.state === 'archived')
+          && !(carried?.archiveOnly && checkRollup(carried.rollup).state === 'passing');
+        let settling = false;
+        if (runsMatter) {
+          if (heldRuns(gh, repo, summary.head).length > 0) {
+            // Running checks are not something to solve: the steps already say to wait for the checks.
+            return result({ kind: 'ship_held', data: comment(decision.reasons.filter((r) => !r.startsWith('checks are still running'))) });
+          }
+          // A commit of the ship, pushed by this run or by an earlier one, may not have its runs yet, also when a check
+          // of another service is already on it.
+          if (approved !== summary.head) {
+            if (!lookedSince.has(summary.head)) lookedSince.set(summary.head, now());
+            settling = now() - lookedSince.get(summary.head) < heldSettleMs;
+          }
+        }
+        if (!settling && !onlyRunning) {
+          const headWithoutChecks = runsMatter && summary.checks === 'none' && !config.review.ship_without_ci
+            && approved !== summary.head && commitRollup(gh, repo, approved).length > 0;
+          return headWithoutChecks ? result({ kind: 'ship_no_head_ci', data: comment(decision.reasons) }) : result();
+        }
+        if (now() >= deadline) {
+          if (onlyRunning) stopRetry(`${decision.reasons[0]}, still running after ${minutes} minutes`);
+          // Another reason stops it anyway; otherwise nothing is merged while runs may still be on their way.
+          if (!decision.allowed) return result();
+          stopRetry(`the ${minutes} minutes a run may wait ended before GitHub had time to create the workflow runs of the commit to merge (the specification is already archived, so the next run resumes from the merge)`);
+        }
         await sleep(pollMs);
       }
     };
 
-    let pushed = false;
-    // labelRules, plus what only the runs of the commit tell. Without the App a push with the workflow token leaves its
-    // runs held until a person approves them: they are no checks, and applying the label again cannot start them.
-    // Returns the pull request and the decision too: they are read again after waiting for the held runs.
-    let baselineNow = baseline;
-    const verdict = async (read) => {
-      let { pr, decision } = read;
-      const result = (rule = labelRules({ decision, config })) => ({ pr, decision, rule });
-      const { summary } = decision;
-      if (hasApp || !summary || summary.checksFrom === 'baseline') return result();
-      if (summary.checks !== 'none' && !pushed && change.state !== 'archived') return result();
-      // The passing checks of the approved head vouch for an archive commit, whatever is held on it.
-      const approved = approvedHead();
-      const carried = baselineChecks(gh, repo, approved, summary.head);
-      if (carried?.archiveOnly && checkRollup(carried.rollup).state === 'passing') return result();
-      let held = heldRuns(gh, repo, summary.head);
-      // A check of another service can arrive before GitHub creates the held runs, so the push is waited for anyway.
-      if (pushed && held.length === 0) {
-        const started = now();
-        while (held.length === 0 && now() - started < heldSettleMs && now() < deadline) {
-          await sleep(pollMs);
-          held = heldRuns(gh, repo, summary.head);
-        }
-        if (held.length === 0) ({ pr, decision } = await check(baselineNow));
-      }
-      // What else stops the ship goes in the same comment, so the person learns about everything at once.
-      const data = { pr: `#${pr.number}`, reasons: decision.reasons.join('; ') };
-      if (held.length > 0) return result({ kind: 'ship_held', data });
-      const headWithoutChecks = decision.summary.checks === 'none' && !config.review.ship_without_ci
-        && approved !== summary.head && commitRollup(gh, repo, approved).length > 0;
-      return headWithoutChecks ? result({ kind: 'ship_no_head_ci', data }) : result();
-    };
-
-    let { pr, decision, rule } = await verdict(await check(baseline));
+    let { pr, decision, rule } = await check(baseline);
     if (rule) stopWith(rule.kind, rule.data);
+    // The approval baseline of the last reading: merging the base drops it.
+    let baselineNow = baseline;
 
     const required = requiredChecks(gh, repo, base);
     if (required.required && !hasApp) stopWith('ship_needs_app', { base });
@@ -308,7 +315,7 @@ export async function runUnattendedShip(ctx) {
       }
     }
 
-    ({ pr, decision } = await check(baseline));
+    ({ pr, decision, rule } = await check(baseline));
     if (!decision.allowed && decision.reasons.length === 1 && CONFLICT_REASON.test(decision.reasons[0]) && subject('HEAD').startsWith(ARCHIVE_SUBJECT)) {
       // The base branch changed the specifications the archive wrote: undo the archive, bring in the base, archive again.
       git(['revert', '--no-edit', 'HEAD']);
@@ -322,9 +329,8 @@ export async function runUnattendedShip(ctx) {
       archive();
       // The head now holds more than the archive, so the approval must be on it.
       baselineNow = undefined;
-      ({ pr, decision } = await check(undefined));
+      ({ pr, decision, rule } = await check(undefined));
     }
-    ({ pr, decision, rule } = await verdict({ pr, decision }));
     if (rule) stopWith(rule.kind, rule.data);
 
     const merged = head();
@@ -336,7 +342,7 @@ export async function runUnattendedShip(ctx) {
       if (!MOVED_BASE.test(message)) stopReasons(`GitHub refused the merge: ${message}`);
       // Another pull request entered the base a moment ago: read this one again, decide again with the same rules and
       // try once more. A conflict or any new reason stops here; a second refusal stops with GitHub's message.
-      ({ pr, decision, rule } = await verdict(await check(baselineNow)));
+      ({ pr, decision, rule } = await check(baselineNow));
       if (rule) stopWith(rule.kind, rule.data);
       try {
         merge();

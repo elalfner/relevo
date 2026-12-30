@@ -73,7 +73,7 @@ function setup(opts = {}) {
   };
   const rollupOf = (oid) => (oid === approved ? (typeof opts.approvedChecks === 'function' ? opts.approvedChecks(state) : opts.approvedChecks ?? GOOD) : opts.archiveChecks?.(state) ?? []);
   const pr = () => ({
-    number: 40, state: state.merged ? 'MERGED' : 'OPEN', isDraft: false, mergeable: opts.mergeable?.(state) ?? 'MERGEABLE', title: 'Summary screen (#31)',
+    number: 40, state: opts.prState?.(state) ?? (state.merged ? 'MERGED' : 'OPEN'), isDraft: false, mergeable: opts.mergeable?.(state) ?? 'MERGEABLE', title: 'Summary screen (#31)',
     author: { login: 'persona-b' },
     reviews: opts.reviews ?? [{ author: { login: 'persona-c' }, state: 'APPROVED', submittedAt: '2026-10-14T10:00:00Z', commit: { oid: approved } }],
     statusCheckRollup: rollupOf(branchHead()), headRefName: 'feature/31-summary', headRefOid: branchHead(), baseRefName: 'dev',
@@ -316,6 +316,7 @@ test('Scenario: No CI configured in an unattended ship - the run stops before ar
   const out = await runUnattendedShip(s.ctx());
   assert.equal(out.kind, 'ship_no_ci');
   assert.equal(s.branchHead(), s.approved);
+  assert.equal(s.state.clock, 0, 'a head the ship did not make has no runs to wait for');
   assert.match(s.state.comments[0], /review.ship_without_ci: true/);
 });
 
@@ -611,15 +612,18 @@ test('Scenario: A ship that ended without an outcome and without the catalog - t
 const HELD = [{ status: 'completed', conclusion: 'action_required' }];
 const NO_REVIEW_YML = `${RELEVO_YML}review:\n  mode: none\n`;
 const PREVIEW = { __typename: 'StatusContext', context: 'preview', state: 'SUCCESS' };
+const PENDING = { ...PREVIEW, state: 'PENDING' };
 
 /** A setup whose base branch moves after the approval: GitHub reports a conflict until the run has merged it. */
-function movedBase({ file = 'lib/other.dart', runsOf, ...opts } = {}) {
+function movedBase({ file = 'lib/other.dart', runsOf, mergedChecks, ...opts } = {}) {
   let s;
   const holdsBase = () => spawnSync('git', ['--git-dir', s.origin, 'merge-base', '--is-ancestor', 'refs/heads/dev', 'refs/heads/feature/31-summary']).status === 0;
   s = setup({
     baseConfig: NO_REVIEW_YML,
     mergeable: () => (s.branchHead() !== s.approved && !holdsBase() ? 'CONFLICTING' : 'MERGEABLE'),
     runsOf: runsOf && ((sha, st) => (sha === s.approved ? [] : runsOf(sha, st))),
+    // Checks that are on the head only once it holds the base: the reading that conflicts has none.
+    ...(mergedChecks && { archiveChecks: (st) => (holdsBase() ? mergedChecks(st) : []) }),
     ...opts,
   });
   gitIn(s.seed, 'fetch', 'origin');
@@ -675,6 +679,19 @@ test('Scenario: Ship without CI does not skip held runs', async () => {
   assertHeld(s, await runUnattendedShip(s.ctx()));
 });
 
+test('Scenario: Ship without CI accepts a merged head without checks', async () => {
+  const s = movedBase({ baseConfig: `${NO_REVIEW_YML}  ship_without_ci: true\n` });
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.outcome, 'merged', JSON.stringify(out));
+  assert.equal(s.state.merged, s.branchHead());
+});
+
+test('Scenario: Ship without CI and an approved head without checks - held runs still stop it', async () => {
+  const s = setup({ baseConfig: `${NO_REVIEW_YML}  ship_without_ci: true\n`, approvedChecks: [], runsOf: (sha) => (sha === s.approved ? [] : HELD) });
+  assertHeld(s, await runUnattendedShip(s.ctx()));
+  assert.notEqual(s.branchHead(), s.approved, 'the runs are held on the archive commit, which holds only specifications');
+});
+
 test('Scenario: Stale review and held runs - one comment asks for both', async () => {
   const s = movedBase({ baseConfig: RELEVO_YML, runsOf: () => HELD });
   assertHeld(s, await runUnattendedShip(s.ctx()));
@@ -714,6 +731,150 @@ test('Scenario: No checks and nothing waiting - with a stale review the comment 
   assert.equal(s.state.mergeAttempts, 0);
   assert.match(s.state.comments.at(-1), /close and reopen pull request #40[^]*`\/relevo:ship 31`/);
   assert.match(s.state.comments.at(-1), /also has to be solved: .*a new approval is needed on the current code/);
+});
+
+test('Scenario: Pull request closed or merged during the wait - nothing merged, and the comment gives that reason', async () => {
+  const waits = [
+    {},
+    // The held runs show up later in the same wait: the reading from before must not be reused.
+    { runsOf: (sha, st) => (st.clock >= 40 * 1000 ? HELD : []) },
+    // The wait is for a check of another service.
+    { mergedChecks: () => [PENDING] },
+  ];
+  for (const wait of waits) {
+    for (const [prState, reason] of [['CLOSED', /closed without merging/], ['MERGED', /already merged/]]) {
+      const s = movedBase({ prState: (st) => (st.clock >= 30 * 1000 ? prState : 'OPEN'), ...wait });
+      const out = await runUnattendedShip(s.ctx());
+      assert.equal(out.kind, 'ship_stopped', JSON.stringify(out));
+      assert.match(s.state.comments.at(-1), reason);
+      assert.doesNotMatch(s.state.comments.at(-1), /Approve workflows|unexpected error/);
+      assert.equal(s.state.mergeAttempts, 0);
+      assert.ok(s.state.clock <= 60 * 1000, `clock ${s.state.clock}`);
+    }
+  }
+});
+
+test('a pull request closed while the approved checks are waited for is reported, and nothing is archived', async () => {
+  const s = setup({ approvedChecks: RUNNING, prState: (st) => (st.clock >= 30 * 1000 ? 'CLOSED' : 'OPEN') });
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.kind, 'ship_stopped', JSON.stringify(out));
+  assert.match(s.state.comments.at(-1), /closed without merging/);
+  assert.equal(s.branchHead(), s.approved);
+});
+
+test('a push by someone else while the held runs are waited for stops the run', async () => {
+  let pushedOver = false;
+  const s = movedBase({
+    runsOf: (sha, st) => {
+      if (st.clock >= 20 * 1000 && !pushedOver) {
+        pushedOver = true;
+        gitIn(s.seed, 'fetch', 'origin');
+        gitIn(s.seed, 'switch', '--detach', 'origin/feature/31-summary');
+        gitIn(s.seed, 'commit', '--allow-empty', '-m', 'late push');
+        gitIn(s.seed, 'push', 'origin', 'HEAD:refs/heads/feature/31-summary');
+      }
+      return [];
+    },
+  });
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.kind, 'ship_stopped', JSON.stringify(out));
+  assert.match(out.reasons, /branch moved while shipping/);
+  assert.equal(s.state.mergeAttempts, 0);
+});
+
+// ---------- held runs and checks of another service that are still running
+
+test('a running check of another service does not delay the stop for held runs, also on the label again', async () => {
+  const s = movedBase({ runsOf: () => HELD, mergedChecks: () => [PENDING] });
+  assertHeld(s, await runUnattendedShip(s.ctx()));
+  assertHeld(s, await applyAgain(s));
+  assert.equal(s.state.clock, 0, 'it did not wait');
+  assert.doesNotMatch(s.state.comments.at(-1), /also has to be solved/);
+});
+
+test('held runs that appear while a check of another service is running stop the run when they appear', async () => {
+  const s = movedBase({ runsOf: (sha, st) => (st.clock >= 100 * 1000 ? HELD : []), mergedChecks: () => [PENDING] });
+  assertHeld(s, await runUnattendedShip(s.ctx()));
+  assert.equal(s.state.clock, 100 * 1000);
+});
+
+test('a check of another service that never finishes, with no held run, ends in a retry', async () => {
+  const s = movedBase({ mergedChecks: () => [PENDING] });
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.kind, 'ship_retry', JSON.stringify(out));
+  assert.match(out.reasons, /checks are still running: preview, still running after 30 minutes/);
+  assert.equal(s.state.mergeAttempts, 0);
+});
+
+test('a running check of another service on an archive commit whose approved checks passed is waited for', async () => {
+  const s = setup({ runsOf: () => HELD, archiveChecks: (st) => (st.clock < 5 * 60 * 1000 ? [PENDING] : [PREVIEW]) });
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.outcome, 'merged', JSON.stringify(out));
+  assert.equal(s.state.clock, 5 * 60 * 1000);
+  assert.equal(s.state.runLookups, 0);
+});
+
+// ---------- held runs and the shared time limit
+
+const LIMIT = 30 * 60 * 1000;
+
+test('the time limit never cuts the wait for held runs into a merge, and the label again finds them', async () => {
+  const cases = [
+    // The approved checks finish with the limit, and the label may ship without CI.
+    { early: 0, baseConfig: `${NO_REVIEW_YML}  ship_without_ci: true\n` },
+    // They finish a moment before it, and a check of another service passes on the merged commit.
+    { early: 20 * 1000, archiveChecks: () => [PREVIEW] },
+  ];
+  for (const { early, ...opts } of cases) {
+    const s = movedBase({
+      approvedChecks: (st) => (st.clock < LIMIT - early ? RUNNING : GOOD),
+      runsOf: (sha, st) => (st.clock >= LIMIT + 20 * 1000 ? HELD : []),
+      ...opts,
+    });
+    const first = await runUnattendedShip(s.ctx());
+    assert.equal(first.kind, 'ship_retry', JSON.stringify(first));
+    assert.match(first.reasons, /30 minutes a run may wait ended before GitHub had time to create the workflow runs/);
+    assert.match(s.state.comments.at(-1), /apply the label again to retry/i);
+    assert.equal(s.state.mergeAttempts, 0);
+    assert.equal(s.state.clock, LIMIT);
+    assertHeld(s, await applyAgain(s));
+  }
+});
+
+test('held runs listed after the time limit still give the approval steps', async () => {
+  const s = movedBase({ approvedChecks: (st) => (st.clock < LIMIT ? RUNNING : GOOD), runsOf: () => HELD });
+  assertHeld(s, await runUnattendedShip(s.ctx()));
+});
+
+test('at the time limit, a ship that another reason stops gives that reason, not a retry', async () => {
+  const s = movedBase({ baseConfig: RELEVO_YML, approvedChecks: (st) => (st.clock < LIMIT ? RUNNING : GOOD) });
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.kind, 'ship_stopped', JSON.stringify(out));
+  assert.match(out.reasons, /a new approval is needed on the current code/);
+  assert.equal(s.state.mergeAttempts, 0);
+});
+
+test('the label again right after the push still waits for the held runs', async () => {
+  // The first run stops on the failing check of another service; the runs are listed only after the second starts.
+  let failing = true;
+  let appearAt = Infinity;
+  const s = movedBase({
+    baseConfig: `${NO_REVIEW_YML}  ship_without_ci: true\n`,
+    mergedChecks: () => [failing ? { ...PREVIEW, state: 'FAILURE' } : PREVIEW],
+    runsOf: (sha, st) => (st.clock >= appearAt ? HELD : []),
+  });
+  assert.equal((await runUnattendedShip(s.ctx())).kind, 'ship_stopped');
+  failing = false;
+  appearAt = s.state.clock + 40 * 1000;
+  assertHeld(s, await applyAgain(s));
+});
+
+test('a merge refused because the base moved does not wait for the held runs a second time', async () => {
+  const s = movedBase({ baseConfig: `${NO_REVIEW_YML}  ship_without_ci: true\n`, movedBaseTimes: 1 });
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.outcome, 'merged', JSON.stringify(out));
+  assert.equal(s.state.mergeAttempts, 2);
+  assert.equal(s.state.clock, 60 * 1000);
 });
 
 test('a check of another service on a head that changes code does not stand for its held runs', async () => {
@@ -801,4 +962,65 @@ test('with the ship App no held run is looked for and the message stays as befor
   const out = await runUnattendedShip(s.ctx({ hasApp: true }));
   assert.equal(out.kind, 'ship_no_ci', JSON.stringify(out));
   assert.equal(s.state.runLookups, 0);
+});
+
+test('approved checks that count for an archive commit are judged by their state, whatever runs are held on it', async () => {
+  // The first run archives and stops on a failing check of the archive commit, which then goes away.
+  const archivedThen = async (approvedNow) => {
+    let first = true;
+    const s = setup({
+      runsOf: () => HELD,
+      approvedChecks: (st) => (first ? GOOD : approvedNow(st)),
+      archiveChecks: () => (first ? [{ ...PREVIEW, state: 'FAILURE' }] : []),
+    });
+    assert.equal((await runUnattendedShip(s.ctx())).kind, 'ship_stopped');
+    first = false;
+    return { s, out: await applyAgain(s) };
+  };
+
+  const failing = await archivedThen(() => FAILED);
+  assert.equal(failing.out.kind, 'ship_stopped', JSON.stringify(failing.out));
+  assert.match(failing.out.reasons, /checks are failing: test/);
+  assert.equal(failing.s.state.runLookups, 0);
+  assert.doesNotMatch(failing.s.state.comments.at(-1), /Approve workflows/);
+  assert.equal(failing.s.state.mergeAttempts, 0);
+
+  const pending = await archivedThen((st) => (st.clock < 5 * 60 * 1000 ? RUNNING : GOOD));
+  assert.equal(pending.out.outcome, 'merged', JSON.stringify(pending.out));
+  assert.equal(pending.s.state.clock, 5 * 60 * 1000);
+  assert.equal(pending.s.state.runLookups, 0);
+});
+
+test('with the ship App the approved checks count for an archive commit without checks', async () => {
+  const s = setup();
+  const out = await runUnattendedShip(s.ctx({ hasApp: true }));
+  assert.equal(out.outcome, 'merged', JSON.stringify(out));
+  assert.ok(s.state.comments.at(-1).includes(`approved head ${s.approved.slice(0, 7)}`));
+});
+
+test('with the ship App a merge of the base drops the approved checks, also when the merge is tried again', async () => {
+  const s = movedBase({ file: 'openspec/specs/other/spec.md', baseConfig: `${NO_REVIEW_YML}  ship_without_ci: true\n`, movedBaseTimes: 1 });
+  const out = await runUnattendedShip(s.ctx({ hasApp: true }));
+  assert.equal(out.outcome, 'merged', JSON.stringify(out));
+  assert.equal(s.state.mergeAttempts, 2);
+  assert.match(s.state.comments.at(-1), /No check ran on this code/);
+});
+
+test('a check that reaches the approved head after it was read does not ask to close and reopen the pull request', async () => {
+  // The first reading of the head has no check; the one made after the held runs are looked up has it.
+  const s = setup({ approvedChecks: (st) => (st.runLookups > 0 ? GOOD : []) });
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.kind, 'ship_no_ci', JSON.stringify(out));
+  assert.equal(s.branchHead(), s.approved);
+});
+
+test('a commit of the author on top of a reverted archive is the approved head itself', async () => {
+  const s = setup({ baseConfig: NO_REVIEW_YML });
+  gitIn(s.seed, 'commit', '--allow-empty', '-m', 'Revert "chore(openspec): archive 31-summary (#31)"');
+  write(s.seed, 'lib/main.dart', 'void main() { print(2); }\n');
+  gitIn(s.seed, 'commit', '-am', 'fix: after the revert');
+  gitIn(s.seed, 'push', 'origin', 'HEAD:refs/heads/feature/31-summary');
+  const out = await runUnattendedShip(s.ctx());
+  assert.equal(out.kind, 'ship_no_ci', JSON.stringify(out));
+  assert.equal(s.state.clock, 0);
 });

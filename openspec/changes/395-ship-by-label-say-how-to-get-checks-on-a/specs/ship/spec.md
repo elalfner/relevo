@@ -33,12 +33,24 @@ Without the ship App, when the commit to merge has workflow runs waiting for app
 - **WHEN** the head is an archive commit with no merge of the base, its runs are waiting for approval and the checks of the approved head passed
 - **THEN** those checks count and the pull request is shipped
 
+#### Scenario: Pull request closed or merged during the wait
+- **WHEN** the pull request is closed or merged while the run waits for held runs
+- **THEN** the run merges nothing and the comment gives that reason, not an unexpected error
+
+#### Scenario: Ship without CI and an approved head without checks
+- **WHEN** `review.ship_without_ci` is `true`, the approved head has no checks, and runs are waiting on the commit to merge
+- **THEN** the run stops and asks for the workflow approval
+
 ### Requirement: A merged head without checks says how to get them
 When the approved head had checks and the commit to merge has no checks and no run waiting for approval, and the checks of the approved head do not count for it, the unattended ship SHALL NOT merge unless `review.ship_without_ci` is `true`, and SHALL say that no check ran on the merged head, to close and reopen the pull request and apply the label again when the checks pass, and that `/relevo:ship <n>` merges without checks only if the person confirms it.
 
 #### Scenario: No checks and nothing waiting
 - **WHEN** the approved head had checks, and the merged head has no checks and no run waiting for approval
 - **THEN** the run does not merge and the comment gives both ways
+
+#### Scenario: Ship without CI accepts a merged head without checks
+- **WHEN** `review.ship_without_ci` is `true`, the approved head had checks, and the merged head has no checks and no run waiting
+- **THEN** the run merges
 
 #### Scenario: Repository without CI
 - **WHEN** neither head has checks or runs waiting
