@@ -484,6 +484,7 @@ const tip = process.env.TIP;
 if (process.env.LABEL) issue.labels = process.env.LABEL.split(',').map((name) => ({ name }));
 const path = a.find((x) => x.startsWith('repos/')) ?? '';
 const out = (v) => process.stdout.write(JSON.stringify(v));
+if (process.env.WRITES && a.includes('-X')) require('node:fs').appendFileSync(process.env.WRITES, a.join(' ') + '\\n');
 if (a[0] === 'issue' && !process.env.CLAUDE_CODE_REMOTE) out({ ...issue, state: 'OPEN' });
 else if (a[0] !== 'api') { process.stderr.write('GraphQL: refused in this session'); process.exit(1); }
 else if (a[1] === 'user') out({ login: 'ana' });
@@ -532,6 +533,36 @@ test('Scenario: The given command is accepted - in a session on the web the issu
   for (const flags of [['--resume'], []]) {
     const d = decisionOf(exec('go-plan.mjs', ['--repo', 'o/r', '--place', 'local', '--only', '7', ...flags], web));
     assert.equal(d.action, 'start', d.reason);
+  }
+});
+
+test('Scenario: A failed build - in a session on the web the hash on the branch decides, not the moment of the last change', () => {
+  // The stub: the issue changed after `ready` and has no record of the approved text.
+  const { exec } = webProject('web-hash');
+  const build = (name, body, flags) => {
+    const writes = join(scratch, `${name}.writes`);
+    writeFileSync(writes, '');
+    const tip = `wip: stopped by limit (#7)\n\nIssue-hash: ${issueHash({ title: 'Counter', body })}`;
+    const r = exec('go-plan.mjs', ['--repo', 'o/r', '--place', 'local', '--only', '7', '--apply', '--claim', ...flags], { CLAUDE_CODE_REMOTE: 'true', TIP: tip, WRITES: writes });
+    return { r, writes: readFileSync(writes, 'utf8') };
+  };
+
+  for (const [name, flags] of [['same-resume', ['--can-ask', '--resume']], ['same', ['--can-ask']], ['same-unattended', []]]) {
+    const { r, writes } = build(name, BODY, flags);
+    const d = decisionOf(r);
+    assert.deepEqual([d.action, d.report, d.approval], ['start', undefined, undefined], `${name}: ${d.reason}`);
+    assert.match(writes, /-X POST repos\/o\/r\/issues\/7\/labels/, name);
+  }
+
+  // The hash of the branch is of another text than the one of the issue now.
+  const resumed = build('changed-resume', `${BODY}- before the edit\n`, ['--can-ask', '--resume']);
+  assert.equal(resumed.r.status, 2, resumed.r.stdout);
+  assert.equal(resumed.writes, '');
+  for (const [name, flags] of [['changed', ['--can-ask']], ['changed-unattended', []]]) {
+    const { r, writes } = build(name, `${BODY}- before the edit\n`, flags);
+    const d = decisionOf(r);
+    assert.deepEqual([d.action, d.labels, d.comment], ['report', { add: [], remove: [] }, null], name);
+    assert.equal(writes, '', name);
   }
 });
 

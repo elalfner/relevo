@@ -95,7 +95,7 @@ In a remote session the planner SHALL compare the title and the body of the issu
 
 #### Scenario: A failed build
 - **WHEN** a failed build is resumed in a web session
-- **THEN** the text is compared with the hash its branch carries, and a rebuild follows the rules of this requirement
+- **THEN** the text is compared with the hash its branch carries and not with the moment of the last change, so an unchanged text is resumed even if something else changed after `ready` and a changed text is refused, and a rebuild follows the rules of this requirement
 
 #### Scenario: A dependency in a repository the session cannot reach
 - **WHEN** a dependency lives in another repository that the session cannot read
@@ -130,7 +130,7 @@ When `/relevo:go <n>` runs interactively on an issue edited after `ready`, or in
 
 #### Scenario: A failed build and no approval
 - **WHEN** the recovery of a `build-failed` issue meets an edited text and the person answers stop, or nobody can be asked
-- **THEN** nothing is built, no label changes and no comment withdraws the approval
+- **THEN** nothing is built, no label changes and no comment withdraws the approval; on a stop the skill runs nothing more, not even the planner without `--can-ask`
 
 ## ADDED Requirements
 

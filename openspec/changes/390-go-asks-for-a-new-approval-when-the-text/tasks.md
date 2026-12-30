@@ -27,3 +27,8 @@
 
 - [x] 6.1 Keep the answer of GitHub (status and message) when the read of a dependency in another repository fails, and say it in the report and in the comment of the blocked issue, in every language
 - [x] 6.2 Test: the notice of an unreadable dependency carries the status and message of GitHub, on one bounded line
+
+## 7. Review corrections [Iteration 3]
+
+- [x] 7.1 Test: go-plan resumes a failed build on the web by the hash of its branch: an unchanged text starts although the issue changed after ready, and a changed text is refused
+- [x] 7.2 Test: the go skill says that a stop on a failed build runs nothing more, deletes no branch and changes no label

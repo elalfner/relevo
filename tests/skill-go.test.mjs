@@ -965,6 +965,15 @@ test('Scenario: The person stops - a stop on an unknown edit runs nothing and ch
   assert.match(stop, /`ready` stays, you post no comment, and no label or branch changes/);
 });
 
+test('Scenario: A failed build and no approval - a stop runs nothing more, deletes no branch and changes no label', () => {
+  const lines = text.split('\n');
+  const failed = lines.find((line) => line.startsWith('  - On a `build-failed` issue'));
+  assert.match(failed, /On stop, or on no answer, run nothing more: no branch is deleted and no label changes\.$/);
+  // The stop that withdraws the approval, with the planner run without `--can-ask`, leaves this case out.
+  const withdraws = lines.find((line) => line.startsWith('  - On stop, or on no answer, for any other `edited`'));
+  assert.match(withdraws, /A `build-failed` issue is the exception, next\.$/);
+});
+
 test('Scenario: A stop at a limit after a verdict of QA - the failure path gives the comment what tells it, also for a report that was never added up', () => {
   const body = readFileSync(new URL('../skills/go/SKILL.md', import.meta.url), 'utf8');
   const failure = body.slice(body.indexOf('## Failure path'), body.indexOf('## Steps'));
