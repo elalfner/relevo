@@ -65,10 +65,11 @@ test('Scenario: No Claude token or Claude-only workflow phrase remains', () => {
 });
 
 test('Scenario: Script calls - the same arguments, the absolute path of the plugin', () => {
-  // The "Where it runs" block of `go` and section 3 of `qa-run.md` are replaced whole for Antigravity, so leave them
-  // out of both sides; everything else must keep every call.
+  // The "Where it runs" block and the mid-launch checkpoint of `go` and section 3 of `qa-run.md` are replaced whole for
+  // Antigravity, so leave them out of both sides; everything else must keep every call.
   const withoutReplaced = (t) => t
     .replace(/## Where it runs\n\n[\s\S]*?(?=\n\n## OpenSpec commands)/, '')
+    .replace(/\*\*Saving while the developer builds\.\*\*[\s\S]*?(?=\n\n\*\*Project guidance\.\*\*)/, '')
     .replace(/## 3\. Launch the active lenses[^\n]*\n\n[\s\S]*?(?=\n\n## 4\. Aggregate)/, '')
     .replace(/When it prints `failed`, or anything that is not that JSON, launch every agent with the model and the effort of the configuration \(`node [^`]+`[^)]*\)/, '');
   const before = withoutReplaced(source.skills.flatMap((s) => [s.body, ...s.files.map((f) => f.content)]).join('\n'));
@@ -234,4 +235,11 @@ test('the rewrite of agent names turns the lens names and leaves other text alon
 test('Scenario: Replicas and Antigravity - the go skill of Antigravity asks for one group per launch, and the one of Claude Code does not', () => {
   assert.match(file('skills/go/SKILL.md').content, /scripts\/task-groups\.mjs openspec\/changes\/<change_id>\/tasks\.md --tool antigravity\n/);
   assert.doesNotMatch(source.skills.find((s) => s.name === 'go').body, /--tool antigravity/);
+});
+
+test('Scenario: Replicas and Antigravity - the go skill of Antigravity runs no mid-launch checkpoint', () => {
+  const go = file('skills/go/SKILL.md').content;
+  assert.match(go, /run no `mid-checkpoint\.mjs` command/);
+  assert.doesNotMatch(go, /mid-checkpoint\.mjs (begin|end)/);
+  assert.match(source.skills.find((s) => s.name === 'go').body, /mid-checkpoint\.mjs begin --decision <base64>\n.*mid-checkpoint\.mjs end\n/);
 });

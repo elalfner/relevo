@@ -42,8 +42,15 @@ export function readGroupTasks(dir) {
   }
 }
 
-/** The checkpoint of group `k` of `of` was committed. */
-export const recordCheckpointed = (dir, k, of) => whole(of) !== null && Number.isInteger(k) && k >= 0 && write(dir, { of, done: k });
+/**
+ * The checkpoint of group `k` of `of` was committed. Within one record of `of` groups the count never goes down: a launch
+ * of several groups may already have recorded more than the group committed now.
+ */
+export function recordCheckpointed(dir, k, of) {
+  if (whole(of) === null || !Number.isInteger(k) || k < 0) return false;
+  const before = readGroups(dir);
+  return write(dir, { of, done: before?.of === of ? Math.max(before.done, k) : k });
+}
 
 /** { of, done } as recorded, or null when nothing valid is there. */
 export function readGroups(dir) {

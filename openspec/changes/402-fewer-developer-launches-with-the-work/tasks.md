@@ -12,7 +12,7 @@
 
 ## 3. Instructions and documentation
 
-- [ ] 3.1 `skills/go/SKILL.md` and `references/qa-run.md`: launches, `begin`/`end`, labels, unmarked tasks per launch, `pushed_groups`, `--allow-empty`
-- [ ] 3.2 `agents/dev.md`: sections in order, mark before the next, compare with the base
-- [ ] 3.3 `docs/execution.md` and `docs/execution.es.md` ("Checkpoints and resuming"), and `CHANGELOG.md` only if its convention is an unreleased entry per change
-- [ ] 3.4 `GLOSSARY.md`: replace the three entries exactly as given under "Documentation from the issue"
+- [x] 3.1 `skills/go/SKILL.md` and `references/qa-run.md`: launches, `begin`/`end`, labels, unmarked tasks per launch, `pushed_groups`, `--allow-empty`
+- [x] 3.2 `agents/dev.md`: sections in order, mark before the next, compare with the base
+- [x] 3.3 `docs/execution.md` and `docs/execution.es.md` ("Checkpoints and resuming"), and `CHANGELOG.md` only if its convention is an unreleased entry per change
+- [x] 3.4 `GLOSSARY.md`: replace the three entries exactly as given under "Documentation from the issue"
