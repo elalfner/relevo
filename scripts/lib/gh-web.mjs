@@ -268,11 +268,28 @@ function issueCreate({ flags }, ctx) {
   if (!flags.title) refuse('"gh issue create" needs --title');
   const body = bodyOf(flags, ctx.readFile) ?? '';
   const payload = { title: flags.title, body };
-  if (flags.milestone) payload.milestone = findMilestone(ctx.api, ctx.repo, flags.milestone);
+  // Looked up before the issue is made, so that a milestone that does not exist creates nothing.
+  const milestone = flags.milestone ? findMilestone(ctx.api, ctx.repo, flags.milestone) : null;
   if (flags.assignee?.length) payload.assignees = flags.assignee.map((a) => (a === '@me' ? readJson(ctx.api(['api', 'user'])).login : a));
   if (flags.label?.length) payload.labels = flags.label;
   const created = readJson(ctx.api(['api', '-X', 'POST', `repos/${ctx.repo}/issues`, '--input', '-'], JSON.stringify(payload)));
+  if (milestone !== null) setMilestone(ctx, created.number, { number: milestone, title: flags.milestone });
   return `${created.html_url}\n`;
+}
+
+/**
+ * The milestone of a new issue goes in a second request: sent in the one that creates it, the signature of a web session
+ * arrives later as an edit of the body, which withdraws an approval given in between. The issue exists by now, so a failure
+ * here is told to the person and is not a failed creation.
+ */
+function setMilestone({ api, repo, env, warn }, issue, milestone) {
+  const path = `repos/${repo}/issues/${issue}`;
+  try {
+    api(['api', '-X', 'PATCH', path, '--input', '-'], JSON.stringify({ milestone: milestone.number }));
+  } catch (err) {
+    warn(`the issue was created (do not create it again), but its milestone "${milestone.title}" is missing: ${describeFailure(err, env).text}\n`
+      + `Set it with: gh api -X PATCH ${path} -F milestone=${milestone.number}\n`);
+  }
 }
 
 function issueEdit({ positional, flags }, ctx) {
@@ -426,7 +443,7 @@ export function main(argv, io) {
     const repoFlag = parsed.flags.repo;
     const repo = parsed.key === 'repo view' && parsed.positional[0] ? parsed.positional[0] : findRepo({ flag: repoFlag, env: io.env, git: io.git });
     if (!repo) refuse('cannot tell which repository to use: pass --repo owner/name');
-    const output = COMMANDS[parsed.key](parsed, { api: io.api, repo, env: io.env, readFile: io.readFile });
+    const output = COMMANDS[parsed.key](parsed, { api: io.api, repo, env: io.env, readFile: io.readFile, warn: io.err });
     io.out(output);
     return 0;
   } catch (err) {
