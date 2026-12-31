@@ -4,15 +4,30 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-31
+
 ### Changed
 
+- **The developer agent knows that a save can succeed and its answer be lost (#388).** A retry with a different input must not report success as if that input had been saved. The effect of these lines has not been measured.
 - **In a session on the web, `go` asks for a new approval only when the text is not the approved one (#390).** It compares the title and body with the record of the approved text, so a comment, a label, a milestone or an assignee changed after `ready` no longer stops the build. With no record, a person who may approve is asked instead of being refused.
 - **An approved issue with no assignee is assigned and built (#390).** `go` assigns it to the person who asks for the build (in the cloud, the one who applied `go`) and keeps `ready`; only when nobody can be assigned is `go` removed and a comment asks for an assignee.
 - **A dependency in another repository that cannot be read says what GitHub answered (#390).** The report and the comment of the blocked issue give the status and message of the answer on one line, along with the secret and access to check.
 
 ### Added
 
+- **An issue can ask for a Direct build (#368).** With the line `Route: direct`, `go` builds it with one developer launch, the validation gate and each active QA lens once, with no automatic retry: a rejection ends as a failed QA. Without the line the build is the same as before (a Pipeline build), and `/relevo:go <n> --route pipeline` or `--route direct` changes it for one run. Changing the line withdraws the approval, like any edit of the text. It has not yet been run in the cloud through the workflow.
+- **Each phase of a run is measured (#354).** The `built` comment shows one line per phase that ran, with its duration and, for agents, its tokens. The time between a hand-off and the person's next command is recorded apart from the time the run worked.
 - Applying `ready` records a fingerprint of the approved title and body in a comment on the issue (the `record` job of `relevo-queue.yml`). `/relevo:init` brings it to a repository with older workflows.
+
+### Fixed
+
+- **`ship` by label says how to get checks on a merged head that has none (#395).** When the workflow runs of that commit wait for approval, the run stops at once, also with `review.ship_without_ci`, and the comment gives the steps to approve them and apply `relevo:ship` again.
+
+### Known limits
+
+- A Direct build in the cloud, a lens rejecting one and a run limit reached before its QA have not been seen in a real run.
+- A fix that stops and is taken up again later counts the pause as work time.
+- The new rule of the developer about a lost answer is not measured.
 
 ## [0.27.1] - 2026-12-28
 
