@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hooksManifest } from '../scripts/lib/adapters/antigravity.mjs';
-import { LOCK_FILE, LOCK_STALE_MS, SAVE_EVERY_MS, STATE_FILE } from '../scripts/lib/mid-checkpoint.mjs';
+import { LOCK_FILE, LOCK_STALE_MS, MAX_AGE_MS, SAVE_EVERY_MS, STATE_FILE } from '../scripts/lib/mid-checkpoint.mjs';
 
 const script = (name) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url));
 const MARKER = ['NO', 'COMMIT'].join(''); // built here so that this file does not trip the scan it tests
@@ -194,6 +194,42 @@ test('Scenario: The script or the push fails - the tool call does not fail and a
   assert.equal(hook(f), null);
   const garbage = run(f, [script('mid-checkpoint.mjs'), 'hook'], 'not json');
   assert.deepEqual([garbage.code, garbage.out], [0, '']);
+});
+
+test('a finished section whose save did not go through is named by the retry', () => {
+  const away = fixture();
+  git(away.work, 'remote', 'set-url', 'origin', join(away.dir, 'nowhere.git'));
+  mark(away, '1.1', '1.2');
+  hook(away);
+  git(away.work, 'remote', 'set-url', 'origin', away.origin);
+  fiveMinutesPass(away);
+  hook(away);
+  assert.match(lastBody(away), /^Relevo-Tasks: 1\.1, 1\.2$/m);
+  const refused = fixture();
+  put(refused.work, '.github/workflows/x.yml', 'name: x\n');
+  mark(refused, '1.1', '1.2');
+  hook(refused);
+  assert.deepEqual(subjects(refused), []);
+  rmSync(join(refused.work, '.github'), { recursive: true });
+  fiveMinutesPass(refused);
+  hook(refused);
+  assert.match(lastBody(refused), /^Relevo-Tasks: 1\.1, 1\.2$/m);
+});
+
+test('a launch left armed by another session, or too old, is removed: no commit, no push, no output', () => {
+  for (const leave of [
+    (f) => hook(f, { session_id: 's1', agent_id: undefined, agent_type: undefined, tool_input: { command: 'node "x/mid-checkpoint.mjs" begin --decision e30=' } }),
+    (f) => writeFileSync(join(f.dir, STATE_FILE), JSON.stringify({ ...state(f), began: state(f).began - MAX_AGE_MS - 1 })),
+  ]) {
+    const f = fixture();
+    leave(f);
+    mark(f, '1.1', '1.2');
+    const head = git(f.work, 'rev-parse', 'HEAD');
+    assert.equal(hook(f, { session_id: 's2' }), null);
+    assert.equal(git(f.work, 'rev-parse', 'HEAD'), head);
+    assert.deepEqual(subjects(f), []);
+    assert.equal(existsSync(join(f.dir, STATE_FILE)), false);
+  }
 });
 
 test('Scenario: No build in progress - nothing is done and nothing is printed', () => {

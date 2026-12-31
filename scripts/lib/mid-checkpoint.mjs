@@ -23,6 +23,8 @@ import { checkpointSubject } from './wip-commit.mjs';
 
 export const SAVE_EVERY_MS = 5 * 60 * 1000;
 export const LOCK_STALE_MS = 2 * 60 * 1000;
+// Older than any launch: what a cut session left armed.
+export const MAX_AGE_MS = 4 * 60 * 60 * 1000;
 export const STATE_FILE = 'mid-launch.json';
 export const LOCK_FILE = 'mid-launch.lock';
 // What is compared with the remote is asked only when there is one.
@@ -45,7 +47,7 @@ export function readState(dir) {
   try {
     if (!dir) return null;
     const state = JSON.parse(readFileSync(join(dir, STATE_FILE), 'utf8'));
-    const whole = typeof state.decision === 'string' && typeof state.root === 'string' && Number.isFinite(state.since);
+    const whole = typeof state.decision === 'string' && typeof state.root === 'string' && Number.isFinite(state.since) && Number.isFinite(state.began);
     return whole && [state.groups, state.tried, state.told].every(Array.isArray) ? state : null;
   } catch {
     return null;
@@ -57,6 +59,21 @@ function writeState(dir, state) {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(state));
   renameSync(tmp, file);
+}
+
+/**
+ * The launch in progress for a call of `session`, or null. The first call binds the launch to its session. A launch of
+ * another session, or older than `MAX_AGE_MS`, was left by a session that was cut: it is removed.
+ */
+export function claim({ dir, session, now = Date.now() }) {
+  const state = readState(dir);
+  if (!state) return null;
+  if (now - state.began > MAX_AGE_MS || (state.session && session && state.session !== session)) {
+    end({ dir });
+    return null;
+  }
+  if (!state.session && session) writeState(dir, { ...state, session });
+  return state;
 }
 
 /** The launch ended: no more checkpoints until the next `begin`. */
@@ -80,7 +97,7 @@ export function begin({ dir, decision: encoded, cwd = process.cwd(), now = Date.
     if (tasks.some((task) => REPLICA_MARK.test(task.rest))) return no('the change has replica tasks');
     // A Direct build records no groups: its only launch is one.
     const groups = readGroupTasks(dir) ?? [tasks.filter((task) => !task.done).map((task) => task.id)];
-    writeState(dir, { decision: encoded, root, since: now, groups, tried: [], told: [] });
+    writeState(dir, { decision: encoded, root, since: now, began: now, groups, tried: [], told: [] });
     return { armed: true };
   } catch (error) {
     return no(String(error.message).split('\n')[0].slice(0, 200));
@@ -154,18 +171,22 @@ function save({ dir, state, decision, now }) {
   const tasks = sectionedTasks(tasksFile(root, decision.change));
   const complete = completeTasks(tasks);
   const tried = new Set(state.tried);
-  let names = [];
-  if (decision.base && complete.some((id) => !tried.has(id))) {
+  // `tried` only stops an immediate retry: a save after `SAVE_EVERY_MS` names every complete task that no commit names.
+  const fresh = complete.some((id) => !tried.has(id));
+  const due = now - state.since >= SAVE_EVERY_MS;
+  let unnamed = [];
+  if (decision.base && complete.length > 0 && (fresh || due)) {
     const named = namedTasks(git, decision, remoteless);
-    const unnamed = complete.filter((id) => !named.has(id));
-    if (unnamed.some((id) => !tried.has(id))) names = unnamed;
-    else {
+    unnamed = complete.filter((id) => !named.has(id));
+    if (fresh && !unnamed.some((id) => !tried.has(id))) {
       // All named already: git is not asked about them again.
       state = { ...state, tried: [...new Set([...tried, ...complete])] };
       writeState(dir, state);
     }
   }
-  if (names.length === 0 && (now - state.since < SAVE_EVERY_MS || !unsaved({ git, root, decision, configText, remoteless }))) return null;
+  const finished = unnamed.some((id) => !tried.has(id));
+  if (!finished && (!due || !unsaved({ git, root, decision, configText, remoteless }))) return null;
+  const names = unnamed;
 
   const of = groups.length;
   const first = names.length > 0 ? groups.findIndex((group) => group.includes(names[0])) + 1 : 0;

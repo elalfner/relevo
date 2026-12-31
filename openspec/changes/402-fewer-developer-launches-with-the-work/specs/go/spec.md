@@ -80,3 +80,16 @@ The progress comment SHALL keep counting groups and move on as each one is saved
 #### Scenario: A launch of several groups
 - **WHEN** a launch builds several groups
 - **THEN** the progress moves as each is saved and the usage record names the tasks of the launch
+
+## MODIFIED Requirements
+
+### Requirement: The developer builds one section of tasks at a time
+`go` SHALL split the pending tasks of the change into groups, one per section of `tasks.md` in file order, and one group when three tasks or fewer are pending. It SHALL launch the developer with the groups that "One launch builds several groups" gives that launch, and only their tasks.
+
+#### Scenario: A change with three sections
+- **WHEN** `tasks.md` has sections 1, 2 and 3 with pending tasks in each, 8 tasks or fewer in all
+- **THEN** the developer is launched once, with the tasks of the three sections in order
+
+#### Scenario: A small change
+- **WHEN** three tasks or fewer are pending
+- **THEN** the developer is launched once with all of them

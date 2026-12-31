@@ -13,7 +13,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { begin, checkpointIfDue, end, readState } from './lib/mid-checkpoint.mjs';
+import { begin, checkpointIfDue, claim, end } from './lib/mid-checkpoint.mjs';
 import { progressDir } from './lib/worktree-path.mjs';
 
 const RUN_TIMEOUT_MS = 75 * 1000;
@@ -26,10 +26,13 @@ const arg = (name) => {
 function hook() {
   try {
     const call = JSON.parse(readFileSync(0, 'utf8'));
-    if (!call?.agent_id || call.agent_type !== 'relevo:dev') return;
+    const developer = Boolean(call?.agent_id) && call.agent_type === 'relevo:dev';
+    // The call that begins a launch binds it to its session, before the developer makes any.
+    const begins = /mid-checkpoint\.mjs"? begin\b/.test(String(call?.tool_input?.command ?? ''));
+    if (!developer && !begins) return;
     const dir = progressDir({ cwd: typeof call.cwd === 'string' ? call.cwd : process.cwd() });
-    const state = readState(dir);
-    if (!state) return;
+    const state = claim({ dir, session: call.session_id });
+    if (!state || !developer) return;
     const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'run', '--dir', dir], {
       cwd: state.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: RUN_TIMEOUT_MS, killSignal: 'SIGKILL',
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
