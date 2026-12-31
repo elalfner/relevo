@@ -68,8 +68,9 @@ export function checkRollup(rollup = []) {
  * baseline optional: the head commit recorded when ship started; an approval given on it still counts
  * labels   optional: the names of the issue's labels; when given, the issue must be pr-open
  * issue    optional: the issue number, used in the messages about the state
- * baselineChecks optional: { archiveOnly, rollup } of the baseline. When the head differs from it only under
- *          `openspec/` (archiveOnly) and the head has no checks of its own, the baseline's checks are judged.
+ * baselineChecks optional: { archiveOnly, rollup, oid } of the approved head. When the head differs from it only under
+ *          `openspec/` (archiveOnly) and the head has no checks of its own, its checks are judged. `oid` names the
+ *          commit they ran on when it is not `baseline`.
  * Returns { allowed, reasons, confirm, summary }.
  *   reasons  why it must stop (empty when allowed)
  *   confirm  what the person must still confirm in writing, always including "merge"
@@ -98,8 +99,9 @@ export function shipDecision({ config, pr, invoker, baseline, labels, issue, bas
   if (pr.mergeable === 'CONFLICTING') reasons.push('the pull request has conflicts: the author must synchronise the branch with the base branch');
   else if (pr.mergeable !== 'MERGEABLE') reasons.push('GitHub has not finished checking whether the pull request can be merged: try again in a minute');
 
-  // A push with the workflow token starts no workflows, so the archive commit may have no checks: the checks of the
-  // approved head still vouch for the code when only the specifications changed since.
+  // The workflow runs of a push made with the workflow token are held until a person approves them, so the archive
+  // commit may have no checks: the checks of the approved head still vouch for the code when only the specifications
+  // changed since.
   let checks = checkRollup(pr.statusCheckRollup);
   let checksFrom = 'head';
   let checksOid = pr.headRefOid ?? null;
@@ -108,7 +110,7 @@ export function shipDecision({ config, pr, invoker, baseline, labels, issue, bas
     if (carried.state !== 'none') {
       checks = carried;
       checksFrom = 'baseline';
-      checksOid = baseline ?? null;
+      checksOid = baselineChecks.oid ?? baseline ?? null;
     }
   }
   if (checks.state === 'failing') reasons.push(`checks are failing: ${checks.failing.join(', ')}`);

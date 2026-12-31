@@ -1,5 +1,5 @@
 // What ship reads from GitHub besides the pull request: the commits since the approved head, the checks of that
-// head, and whether the base branch requires checks. The client is injected (`gh(args) -> stdout`) for the tests.
+// head, the workflow runs held for approval, and whether the base branch requires checks. The client is injected (`gh(args) -> stdout`) for the tests.
 // Implements "Checks of the approved head count for the archive commit" and "Repositories that require checks ship
 // with an App" of openspec/specs/ship/spec.md.
 
@@ -62,11 +62,17 @@ export function commitRollup(gh, repo, oid) {
   return data.data?.repository?.object?.statusCheckRollup?.contexts?.nodes ?? [];
 }
 
+/** The workflow runs of one commit that GitHub holds until a person approves them: they have no check runs yet. */
+export function heldRuns(gh, repo, sha) {
+  const data = JSON.parse(gh(['api', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`]));
+  return (data.workflow_runs ?? []).filter((r) => r.status === 'action_required' || r.conclusion === 'action_required');
+}
+
 /** The input of shipDecision's `baselineChecks`, or undefined when there is no baseline to compare. */
 export function baselineChecks(gh, repo, baseline, head) {
   if (!baseline || !head || baseline === head) return undefined;
   const archiveOnly = changedOnlySpecs(gh, repo, baseline, head);
-  return { archiveOnly, rollup: archiveOnly ? commitRollup(gh, repo, baseline) : [] };
+  return { archiveOnly, rollup: archiveOnly ? commitRollup(gh, repo, baseline) : [], oid: baseline };
 }
 
 /**
