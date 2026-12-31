@@ -41,6 +41,23 @@ Los costos son las cifras que Claude Code reporta con una suscripción, no una f
 - **Ningún resultado salió limpio.** Los tres compartieron dos defectos: un motivo que la persona editaba antes de reintentar se descartaba, y un motivo se perdía al cambiar el ancho de la ventana.
 - **Un backend real mostró lo que las pruebas en verde escondían.** A y B no reconocían el error tal como lo envía el servidor, y las pruebas con un servidor simulado no lo mostraban.
 
+## Cuarto camino: un Direct build
+
+El 2026-12-31 el mismo issue se construyó de una cuarta manera, **D**: Relevo 0.28.0 con `Route: direct` (un solo lanzamiento del desarrollador, el gate y cada lente una vez, sin reintento automático). Corrió en las condiciones de C. Un juez nuevo del mismo tipo calificó a ciegas los cuatro resultados.
+
+| | A, nativo | B, OpenSpec | C, Pipeline | D, Direct |
+|---|---|---|---|---|
+| Lugar a ciegas | 4 | 3 | 2 | 1 |
+| Tiempo de máquina para construir | unos 9 min | unos 18 min | unos 38 min | unos 23 min |
+| Costo de construir | hasta $1.72 | hasta $3.35 | $9.82 | $6.42 |
+| Pasó su propio QA | sin QA | sin QA | sí, tras un reintento | no |
+| `/code-review` aparte | $0.38 | $0.38 | $0.43 | $0.40 |
+
+- **D costó cerca de un tercio menos que C y tardó cerca de 40% menos,** y quedó por encima. El juez tenía solo una seguridad moderada en ese orden: C atendía mejor los errores y D cuidaba mejor no reportar como guardado lo que no se guardó.
+- **D no está terminado.** Su QA lo rechazó porque no reconocía un error del servidor, y un Direct build no reintenta. No se corrió `/relevo:fix`, así que su costo y su tiempo hasta un resultado aceptado son mayores que los de la tabla.
+- **D fue el único que no descartó un motivo editado al reintentar.** Relevo 0.28.0 agrega una regla del desarrollador para ese caso (#388). Una sola corrida no muestra que la regla sea la causa.
+- D siguió costando cerca del doble que B.
+
 ## Límites
 
 - Un issue, de una plataforma, y una corrida por camino.
