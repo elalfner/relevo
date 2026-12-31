@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../scripts/lib/config.mjs';
-import { planGo } from '../scripts/lib/plan.mjs';
+import { planGo, withoutCredential } from '../scripts/lib/plan.mjs';
+import { renderMessage } from '../scripts/lib/messages.mjs';
+import { commandsFor } from '../scripts/lib/github.mjs';
 
 const BODY = '## Scenarios\n- **WHEN** a\n- **THEN** b\n\n## Edge cases\n- c\n';
 const cfgFor = (extra = '') => {
@@ -61,12 +63,6 @@ test('Scenario: No milestone - the issue passes this gate and is built like any 
   assert.equal(d.action, 'start');
   assert.deepEqual(d.labels, { add: ['relevo:building'], remove: ['relevo:ready', 'relevo:go'] });
   assert.equal(d.comment, null, 'no comment asks for a milestone');
-});
-
-test('no assignee means nobody to hand the result to: no run', () => {
-  const d = one([issue({ assignees: [] })]);
-  assert.equal(d.action, 'no-assignee');
-  assert.equal(d.comment.kind, 'no_assignee');
 });
 
 test('Scenario: Spec incomplete - needs-spec, back to the spec writer, nothing is built', () => {
@@ -428,6 +424,21 @@ test('Scenario: Dependency unreadable - it blocks, and the notice says it could 
   const d = one([dep('Depends-on: acme/api#12')], { config: LINKS, input: { unreadable: ['acme/api#12'] } });
   assert.equal(d.action, 'block');
   assert.match(d.comment.data.blockers, /acme\/api#12 \(could not be read: check the RELEVO_LINKS_TOKEN secret and that acme\/api is in links\)/);
+});
+
+test('Scenario: The notice of an unreadable dependency carries the answer of GitHub - in the reason and the comment, in the language of the project', () => {
+  const input = { unreadable: ['acme/api#12', 'acme/design#3'], unreadableAnswers: { 'acme/api#12': { status: '404', message: 'Not Found' }, 'acme/design#3': { status: '403', message: `${'x'.repeat(159)}.` } } };
+  const line = 'Depends-on: acme/api#12, acme/design#3';
+  const d = one([dep(line)], { config: LINKS, input });
+  const first = 'acme/api#12 (could not be read: GitHub answered 404: Not Found; check the RELEVO_LINKS_TOKEN secret and that acme/api is in links)';
+  assert.ok(d.reason.startsWith(`waiting for ${first}, acme/design#3`), d.reason);
+  const comment = renderMessage('blocked_notice', d.comment.data, 'en');
+  assert.ok(comment.includes(first), comment);
+  assert.ok(comment.includes('GitHub answered 403') && comment.includes('that acme/design is in links) to be merged'), 'a long list is not cut');
+
+  const es = one([dep(line)], { config: `${LINKS}language: es\n`, input });
+  assert.ok(es.reason.startsWith(`waiting for ${first}`), 'the reason stays in English');
+  assert.match(renderMessage('blocked_notice', es.comment.data, 'es'), /acme\/api#12 \(no se pudo leer: GitHub respondió 404: Not Found; revisa el secreto RELEVO_LINKS_TOKEN y que acme\/api esté en links\)/);
 });
 
 test('Scenario: Not linked - the issue goes back to the spec writer, naming the repository and the linked ones', () => {
@@ -803,7 +814,7 @@ test('a rebuild requested by someone without permission is refused like any requ
   assert.equal(d.comment.kind, 'go_denied');
 });
 
-test('a rebuild still passes the gates: no assignee goes back with go removed, no milestone does not matter', () => {
+test('a rebuild still passes the gates: nobody to assign goes back with go removed, no milestone does not matter', () => {
   const d = cloud([issue({ number: 67, labels: ['relevo:build-failed', 'relevo:go'], has_branch: false, assignees: [] })]).decisions[0];
   assert.equal(d.action, 'no-assignee');
   assert.ok(d.labels.remove.includes('relevo:go'));
@@ -1199,23 +1210,21 @@ test('--resume after a stall with the same limits reports which limits to raise,
   assert.deepEqual(d.labels, { add: [], remove: [] });
 });
 
-test('Scenario: Web session, anything changed after ready - nothing is claimed and the approval is withdrawn', () => {
-  const d = checked(approved(), { ok: true, at: '2026-10-12T10:00:00Z', any_change: true });
-  assert.equal(d.action, 'unapproved');
-  assert.deepEqual(d.labels, { add: [], remove: ['relevo:ready', 'relevo:go'] });
-  assert.equal(d.comment.data.edited, 'issue');
-  assert.match(d.reason, /the issue changed after ready was applied/);
-});
-
 test('Scenario: Web session, nothing changed after ready - the approval holds', () => {
   assert.equal(checked(approved(), { ok: true, at: READY_AT, any_change: true }).action, 'start');
   assert.equal(checked(approved(), { ok: true, at: '2026-10-12T08:59:59Z', any_change: true }).action, 'start');
 });
 
 test('Scenario: Web session, the moment of the last change cannot be read - nothing is claimed and the reason is said', () => {
-  const d = checked(approved(), { ok: false, reason: 'the request for the last change failed: HTTP 404' });
-  assert.notEqual(d.action, 'start');
-  assert.match(d.reason, /HTTP 404/);
+  const failedRead = { ok: false, reason: 'the request for the last change failed: HTTP 404' };
+  for (const record of ['none', 'mismatch']) {
+    const d = localOne(approvedOnly({ ready_at: READY_AT }), { input: { edits: { 42: { ...failedRead, record } }, canAsk: true } });
+    assert.deepEqual([d.action, d.labels], ['report', { add: [], remove: [] }], record);
+    assert.match(d.reason, /HTTP 404/);
+  }
+  const noReady = askEdit(approvedOnly({ ready_at: null }), { ok: true, at: READY_AT, any_change: true, record: 'none' });
+  assert.match(noReady.reason, /the moment the ready label was applied is unknown/);
+  assert.equal(askEdit(approvedOnly({ ready_at: READY_AT }), { ...failedRead, record: 'match' }).action, 'start');
 });
 
 // --- withdraw-approval-on-edit: an interactive local go offers to approve the text as it is now
@@ -1260,12 +1269,212 @@ test('Scenario: The person may not approve issues - nothing is asked and nothing
   assert.equal(d.report, 'no_permission');
 });
 
-test('Scenario: A session on the web - a change of the whole issue is not an edit of the text, so nothing is asked', () => {
-  const d = askEdit(approvedOnly({ ready_at: READY_AT }), { ok: true, at: EDITED.at, any_change: true });
+// --- the record of the approved text: what a session on the web knows about an issue changed after ready
+
+const webEdit = (record, at = EDITED.at) => ({ ok: true, at, any_change: true, record });
+const webAsk = (record, over = {}, extra = {}) => askEdit(approvedOnly({ ready_at: READY_AT, ready_by: 'persona-a', ...over }), webEdit(record), extra);
+const nobody = { input: { canAsk: false } };
+const UNTOUCHED = { add: [], remove: [] };
+
+test('Scenario: The record matches - the build goes on with no question, whatever changed after ready, a listed rename included', () => {
+  assert.equal(webAsk('match').action, 'start');
+  assert.equal(webAsk('match', {}, nobody).action, 'start');
+  assert.equal(webAsk('match', { title_edited_at: '2026-10-13T09:00:00Z' }, nobody).action, 'start');
+});
+
+test('Scenario: The record does not match and the person can be asked - approval of the current text is asked and nothing changes', () => {
+  const d = webAsk('mismatch');
+  assert.deepEqual([d.action, d.report, d.labels, d.comment], ['report', 'approve_edited', UNTOUCHED, null]);
+  assert.deepEqual(d.approval, { edited: 'title or body', approver: 'persona-a', approved_at: READY_AT });
+  assert.equal(webAsk('mismatch', { title_edited_at: '2026-10-13T09:00:00Z' }).approval.title_edited_at, '2026-10-13T09:00:00Z');
+});
+
+test('Scenario: The record does not match and nobody can be asked - the approval is withdrawn as for a known edit', () => {
+  const d = webAsk('mismatch', {}, nobody);
   assert.equal(d.action, 'unapproved');
-  assert.equal(d.comment.data.edited, 'issue');
+  assert.deepEqual(d.labels, { add: [], remove: ['relevo:ready'] });
+  assert.equal(d.comment.data.edited, 'title or body');
+  assert.match(renderMessage(d.comment.kind, d.comment.data, 'en'), /its title or body changed after it was approved/);
+  assert.match(renderMessage(d.comment.kind, d.comment.data, 'es'), /su título o su descripción cambiaron/);
+});
+
+test('Scenario: Something changed - with no record, a person who can answer is asked and the text is not said to be edited', () => {
+  const d = webAsk('none');
+  assert.deepEqual([d.action, d.report, d.labels, d.comment], ['report', 'approve_edited', UNTOUCHED, null]);
+  assert.deepEqual(d.approval, { edited: 'unknown', approver: 'persona-a', approved_at: READY_AT });
+  assert.match(d.reason, /cannot be told whether its text did/);
+  // Only a session on the web reads a change that says nothing about the text: the cloud is never asked.
+  assert.equal(checked(approved(), webEdit('none'), { input: { canAsk: true } }).report, 'unverified_text');
+});
+
+test('Scenario: No record and nobody to ask - the labels stay and the message names the ways out, go only where the cloud can build', () => {
+  const d = webAsk('none', {}, nobody);
+  assert.deepEqual([d.action, d.report, d.labels, d.comment], ['report', 'unverified_text', UNTOUCHED, null]);
+  assert.match(d.reason, /Apply ready again on #42 .* run \/relevo:go 42 --here$/);
+  assert.doesNotMatch(d.reason, /apply only go/);
+  assert.match(webAsk('none', {}, { input: { canAsk: false, cloudCanBuild: true } }).reason, /run \/relevo:go 42 --here, or apply only go /);
+  const denied = webAsk('none', {}, { input: { person: 'persona-r' } });
+  assert.deepEqual([denied.action, denied.report, denied.labels], ['report', 'no_permission', UNTOUCHED]);
+  assert.match(denied.reason, /^building needs write access .* cannot be told whether the text changed .* apply ready again on #42 .* run \/relevo:go 42 --here$/);
+  assert.match(webAsk('none', {}, { input: { person: 'persona-r', cloudCanBuild: true } }).reason, /--here, or apply only go /);
+  // With a record to compare with, or nothing changed, there is nothing to get out of.
+  ['match', 'mismatch'].forEach((record) => assert.doesNotMatch(webAsk(record, {}, { input: { person: 'persona-r' } }).reason, /--here/));
+});
+
+test('Scenario: A renamed title and no record - a known edit: asked, withdrawn, or nothing changes for a failed build', () => {
+  const renamed = { title_edited_at: '2026-10-13T09:00:00Z' };
+  const asked = webAsk('none', renamed);
+  assert.deepEqual([asked.report, asked.approval.edited, asked.approval.title_edited_at], ['approve_edited', 'title', renamed.title_edited_at]);
+  const withdrawn = webAsk('none', renamed, nobody);
+  assert.deepEqual([withdrawn.action, withdrawn.comment.data.edited], ['unapproved', 'title']);
+  const i = failed({ ...renamed, ready_at: READY_AT, has_branch: false, resume_check: null });
+  const kept = localOne(i, { input: { edits: { [i.number]: webEdit('none') }, recovery: { issue: i.number, kind: 'rebuild', command: 'x', line: 'x' } } });
+  assert.deepEqual([kept.action, kept.report, kept.labels, kept.comment], ['report', 'retry_edited', UNTOUCHED, null]);
 });
 
 test('an issue that was not edited after ready goes on as before, with canAsk', () => {
   assert.equal(askEdit(approvedOnly({ ready_at: READY_AT }), { ok: true, at: null }).action, 'start');
+});
+
+// --- the issue with no assignee: whoever asks for the build takes it
+
+const nobodyOwns = (over = {}) => issue({ number: 42, assignees: [], go_by: 'persona-e', ...over });
+const canTake = (login, extra = {}) => ({ ...extra, input: { permissions: LOCAL_PERMS, assignable: { [login]: true }, ...(extra.input ?? {}) } });
+
+test('Scenario: No assignee - in the cloud whoever applied go is assigned, ready needs no new approval and a short comment says so', () => {
+  const d = one([nobodyOwns()], canTake('persona-e'));
+  assert.deepEqual([d.action, d.assignee, d.assign, d.assigned], ['start', 'persona-e', ['persona-e'], 'persona-e']);
+  assert.deepEqual(d.assigned_notice, { kind: 'assigned_for_build', data: { issue: 42, actor: 'persona-e' } });
+  assert.deepEqual(d.labels, { add: ['relevo:building'], remove: ['relevo:ready', 'relevo:go'] });
+  assert.equal(d.comment, null);
+});
+
+test('Scenario: No assignee and nobody can be assigned - only go leaves, ready stays and the comment names who asked', () => {
+  const answers = [{ 'persona-e': false }, {}];
+  answers.forEach((assignable) => {
+    const d = one([nobodyOwns()], { input: { permissions: LOCAL_PERMS, assignable } });
+    assert.equal(d.action, 'no-assignee');
+    assert.deepEqual(d.labels, { add: [], remove: ['relevo:go'] });
+    assert.deepEqual(d.comment, { kind: 'no_assignee', data: { issue: 42, actor: 'persona-e' } });
+    assert.equal(d.assign, null);
+    assert.equal(d.assigned_notice, undefined);
+  });
+  const onMachine = localOne(nobodyOwns());
+  assert.deepEqual([onMachine.action, onMachine.labels], ['no-assignee', { add: [], remove: ['relevo:go'] }], 'on a machine too');
+  assert.deepEqual(localOne(nobodyOwns({ labels: ['relevo:ready'] })).labels, { add: [], remove: [] });
+});
+
+test('Scenario: Who is assigned - on a machine or on the web the one who runs go, not who approved or applied go', () => {
+  const i = nobodyOwns({ go_by: 'persona-a' });
+  const d = localOne(i, { input: { assignable: { 'persona-a': true, 'persona-e': true } } });
+  assert.deepEqual([d.action, d.assignee, d.assign], ['start', 'persona-e', ['persona-e']]);
+  assert.equal(d.assigned_notice, undefined, 'only the cloud posts the comment');
+});
+
+test('an issue with no assignee that waits is assigned too: queued for capacity, or blocked', () => {
+  const owned = [1, 2].map((n) => issue({ number: n, labels: ['relevo:built'], assignees: ['persona-e'] }));
+  const full = canTake('persona-e', { config: 'limits:\n  built_unreviewed_per_person: 2\n' });
+  const queued = plan([...owned, nobodyOwns()], full).decisions.find((d) => d.issue === 42);
+  assert.deepEqual([queued.action, queued.assign, queued.comment.data.assignee], ['queue', ['persona-e'], 'persona-e']);
+  const blocked = one([nobodyOwns({ body: `${BODY}\nDepends-on: #7\n` })], canTake('persona-e'));
+  assert.deepEqual([blocked.action, blocked.assign, blocked.assigned_notice.kind], ['block', ['persona-e'], 'assigned_for_build']);
+});
+
+['relevo:queued', 'relevo:blocked'].forEach((label) => {
+  test(`an approved ${label} issue with no assignee is taken on a machine by who runs go, or keeps its label`, () => {
+    const i = nobodyOwns({ labels: [label, 'relevo:go'] });
+    const taken = localOne(i, { input: { assignable: { 'persona-e': true } } });
+    assert.deepEqual([taken.action, taken.assignee, taken.assign, taken.assigned], ['start', 'persona-e', ['persona-e'], 'persona-e']);
+    const refused = localOne(i);
+    assert.deepEqual([refused.action, refused.labels, refused.assign], ['no-assignee', { add: [], remove: ['relevo:go'] }, null]);
+    assert.deepEqual(refused.comment, { kind: 'no_assignee', data: { issue: 42, actor: 'persona-e' } });
+  });
+
+  test(`the cloud takes a ${label} issue for who applied go`, () => {
+    const asked = one([nobodyOwns({ labels: [label, 'relevo:go'] })], canTake('persona-e'));
+    assert.deepEqual(asked.assign, ['persona-e']);
+  });
+
+  test(`Scenario: The queue evaluates an issue with no assignee - a ${label} one whose go was just refused builds nothing, keeps its labels and posts no comment`, () => {
+    const refused = one([nobodyOwns({ labels: [label, 'relevo:go'] })]);
+    assert.deepEqual([refused.action, refused.labels], ['no-assignee', { add: [], remove: ['relevo:go'] }]);
+    // What the queue reads next: `go` is gone and nobody asks. With `ready` still there it is the same.
+    [[label], [label, 'relevo:ready']].forEach((labels) => {
+      const again = one([nobodyOwns({ labels, go_by: undefined })]);
+      assert.deepEqual([again.action, again.labels, again.assign, again.comment], ['no-assignee', UNTOUCHED, null, null]);
+      assert.deepEqual(commandsFor(again, { repo: 'o/r', config: cfgFor() }), []);
+    });
+  });
+
+  test(`the cloud assigns nobody to a ${label} issue whose go was applied by someone without write access`, () => {
+    const d = one([nobodyOwns({ labels: [label, 'relevo:go'], go_by: 'reader' })], canTake('reader'));
+    assert.deepEqual([d.action, d.labels, d.comment], ['no-assignee', { add: [], remove: ['relevo:go'] }, null]);
+    assert.deepEqual([d.assign, d.assigned, d.assigned_notice], [null, undefined, undefined]);
+  });
+});
+
+test('an issue with no assignee and an incomplete text goes to the spec writer, and to nobody else', () => {
+  const d = one([nobodyOwns({ body: 'just a title' })], canTake('persona-e'));
+  assert.deepEqual([d.action, d.assign, d.assigned, d.assigned_notice], ['needs-spec', ['persona-a'], undefined, undefined]);
+});
+
+test('a failed build with no assignee is taken by who retries it', () => {
+  const i = failed({ assignees: [] });
+  const d = one([i], { input: { retry: { issue: i.number, by: 'persona-a' }, assignable: { 'persona-a': true } } });
+  assert.deepEqual([d.action, d.assignee, d.assign], ['start', 'persona-a', ['persona-a']]);
+});
+
+test('without a model credential the assignment is still carried with the answer', () => {
+  const i = nobodyOwns();
+  const { decisions } = plan([i], canTake('persona-e'));
+  const [d] = withoutCredential(decisions, [i]);
+  assert.deepEqual([d.action, d.assign, d.assigned_notice.data.actor], ['local', ['persona-e'], 'persona-e']);
+});
+
+// ---------- the route of a build
+
+const routed = (line, over = {}) => issue({ body: `${BODY}\n${line}\n`, ...over });
+const routeOf = (d) => [d.action, d.route, d.route_source, d.qa_retries];
+const localRoute = { place: 'local', person: 'persona-a' };
+
+test('Scenario: A Direct build in the cloud - the start decision carries the route and takes no retry', () => {
+  assert.deepEqual(routeOf(one([routed('Route: direct')])), ['start', 'direct', 'issue', 0]);
+});
+
+test('Scenario: No route line - the start decision is a Pipeline build with the retries of the configuration', () => {
+  assert.deepEqual(routeOf(one([issue()], { config: 'qa:\n  retries: 2\n' })), ['start', 'pipeline', 'default', 2]);
+});
+
+test('Scenario: Override for one run - the route of the run wins and the approval stays', () => {
+  for (const [line, route, retries] of [['Route: direct', 'pipeline', 1], ['Route: pipeline', 'direct', 0]]) {
+    const i = routed(line);
+    const d = one([i], { input: { ...localRoute, route } });
+    assert.deepEqual(routeOf(d), ['start', route, 'flag', retries]);
+    assert.equal(d.issue_hash, issueHash({ title: i.title, body: i.body }), 'the text of the issue is the one approved');
+  }
+});
+
+test('an issue with an invalid route line goes back to needs-spec, with the problem', () => {
+  for (const line of ['Route: fast', 'Route: direct\nRoute: pipeline']) {
+    const d = one([routed(line)]);
+    assert.equal(d.action, 'needs-spec', line);
+    assert.match(d.comment.data.missing, /Route: /);
+  }
+});
+
+test('a queued or blocked issue with an invalid route line goes back to needs-spec too', () => {
+  for (const label of ['relevo:queued', 'relevo:blocked']) {
+    assert.equal(one([routed('Route: fast', { labels: [label] })]).action, 'needs-spec', label);
+  }
+});
+
+test('Scenario: The route line changes after approval - adding, changing or removing it changes the hash of the issue', () => {
+  const hashes = [BODY, `${BODY}\nRoute: direct\n`, `${BODY}\nRoute: pipeline\n`].map((body) => issueHash({ title: 'T', body }));
+  assert.equal(new Set(hashes).size, 3);
+});
+
+test('Scenario: No assignee and an issue that says its route - it is assigned, told so and built by the route of its line', () => {
+  const d = one([routed('Route: direct', { number: 42, assignees: [], go_by: 'persona-e' })], canTake('persona-e'));
+  assert.deepEqual([d.assignee, d.assign, d.assigned, d.assigned_notice?.kind], ['persona-e', ['persona-e'], 'persona-e', 'assigned_for_build']);
+  assert.deepEqual(routeOf(d), ['start', 'direct', 'issue', 0]);
 });

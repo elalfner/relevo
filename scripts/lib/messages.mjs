@@ -9,9 +9,11 @@ import { shortHash } from './issue-hash.mjs';
 import { stalledMarker } from './stalled-marker.mjs';
 import { commitMarker } from './qa-commit.mjs';
 import { pickLanguage, SUPPORTED_LANGUAGES } from './language.mjs';
+import { formatDuration } from './stages.mjs';
 import { joinLimits, nextStep, nextStepPrefix, recoveryStep } from './next-step.mjs';
 import { sharedWaitMarker } from './shared-wait.mjs';
 import { FIX_KINDS, recordMarker } from './qa-record.mjs';
+import { LENSES } from './phase-log.mjs';
 import { quote } from './resume-check.mjs';
 
 // Kept here as well so that existing imports keep working.
@@ -34,6 +36,8 @@ const REQUIRED = {
   review_escalation: ['spec_writer', 'issue', 'pr', 'reviewer', 'hours'],
   cloud_not_configured: ['actor', 'issue'],
   no_assignee: ['actor', 'issue'],
+  assigned_for_build: ['actor', 'issue'],
+  approval_record: ['fingerprint'],
   ready_denied: ['issue'],
   ready_denied_maintainer: ['issue'],
   urgent_denied: ['issue'],
@@ -52,11 +56,15 @@ const REQUIRED = {
   queued_agents: ['issue', 'title'],
   queued_shared_files: ['issue', 'title', 'file', 'other', 'hours'],
   fix_done: ['issue', 'title', 'summary', 'qa', 'commit', 'iteration', 'state'],
+  fix_stopped: ['issue', 'iteration', 'run_started_at'],
+  build_abandoned: ['issue'],
   ship_stopped: ['actor', 'issue', 'reasons'],
   ship_retry: ['actor', 'issue', 'reasons'],
   ship_not_approver: ['actor', 'issue'],
   ship_no_ci: ['actor', 'issue'],
   ship_needs_app: ['actor', 'issue', 'base'],
+  ship_held: ['actor', 'issue', 'pr'],
+  ship_no_head_ci: ['actor', 'issue', 'pr'],
   ship_done: ['issue', 'pr', 'base'],
   ship_failed: ['issue', 'run'],
   run_progress: ['phase', 'minutes'],
@@ -110,6 +118,9 @@ export const CATALOG = {
       'Expected by: {{due}}',
       '{{qa_notes_line}}',
       '',
+      '{{phase_lines}}',
+      '{{wait_line}}',
+      '',
       '{{checklist}}',
       '{{qa_notes_marker}}',
       '{{qa_record_marker}}',
@@ -128,6 +139,7 @@ export const CATALOG = {
       'Full QA report: {{log_url}}',
       '{{next_line}}',
       '{{stalled_marker}}',
+      '{{fix_run_marker}}',
       '{{qa_record_marker}}',
     ],
     toolchain_missing: [
@@ -188,9 +200,14 @@ export const CATALOG = {
       '@{{actor}} your next step: run `/relevo:go {{issue}}` on your machine, or add the secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN so that the cloud can build it. The issue stays ready.',
     ],
     no_assignee: [
-      '#{{issue}} was not started: it has no assignee',
+      '#{{issue}} was not started: it has no assignee and the person who asked for the build cannot be assigned',
       '',
-      '@{{actor}} your next step: assign the issue to the person who will review it, approve it with ready again, then apply go or run `/relevo:go {{issue}}` on your machine.',
+      '@{{actor}} your next step: assign the issue to the person who will review it, then apply go or run `/relevo:go {{issue}}` on your machine. The approval stays.',
+    ],
+    assigned_for_build: [
+      '#{{issue}} had no assignee, so it was assigned to @{{actor}}, who asked for the build. The approval stays.',
+      '',
+      'Nothing to do now: if another person should review it, change the assignee.',
     ],
     ready_denied: [
       '#{{issue}} was not built: only people with write access can approve an issue with ready, so the ready and go labels were removed',
@@ -247,6 +264,9 @@ export const CATALOG = {
       '{{next_line}}',
       'Applied by: @{{actor}}',
     ],
+    approval_record: [
+      'Nothing to do now: Relevo recorded the title and body approved with ready (fingerprint {{fingerprint}}), so that go can tell whether they changed.',
+    ],
     approval_withdrawn: [
       '#{{issue}} was not built: {{edited_phrase}} after it was approved, so the approval was withdrawn and the issue is a draft again',
       'Approved by: @{{approver}}',
@@ -285,6 +305,16 @@ export const CATALOG = {
       'It names `{{file}}`, which #{{other}} also names and has not been merged yet, so building both at once would conflict. It starts automatically when #{{other}} is merged, or after {{hours}} hours at the latest.',
       '{{wait_marker}}',
     ],
+    build_abandoned: [
+      '#{{issue}}: the last local build ended without saying so. Its work time and the hand-off time after it are not recorded.',
+      'Your next step: if the command that found it stopped, run what it printed in its terminal.',
+      '{{abandoned_marker}}',
+    ],
+    fix_stopped: [
+      '#{{issue}}: fix iteration {{iteration}} ended with no commit and no push.',
+      'Your next step: run `/relevo:fix {{issue}}` again. If its changes are still uncommitted in the folder, put them aside with `git stash -u` first, and never commit by hand what was refused.',
+      '{{fix_run_marker}}',
+    ],
     fix_done: [
       '#{{issue}} "{{title}}" fixed (iteration {{iteration}})',
       '',
@@ -294,6 +324,7 @@ export const CATALOG = {
       'Commit: {{commit}}',
       '@{{recipient}} {{ask}}',
       '{{next_line}}',
+      '{{fix_run_marker}}',
       '{{qa_record_marker}}',
       '{{qa_commit_marker}}',
     ],
@@ -322,7 +353,25 @@ export const CATALOG = {
     ship_needs_app: [
       '@{{actor}} #{{issue}} was not shipped: {{base}} requires status checks',
       '',
-      'The archive commit needs its own checks, and a push with the workflow token starts none. Create a GitHub App for this repository and store its id and private key as the secrets RELEVO_SHIP_APP_ID and RELEVO_SHIP_APP_KEY (see docs/execution.md), or run `/relevo:ship {{issue}}`. Nothing was archived; the label was removed.',
+      'The archive commit needs its own checks, and the workflow runs of a push made with the workflow token are held until a person approves them. Create a GitHub App for this repository and store its id and private key as the secrets RELEVO_SHIP_APP_ID and RELEVO_SHIP_APP_KEY (see docs/execution.md), or run `/relevo:ship {{issue}}`. Nothing was archived; the label was removed.',
+    ],
+    ship_held: [
+      '@{{actor}} #{{issue}} was not shipped: workflow runs of this pull request are waiting for approval',
+      '',
+      'Your next step: have them approved by someone with write access.',
+      '1. Open pull request {{pr}}.',
+      '2. Select **Approve workflows to run**.',
+      '3. Apply the relevo:ship label again when the checks pass.',
+      'Before applying the label again, this also has to be solved: {{reasons}}',
+      'Nothing was merged and the issue keeps its state; the relevo:ship label was removed.',
+    ],
+    ship_no_head_ci: [
+      '@{{actor}} #{{issue}} was not shipped: no check ran on the commit that would be merged',
+      '',
+      'Your next step: close and reopen pull request {{pr}}, and apply the relevo:ship label again when the checks pass.',
+      'The other way is `/relevo:ship {{issue}}`, which merges without checks only if you confirm it.',
+      'Before applying the label again, this also has to be solved: {{reasons}}',
+      'Nothing was merged and the issue keeps its state; the relevo:ship label was removed.',
     ],
     ship_done: [
       '#{{issue}} shipped ✅',
@@ -392,6 +441,9 @@ export const CATALOG = {
       'Esperada para: {{due}}',
       '{{qa_notes_line}}',
       '',
+      '{{phase_lines}}',
+      '{{wait_line}}',
+      '',
       '{{checklist}}',
       '{{qa_notes_marker}}',
       '{{qa_record_marker}}',
@@ -410,6 +462,7 @@ export const CATALOG = {
       'Reporte completo de QA: {{log_url}}',
       '{{next_line}}',
       '{{stalled_marker}}',
+      '{{fix_run_marker}}',
       '{{qa_record_marker}}',
     ],
     toolchain_missing: [
@@ -470,9 +523,14 @@ export const CATALOG = {
       '@{{actor}} tu siguiente paso: ejecuta `/relevo:go {{issue}}` en tu máquina, o agrega el secreto ANTHROPIC_API_KEY o CLAUDE_CODE_OAUTH_TOKEN para que la nube pueda construirlo. El issue sigue en ready.',
     ],
     no_assignee: [
-      '#{{issue}} no se inició: no tiene responsable',
+      '#{{issue}} no se inició: no tiene responsable y no se puede asignar a quien pidió el build',
       '',
-      '@{{actor}} tu siguiente paso: asigna el issue a quien lo va a revisar, apruébalo con ready otra vez y luego pon go o ejecuta `/relevo:go {{issue}}` en tu máquina.',
+      '@{{actor}} tu siguiente paso: asigna el issue a quien lo va a revisar y luego pon go o ejecuta `/relevo:go {{issue}}` en tu máquina. La aprobación sigue.',
+    ],
+    assigned_for_build: [
+      '#{{issue}} no tenía responsable, así que se asignó a @{{actor}}, que pidió el build. La aprobación sigue.',
+      '',
+      'Nada que hacer ahora: si lo va a revisar otra persona, cambia el responsable.',
     ],
     ready_denied: [
       '#{{issue}} no se construyó: solo quienes tienen acceso de escritura pueden aprobar un issue con ready, así que se quitaron las etiquetas ready y go',
@@ -529,6 +587,9 @@ export const CATALOG = {
       '{{next_line}}',
       'Aplicada por: @{{actor}}',
     ],
+    approval_record: [
+      'Nada que hacer ahora: Relevo registró el título y la descripción aprobados con ready (huella {{fingerprint}}), para que go pueda saber si cambiaron.',
+    ],
     approval_withdrawn: [
       '#{{issue}} no se construyó: {{edited_phrase}} después de que se aprobara, así que la aprobación se retiró y el issue vuelve a ser un borrador',
       'Aprobado por: @{{approver}}',
@@ -567,6 +628,16 @@ export const CATALOG = {
       'Nombra `{{file}}`, que #{{other}} también nombra y aún no se fusionó, así que construir los dos a la vez generaría un conflicto. Empieza solo cuando se fusione #{{other}}, o como máximo pasadas {{hours}} horas.',
       '{{wait_marker}}',
     ],
+    build_abandoned: [
+      '#{{issue}}: el último build local terminó sin avisar. Su tiempo de trabajo y el de relevo posterior no quedan registrados.',
+      'Tu siguiente paso: si el comando que lo detectó se detuvo, ejecuta lo que indicó en su terminal.',
+      '{{abandoned_marker}}',
+    ],
+    fix_stopped: [
+      '#{{issue}}: la iteración {{iteration}} del fix terminó sin commit y sin push.',
+      'Tu siguiente paso: ejecuta `/relevo:fix {{issue}}` otra vez. Si sus cambios siguen sin commit en la carpeta, apártalos antes con `git stash -u`, y nunca hagas commit a mano de lo que se rechazó.',
+      '{{fix_run_marker}}',
+    ],
     fix_done: [
       '#{{issue}} "{{title}}" corregido (iteración {{iteration}})',
       '',
@@ -576,6 +647,7 @@ export const CATALOG = {
       'Commit: {{commit}}',
       '@{{recipient}} {{ask}}',
       '{{next_line}}',
+      '{{fix_run_marker}}',
       '{{qa_record_marker}}',
       '{{qa_commit_marker}}',
     ],
@@ -604,7 +676,25 @@ export const CATALOG = {
     ship_needs_app: [
       '@{{actor}} #{{issue}} no se fusionó: {{base}} exige status checks',
       '',
-      'El commit del archivo necesita sus propios checks, y un push con el token del workflow no lanza ninguno. Crea una GitHub App para este repositorio y guarda su id y su clave privada como los secrets RELEVO_SHIP_APP_ID y RELEVO_SHIP_APP_KEY (ver docs/execution.es.md), o ejecuta `/relevo:ship {{issue}}`. No se archivó nada; se quitó la etiqueta.',
+      'El commit del archivo necesita sus propios checks, y las ejecuciones de workflows de un push hecho con el token del workflow quedan retenidas hasta que una persona las aprueba. Crea una GitHub App para este repositorio y guarda su id y su clave privada como los secrets RELEVO_SHIP_APP_ID y RELEVO_SHIP_APP_KEY (ver docs/execution.es.md), o ejecuta `/relevo:ship {{issue}}`. No se archivó nada; se quitó la etiqueta.',
+    ],
+    ship_held: [
+      '@{{actor}} #{{issue}} no se fusionó: hay ejecuciones de workflows de este pull request esperando aprobación',
+      '',
+      'Tu siguiente paso: que las apruebe alguien con permiso de escritura.',
+      '1. Abre el pull request {{pr}}.',
+      '2. Selecciona **Approve workflows to run**.',
+      '3. Vuelve a poner la etiqueta relevo:ship cuando los checks pasen.',
+      'Antes de volver a poner la etiqueta, también hay que resolver esto: {{reasons}}',
+      'No se fusionó nada y el issue conserva su estado; se quitó la etiqueta relevo:ship.',
+    ],
+    ship_no_head_ci: [
+      '@{{actor}} #{{issue}} no se fusionó: no corrió ningún check en el commit que se fusionaría',
+      '',
+      'Tu siguiente paso: cierra y vuelve a abrir el pull request {{pr}}, y vuelve a poner la etiqueta relevo:ship cuando los checks pasen.',
+      'La otra opción es `/relevo:ship {{issue}}`, que fusiona sin checks solo si lo confirmas.',
+      'Antes de volver a poner la etiqueta, también hay que resolver esto: {{reasons}}',
+      'No se fusionó nada y el issue conserva su estado; se quitó la etiqueta relevo:ship.',
     ],
     ship_done: [
       '#{{issue}} fusionada ✅',
@@ -1123,6 +1213,42 @@ function qaRecordMarker(kind, values) {
   return recordMarker({ command, passed, rounds: record.rounds, kind: values.kind, withText: record.withText === true });
 }
 
+/** A dependency in another repository that could not be read, with what GitHub answered when it is known ({ status, message }). */
+export function unreadableDependency({ ref, repo, answer = null }, language = 'en') {
+  const es = pickLanguage(language) === 'es';
+  const answered = answer?.status ? `${es ? 'GitHub respondió' : 'GitHub answered'} ${answer.status}` : '';
+  const said = [answered, answer?.message?.replace(/\.+$/, '')].filter(Boolean).join(': ');
+  const why = said ? `${said}; ` : '';
+  return es
+    ? `${ref} (no se pudo leer: ${why}revisa el secreto RELEVO_LINKS_TOKEN y que ${repo} esté en links)`
+    : `${ref} (could not be read: ${why}check the RELEVO_LINKS_TOKEN secret and that ${repo} is in links)`;
+}
+
+const PHASE_TEXT = {
+  en: { title: 'Time by phase:', preflight: 'preflight', group: 'developer, group {n}', fix: 'developer, corrections', gate: 'validation gate', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Hand-off time before this build: {n}', locale: 'en-US' },
+  es: { title: 'Tiempo por fase:', preflight: 'comprobaciones previas', group: 'desarrollador, grupo {n}', fix: 'desarrollador, correcciones', gate: 'validación automática', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Tiempo de relevo antes de esta construcción: {n}', locale: 'es-ES' },
+};
+
+const isFigure = (value) => Number.isInteger(value) && value >= 0;
+
+// One line per entry of `phaseSummary` (lib/run-budget.mjs), with the figures that are known.
+function phaseLines(phases, text) {
+  const lines = (Array.isArray(phases) ? phases : []).map(({ phase, group, duration_ms, tokens }) => {
+    const name = LENSES.includes(phase) ? text.lens.replace('{n}', phase) : text[phase]?.replace('{n}', group);
+    const figures = [
+      isFigure(duration_ms) ? formatDuration(duration_ms) : null,
+      isFigure(tokens) ? text.tokens.replace('{n}', tokens.toLocaleString(text.locale)) : null,
+    ].filter(Boolean);
+    return name && figures.length ? `- ${name}: ${figures.join(', ')}` : null;
+  }).filter(Boolean);
+  return lines.length ? [text.title, ...lines].join('\n') : '';
+}
+
+// The hidden start of a fix run, which lib/hand-off.mjs reads from the comment that ends it.
+function fixRunMarker(startedAt) {
+  return /^[1-9]\d{0,14}$/.test(String(startedAt ?? '')) ? `<!-- relevo:fix-run {"started_at":${startedAt}} -->` : '';
+}
+
 export function renderMessage(kind, data = {}, language = 'en') {
   if (!REQUIRED[kind]) throw new Error(`unknown message kind "${kind}"`);
   const values = { ...data };
@@ -1162,8 +1288,8 @@ export function renderMessage(kind, data = {}, language = 'en') {
   }
   if (kind === 'approval_withdrawn') {
     const phrases = es
-      ? { issue: 'el issue cambió', body: 'su descripción cambió', title: 'su título cambió', 'title and body': 'su título y su descripción cambiaron' }
-      : { issue: 'the issue changed', body: 'its body changed', title: 'its title changed', 'title and body': 'its title and body changed' };
+      ? { issue: 'el issue cambió', body: 'su descripción cambió', title: 'su título cambió', 'title and body': 'su título y su descripción cambiaron', 'title or body': 'su título o su descripción cambiaron' }
+      : { issue: 'the issue changed', body: 'its body changed', title: 'its title changed', 'title and body': 'its title and body changed', 'title or body': 'its title or body changed' };
     if (!phrases[values.edited]) throw new Error(`message "approval_withdrawn" has an unknown edit "${values.edited}"`);
     values.edited_phrase = phrases[values.edited];
   }
@@ -1284,6 +1410,11 @@ export function renderMessage(kind, data = {}, language = 'en') {
     // With no ask the person to tell is mentioned in front of the step; with one, the ask has its own line above.
     values.next_line = present(values.recipient) && !present(values.ask) ? `@${values.recipient} ${line}` : line;
   }
+  // `phases` and `wait_ms` are what render-message.mjs read; the lines and the marker are only ever built here.
+  values.phase_lines = kind === 'built' ? phaseLines(values.phases, PHASE_TEXT[language_]) : '';
+  values.wait_line = kind === 'built' && isFigure(values.wait_ms) ? PHASE_TEXT[language_].wait.replace('{n}', formatDuration(values.wait_ms)) : '';
+  values.fix_run_marker = ['fix_done', 'fix_stopped', 'build_failed'].includes(kind) ? fixRunMarker(values.run_started_at) : '';
+  values.abandoned_marker = kind === 'build_abandoned' ? '<!-- relevo:run-abandoned -->' : '';
   values.qa_record_marker = qaRecordMarker(kind, values);
   // The last commit that passed QA: only the checked identifier is written, and only where QA passed.
   values.qa_commit_marker = ['built', 'fix_done', 'qa_passed'].includes(kind) ? commitMarker(kind === 'qa_passed' ? values.commit : values.qa_commit) : '';
@@ -1374,7 +1505,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
     const names = [...template.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
     const optionalEmpty = names.some((n) => !present(values[n]) && !n.endsWith('_suffix'));
     if (names.length > 0 && optionalEmpty) return;
-    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' || n === 'qa_record_marker' || n === 'qa_commit_marker' || n === 'missing' || n === 'next_line' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
+    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' || n === 'qa_record_marker' || n === 'qa_commit_marker' || n === 'fix_run_marker' || n === 'phase_lines' || n === 'missing' || n === 'next_line' || n === 'blockers' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
   });
 
   // Collapse repeated blank lines and trim the ends.

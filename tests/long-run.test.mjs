@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lastLine, statusLine, statusOf, tailLines, validId } from '../scripts/lib/long-run.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const RUN = new URL('../scripts/long-run.mjs', import.meta.url).pathname;
 const GATE = new URL('../scripts/validation-gate.mjs', import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -260,7 +260,12 @@ test('--resume needs --only, and cannot be given with --retry', () => {
 });
 
 test('Scenario: Retry in a web session - refused, and the message says to apply ready again and run go without --retry', () => {
-  const r = spawnSync('node', [`${root}scripts/go-plan.mjs`, '--repo', 'o/r', '--config', config, '--only', '7', '--retry'], { encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_REMOTE: 'true' } });
+  // A `gh` that always fails: the refusal must not depend on the sign-in or the network of the machine.
+  const bin = join(dir, 'no-gh');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n');
+  chmodSync(join(bin, 'gh'), 0o755);
+  const r = spawnSync('node', [`${root}scripts/go-plan.mjs`, '--repo', 'o/r', '--config', config, '--only', '7', '--retry'], { encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_REMOTE: 'true', PATH: `${bin}:${process.env.PATH}` } });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /--retry is not available in a session on the web/);
   assert.match(r.stderr, /apply ready again on #7.*without --retry/);
@@ -293,5 +298,32 @@ test('Scenario: The workflow reads the limits from relevo.yml - the output carri
     assert.equal(off.max_cost, '');
   } finally {
     writeFileSync(config, 'limits:\n  run_max_cost: 5\nteam:\n  spec_writer: persona-a\n  members: [persona-a, persona-b]\n');
+  }
+});
+
+test('go-plan --route: the run takes that route on a machine', () => {
+  const input = join(dir, 'route.json');
+  writeFileSync(input, JSON.stringify({ ...state({ body: `${BODY}\nRoute: direct\n` }), person: 'persona-a' }));
+  const run = (extra) => JSON.parse(execFileSync('node', [`${root}scripts/go-plan.mjs`, '--input', input, '--config', config, '--only', '7', '--place', 'local', ...extra], { encoding: 'utf8' })).decisions[0];
+  assert.deepEqual([run([]).route, run([]).route_source], ['direct', 'issue']);
+  const over = run(['--route', 'pipeline']);
+  assert.deepEqual([over.route, over.route_source, over.qa_retries], ['pipeline', 'flag', 1]);
+});
+
+test('Scenario: A value that is not a route - go-plan refuses before it reads anything and names the two values', () => {
+  const missing = join(dir, 'no-such-file.yml');
+  for (const extra of [['--route', 'fast'], ['--route']]) {
+    const r = spawnSync('node', [`${root}scripts/go-plan.mjs`, '--config', missing, '--place', 'local', ...extra], { encoding: 'utf8' });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /--route must be pipeline or direct/);
+    assert.equal(r.stdout, '');
+  }
+});
+
+test('go-plan --route is refused for a cloud build', () => {
+  for (const extra of [[], ['--place', 'cloud']]) {
+    const r = spawnSync('node', [`${root}scripts/go-plan.mjs`, '--config', config, '--route', 'direct', ...extra], { encoding: 'utf8' });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /--route is only for a build on this machine/);
   }
 });

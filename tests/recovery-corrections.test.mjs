@@ -18,6 +18,9 @@ import { resumeState, STALE_TEXT } from '../scripts/lib/resume-check.mjs';
 import { deleteBranch, retryableBranches, webRetry } from '../scripts/lib/retry-branch.mjs';
 import { stateDir, worktreePath } from '../scripts/lib/worktree-path.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const BODY = '## Summary\n\nA counter.\n\n## Scenarios\n\n- **WHEN** the user taps\n- **THEN** the counter goes up\n\n## Edge cases\n\n- at 99: shows 100\n\n## Out of scope\n\n- saving it\n';
 const { config } = loadConfig('limits:\n  run_max_cost: 5\nteam:\n  spec_writer: persona-a\n  members: [persona-a]\n');
 const failed = (over = {}) => ({ number: 42, title: 'Summary screen', body: BODY, state: 'open', labels: ['relevo:build-failed'], assignees: ['persona-a'], milestone: null, ready_at: '2026-10-15T10:00:00Z', ready_by: 'persona-a', has_branch: true, resume_check: { state: 'existing', reason: 'x' }, ...over });
@@ -347,10 +350,10 @@ test('Scenario: Approving keeps what the recovery chose - a files project', () =
   }
 });
 
-test('Scenario: The text changed before a rebuild or a resume - a GitHub planner', () => {
+test('Scenario: A failed build - a rebuild and a resume follow the rules of an edited text and of the record', () => {
   const base = { config, permissions: { 'persona-a': 'write' }, place: 'local', person: 'persona-a', only: 42 };
   const later = { 42: { ok: true, at: '2026-10-16T10:00:00Z' } };
-  const web = { 42: { ok: true, at: '2026-10-16T10:00:00Z', any_change: true } };
+  const web = (record) => ({ 42: { ok: true, at: '2026-10-16T10:00:00Z', any_change: true, record } });
   const rec = (kind) => ({ issue: 42, kind, command: '/relevo:go 42', line: 'x' });
   const cases = [
     { recovery: rec('rebuild'), issue: failed({ has_branch: false, resume_check: null }) },
@@ -359,11 +362,12 @@ test('Scenario: The text changed before a rebuild or a resume - a GitHub planner
   ];
   for (const { issue, ...over } of cases) {
     const d = (canAsk, edits) => planGo({ ...base, ...over, issues: [issue], canAsk, edits }).decisions[0];
-    for (const [canAsk, edits, report] of [[true, later, 'approve_edited'], [false, later, 'retry_edited'], [true, web, 'retry_edited']]) {
+    for (const [canAsk, edits, report] of [[true, later, 'approve_edited'], [false, later, 'retry_edited'], [true, web('none'), 'approve_edited'], [false, web('none'), 'retry_edited'], [true, web('mismatch'), 'approve_edited'], [false, web('mismatch'), 'retry_edited']]) {
       const got = d(canAsk, edits);
       assert.deepEqual([got.action, got.report, got.labels, got.comment], ['report', report, { add: [], remove: [] }, null], `${over.recovery.kind} ${report}`);
     }
     assert.doesNotMatch(d(false, later).reason, /--retry/);
+    assert.equal(d(false, web('match')).action, 'start');
   }
 });
 
@@ -480,6 +484,7 @@ const tip = process.env.TIP;
 if (process.env.LABEL) issue.labels = process.env.LABEL.split(',').map((name) => ({ name }));
 const path = a.find((x) => x.startsWith('repos/')) ?? '';
 const out = (v) => process.stdout.write(JSON.stringify(v));
+if (process.env.WRITES && a.includes('-X')) require('node:fs').appendFileSync(process.env.WRITES, a.join(' ') + '\\n');
 if (a[0] === 'issue' && !process.env.CLAUDE_CODE_REMOTE) out({ ...issue, state: 'OPEN' });
 else if (a[0] !== 'api') { process.stderr.write('GraphQL: refused in this session'); process.exit(1); }
 else if (a[1] === 'user') out({ login: 'ana' });
@@ -528,6 +533,36 @@ test('Scenario: The given command is accepted - in a session on the web the issu
   for (const flags of [['--resume'], []]) {
     const d = decisionOf(exec('go-plan.mjs', ['--repo', 'o/r', '--place', 'local', '--only', '7', ...flags], web));
     assert.equal(d.action, 'start', d.reason);
+  }
+});
+
+test('Scenario: A failed build - in a session on the web the hash on the branch decides, not the moment of the last change', () => {
+  // The stub: the issue changed after `ready` and has no record of the approved text.
+  const { exec } = webProject('web-hash');
+  const build = (name, body, flags) => {
+    const writes = join(scratch, `${name}.writes`);
+    writeFileSync(writes, '');
+    const tip = `wip: stopped by limit (#7)\n\nIssue-hash: ${issueHash({ title: 'Counter', body })}`;
+    const r = exec('go-plan.mjs', ['--repo', 'o/r', '--place', 'local', '--only', '7', '--apply', '--claim', ...flags], { CLAUDE_CODE_REMOTE: 'true', TIP: tip, WRITES: writes });
+    return { r, writes: readFileSync(writes, 'utf8') };
+  };
+
+  for (const [name, flags] of [['same-resume', ['--can-ask', '--resume']], ['same', ['--can-ask']], ['same-unattended', []]]) {
+    const { r, writes } = build(name, BODY, flags);
+    const d = decisionOf(r);
+    assert.deepEqual([d.action, d.report, d.approval], ['start', undefined, undefined], `${name}: ${d.reason}`);
+    assert.match(writes, /-X POST repos\/o\/r\/issues\/7\/labels/, name);
+  }
+
+  // The hash of the branch is of another text than the one of the issue now.
+  const resumed = build('changed-resume', `${BODY}- before the edit\n`, ['--can-ask', '--resume']);
+  assert.equal(resumed.r.status, 2, resumed.r.stdout);
+  assert.equal(resumed.writes, '');
+  for (const [name, flags] of [['changed', ['--can-ask']], ['changed-unattended', []]]) {
+    const { r, writes } = build(name, `${BODY}- before the edit\n`, flags);
+    const d = decisionOf(r);
+    assert.deepEqual([d.action, d.labels, d.comment], ['report', { add: [], remove: [] }, null], name);
+    assert.equal(writes, '', name);
   }
 });
 

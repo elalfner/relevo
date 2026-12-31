@@ -7,6 +7,9 @@ import { join } from 'node:path';
 import { pickLanguage, renderMessage } from '../scripts/lib/messages.mjs';
 import { noticeFor } from '../scripts/lib/local-instance.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 // These tests describe the messages of a terminal and of the cloud, where a branch is deleted with git; in a session on the web they give the branches page (see next-step.test.mjs).
 process.env.CLAUDE_CODE_REMOTE = '';
 
@@ -342,7 +345,7 @@ test('Scenario: No credential - the cloud_not_configured message names the local
 
 test('the ship messages render in both languages and mention only the person who applied the label', () => {
   const data = { actor: 'persona-c', issue: 31, reasons: 'checks are failing: test', approvers: '@persona-b', base: 'dev', pr: '#40', commit: 'abcdef1', run: 'https://example.com/run/1', };
-  ['ship_stopped', 'ship_retry', 'ship_not_approver', 'ship_no_ci', 'ship_needs_app', 'ship_done', 'ship_failed'].forEach((kind) => {
+  ['ship_stopped', 'ship_retry', 'ship_not_approver', 'ship_no_ci', 'ship_needs_app', 'ship_held', 'ship_no_head_ci', 'ship_done', 'ship_failed'].forEach((kind) => {
     ['en', 'es'].forEach((language) => {
       const text = renderMessage(kind, data, language);
       assert.match(text, /#31/, `${kind} ${language}`);
@@ -356,6 +359,14 @@ test('the ship messages render in both languages and mention only the person who
   assert.match(renderMessage('ship_retry', data), /^@persona-c #31 was not shipped/);
   assert.match(renderMessage('ship_needs_app', data), /RELEVO_SHIP_APP_ID and RELEVO_SHIP_APP_KEY/);
   assert.match(renderMessage('ship_no_ci', data, 'es'), /review.ship_without_ci: true/);
+  assert.match(renderMessage('ship_held', data), /Open pull request #40\.\n2\. Select \*\*Approve workflows to run\*\*\.\n3\. Apply the relevo:ship label again/);
+  assert.match(renderMessage('ship_held', data, 'es'), /Selecciona \*\*Approve workflows to run\*\*/);
+  assert.match(renderMessage('ship_held', data), /also has to be solved: checks are failing: test/);
+  assert.doesNotMatch(renderMessage('ship_held', { actor: 'a', issue: 31, pr: '#40' }), /also has to be solved/);
+  assert.match(renderMessage('ship_no_head_ci', data), /close and reopen pull request #40[^]*`\/relevo:ship 31`, which merges without checks only if you confirm it/);
+  assert.match(renderMessage('ship_no_head_ci', data, 'es'), /cierra y vuelve a abrir el pull request #40[^]*fusiona sin checks solo si lo confirmas/);
+  assert.match(renderMessage('ship_no_head_ci', data), /also has to be solved: checks are failing: test/);
+  assert.doesNotMatch(renderMessage('ship_no_head_ci', { actor: 'a', issue: 31, pr: '#40' }), /also has to be solved/);
   assert.match(renderMessage('ship_failed', { issue: 31, run: 'https://example.com/run/1' }), /^#31 was not shipped[^]*\nRead the log/);
   assert.match(renderMessage('ship_failed', { issue: 31, run: 'https://example.com/run/1', actor: 'persona-c' }), /\n@persona-c read the log/);
 });
@@ -828,6 +839,19 @@ test('no message tells a person that applying ready alone builds an issue', () =
   });
 });
 
+test('Scenario: No assignee and nobody can be assigned - no_assignee asks to assign and request again, with no new approval', () => {
+  const en = renderMessage('no_assignee', { issue: 42, actor: 'ana' }, 'en');
+  assert.match(en, /@ana your next step: assign the issue .*, then apply go or run `\/relevo:go 42` on your machine\. The approval stays\./);
+  const es = renderMessage('no_assignee', { issue: 42, actor: 'ana' }, 'es');
+  assert.match(es, /asigna el issue .* y luego pon go o ejecuta `\/relevo:go 42` en tu máquina\. La aprobación sigue\./);
+  assert.doesNotMatch(`${en}\n${es}`, /ready/);
+});
+
+test('Scenario: No assignee - assigned_for_build says who was assigned and why, in both languages', () => {
+  assert.match(renderMessage('assigned_for_build', { issue: 42, actor: 'ana' }, 'en'), /^#42 had no assignee, so it was assigned to @ana, who asked for the build\./);
+  assert.match(renderMessage('assigned_for_build', { issue: 42, actor: 'ana' }, 'es'), /^#42 no tenía responsable, así que se asignó a @ana, que pidió el build\./);
+});
+
 test('Scenario: Body edited days after the approval - approval_withdrawn names the approver and asks for a new approval', () => {
   const en = renderMessage('approval_withdrawn', { issue: 42, edited: 'body', approver: 'ana' }, 'en');
   assert.match(en, /^#42 was not built: its body changed after it was approved, so the approval was withdrawn and the issue is a draft again/);
@@ -1025,10 +1049,13 @@ test('Scenario: Recording fails - render-message reads qa_log, keeps no text for
   const log = join(dir, 'qa.jsonl');
   writeFileSync(log, `${JSON.stringify(RECORD.rounds[0])}\n`);
   const cli = new URL('../scripts/render-message.mjs', import.meta.url).pathname;
+  // `built` asks the tracker for the hand-off time: this `gh` answers nothing, so no test run reaches a real one.
+  writeFileSync(join(dir, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}` };
   const render = (data, trust) => {
     const config = join(dir, 'relevo.yml');
     if (trust) writeFileSync(config, `trust: ${trust}\nlimits:\n  run_max_cost: 5\nplatforms:\n  app:\n    path: .\n    stack: flutter\n    targets: [android]\n`);
-    const r = spawnSync('node', [cli, 'built', '--config', trust ? config : join(dir, 'none.yml'), '--language', 'en'], { cwd: dir, encoding: 'utf8', input: JSON.stringify(data) });
+    const r = spawnSync('node', [cli, 'built', '--config', trust ? config : join(dir, 'none.yml'), '--language', 'en'], { cwd: dir, env, encoding: 'utf8', input: JSON.stringify(data) });
     assert.equal(r.status, 0, r.stderr);
     return r.stdout.trimEnd();
   };

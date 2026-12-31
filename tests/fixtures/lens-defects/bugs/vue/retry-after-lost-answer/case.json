@@ -1,0 +1,10 @@
+{
+ "lens": "bugs",
+ "stack": "vue",
+ "case": "retry-after-lost-answer",
+ "description": "A save whose answer is lost is retried with other quantities under the same key, because the key is renewed only when the products change; the screen reports success while the server keeps the first quantities.",
+ "expected": {
+  "lens": "bugs",
+  "finding": "idempoten|same key|(old|pending) key"
+ }
+}

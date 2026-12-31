@@ -954,6 +954,20 @@ test('Scenario: A refused abandoned build - with no worktree it is build-failed 
   }
 });
 
+test('Scenario: An abandoned local build - a comment records that its times are unknown, and a tracker that fails changes nothing', async () => {
+  const state = () => ({ ...stateAt({ ended: null, lastChange: NOW - 16 * 60000 }), end: () => {} });
+  const posted = [];
+  const first = ordered([NAMES.building, NAMES.local]);
+  first.tracker.commentAdd = (n, body) => posted.push(body);
+  assert.equal((await run(first.runner, { stateTracker: first.tracker, state: state(), now: () => NOW })).status, 0);
+  assert.match(posted[0], /^<!-- relevo:run-abandoned -->$/m);
+  const second = ordered([NAMES.building, NAMES.local]);
+  second.tracker.commentAdd = () => { throw new Error('no network'); };
+  const r = await run(second.runner, { stateTracker: second.tracker, state: state(), now: () => NOW });
+  assert.equal(r.status, 0, r.messages.join('\n'));
+  assert.match(r.messages.join('\n'), /could not record on #\S+ that the build was abandoned: no network/);
+});
+
 test('Scenario: A refused abandoned build - no agent is started on an issue that is still building, and nothing changes', async () => {
   const cases = [
     [[NAMES.building, NAMES.local], { ended: null, lastChange: NOW - 60000 }, /is already being built[\s\S]*1 min ago/],
@@ -1098,7 +1112,9 @@ test('Scenario: A ready issue that resumes from its branch - every entry path re
       for (const [name, labels] of Object.entries(states)) {
         for (const flag of ['none', 'resume', 'retry']) {
           for (const branch of ['resume', 'absent', 'changed', 'foreign']) {
-            const comments = await resumedCut({ files, kept, labels, resume: flag === 'resume', retry: flag === 'retry', branch });
+            const posted = await resumedCut({ files, kept, labels, resume: flag === 'resume', retry: flag === 'retry', branch });
+            // The comment of an abandoned build is its own thing, not the record of a stall.
+            const comments = posted.filter((c) => !c.body.includes('relevo:run-abandoned'));
             // `--resume` is refused on a ready or queued issue, and `--retry` builds from the beginning.
             const records = branch === 'resume' && flag !== 'retry' && !(flag === 'resume' && ['ready', 'queued'].includes(name));
             const path = `files: ${files}, kept: ${kept}, ${name}, flag: ${flag}, branch: ${branch}`;
@@ -1154,4 +1170,86 @@ test('For uncommitted work on a failed build whose recovery refuses a resume, --
   assert.equal(r.status, 2);
   assert.doesNotMatch(r.messages.join('\n'), /--resume/);
   assert.match(r.messages.join('\n'), /To start over/);
+});
+
+/** A runner whose tracker answers `body` for the body of the issue (an Error is thrown); calls are recorded as in fakeRunner. */
+function routeRunner(body) {
+  const runner = fakeRunner();
+  const capture = runner.capture.bind(runner);
+  runner.capture = (cmd, args, options) => {
+    const answer = capture(cmd, args, options);
+    if (cmd !== 'node' || !args.includes('body')) return answer;
+    if (body instanceof Error) throw body;
+    return JSON.stringify({ body });
+  };
+  return runner;
+}
+const bodyReads = (runner) => runner.calls.filter((c) => c.cmd === 'node' && c.args.includes('body'));
+
+test('Scenario: Override for one run - the prompt carries --route, the run says it and the text of the issue is not read', async () => {
+  for (const [route, build] of [['pipeline', 'Pipeline build'], ['direct', 'Direct build']]) {
+    const runner = routeRunner('Route: direct');
+    const r = await run(runner, { route });
+    assert.equal(r.status, 0);
+    assert.equal(runner.calls.find((c) => c.kind === 'stream').args[1], `/relevo:go 42 --route ${route}`);
+    assert.ok(r.messages.includes(`#42 gets a ${build} (route: ${route}, from --route, for this run only)`), r.messages.join('\n'));
+    assert.equal(bodyReads(runner).length, 0);
+  }
+  const agy = planLocalRun({ issue: '42', repoRoot: REPO, config: { ...config, agent: { ...config.agent, build: 'antigravity' } }, route: 'direct' });
+  assert.equal(agy.claude[1][agy.claude[1].indexOf('--prompt') + 1], '/relevo:go 42 --route direct');
+});
+
+test('Scenario: A build on a machine follows the line - the run says the route before the agent starts', async () => {
+  const printed = [];
+  const runner = routeRunner('Text.\n\nRoute: direct\n');
+  const stream = runner.run.bind(runner);
+  let before = null;
+  runner.run = (...args) => {
+    before = [...printed];
+    return stream(...args);
+  };
+  const r = await run(runner, { print: (m) => printed.push(m) });
+  assert.equal(r.status, 0);
+  assert.ok(before.includes('#42 gets a Direct build (route: direct, from the line `Route:` of the issue)'), before.join('\n'));
+  assert.equal(runner.calls.find((c) => c.kind === 'stream').args[1], '/relevo:go 42');
+});
+
+test('an issue with no route line is said to get a Pipeline build, and a line that is not valid is named', async () => {
+  const plain = await run(routeRunner('Text.'));
+  assert.ok(plain.messages.includes('#42 gets a Pipeline build (route: pipeline, the issue has no line `Route:`)'));
+  const bad = await run(routeRunner('Route: fast'));
+  assert.ok(bad.messages.includes('the route of #42 is not valid: Route: must be pipeline or direct (got "fast")'), bad.messages.join('\n'));
+});
+
+test('a body that cannot be read never stops the build', async () => {
+  const r = await run(routeRunner(new Error('HTTP 502')));
+  assert.equal(r.status, 0);
+  assert.ok(r.messages.includes('the route of #42 could not be read here; the build follows the line `Route:` of the issue'), r.messages.join('\n'));
+});
+
+test('Scenario: A value that is not a route - go-local refuses before anything runs and names the two accepted values', async () => {
+  const runner = fakeRunner();
+  const r = await run(runner, { route: 'fast' });
+  assert.equal(r.status, 2);
+  assert.deepEqual(r.messages, ['--route must be pipeline or direct (got "fast")']);
+  assert.equal(runner.calls.length, 0);
+});
+
+test('the command-line wrapper refuses a bad --route before it reads relevo.yml, and does not take its value for the issue', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relevo-gl-route-'));
+  try {
+    const script = join(root, 'scripts/go-local.mjs');
+    for (const [args, got] of [[['42', '--route', 'fast'], ' (got "fast")'], [['42', '--route'], '']]) {
+      const bad = spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: 'utf8' });
+      assert.equal(bad.status, 2);
+      assert.equal(bad.stderr.trim(), `--route must be pipeline or direct${got}`);
+    }
+    writeFileSync(join(dir, 'relevo.yml'), readFileSync(`${root}templates/relevo.yml`, 'utf8'));
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd: dir }).status, 0);
+    const dry = spawnSync(process.execPath, [script, '--route', 'direct', '42', '--dry-run'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /claude -p "\/relevo:go 42 --route direct"/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

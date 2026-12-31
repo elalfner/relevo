@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CASE_IDS, planCases, relevoCi, remoteRecipe, renderInstructions, renderReport, verdict } from '../scripts/lib/gate-selftest.mjs';
 
+// A spawned script never reads or writes the ledger of the run that runs these tests.
+process.env.RELEVO_PROGRESS_DIR = '';
+
 const SELFTEST = new URL('../scripts/gate-selftest.mjs', import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 

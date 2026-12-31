@@ -322,6 +322,15 @@ test('Scenario: Archive commit without checks - the summary names the approved h
   assert.equal(d.summary.checksOid, 'aaa1111');
 });
 
+test('checks carried from a commit other than the approval baseline name that commit', () => {
+  const d = shipDecision({
+    config: peer, pr: pr({ statusCheckRollup: [], headRefOid: 'bbb2222' }), invoker: 'persona-c',
+    baselineChecks: { archiveOnly: true, rollup: GOOD_CHECKS, oid: 'ccc3333' },
+  });
+  assert.equal(d.summary.checksFrom, 'baseline');
+  assert.equal(d.summary.checksOid, 'ccc3333');
+});
+
 test('Scenario: Checks ran on the merged head - the summary names the merged head', () => {
   const d = shipDecision({ config: peer, pr: pr({ headRefOid: 'bbb2222' }), invoker: 'persona-c', baseline: 'aaa1111' });
   assert.equal(d.summary.checksFrom, 'head');

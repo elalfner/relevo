@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 // Plans what `go` should do. Reads GitHub (or a JSON file), prints the decisions as JSON.
 //
-//   node scripts/go-plan.mjs --repo owner/name [--config relevo.yml] [--place cloud|local] [--credential false] [--running 12,13] [--only 31] [--retry|--resume] [--can-ask] [--apply] [--claim] [--github-output file]
+//   node scripts/go-plan.mjs --repo owner/name [--config relevo.yml] [--place cloud|local] [--credential false] [--running 12,13] [--only 31] [--retry|--resume] [--route pipeline|direct] [--can-ask] [--apply] [--claim] [--github-output file]
 //   node scripts/go-plan.mjs --input state.json  [--config relevo.yml] [--place cloud|local]
 //
 // --place   where the build would run: `cloud` (the default; the workflow) plans the issues that carry the `go` label, or
 //           `local` (the skill, with no decision of the workflow) plans a `ready` issue for the person who runs it, with no label.
 //           In the cloud, `go` on a `build-failed` issue with --only N is a rebuild when the issue has no branch on the remote.
 //           With --input that person is `person`; `has_branch` of the issue says whether it has a branch.
+// --route   with --place local: builds with that route for this run, whatever the line `Route:` of the issue says. Refused in the cloud.
 // --only N  also reads when the body of issue N was last edited (one GraphQL query): a text edited after `ready` is not built.
-//           With --input it is `last_edited`, keyed by issue (`{ "7": { "ok": true, "at": null } }`), else unchecked.
+//           In a session on the web it reads the last change of the issue and compares its text with the record of the approved one.
+//           With --input it is `last_edited`, keyed by issue (`{ "7": { "ok": true, "at": null } }`), else unchecked; on the web
+//           the entry also has `any_change` and `record`, and the file may give `cloudCanBuild`.
 // --only N  keeps only the decision for issue N (the whole queue is still planned, so limits stay correct).
 // With --only N on a `build-failed` issue the recovery (recovery.mjs; `recovery` with --input) is read: with no flag it resumes or
 //           rebuilds, else its sentence is said and nothing changes.
@@ -23,7 +26,7 @@
 //           body was edited after `ready`, and a person who may approve issues, is reported as `approve_edited` (with `approval`: who approved
 //           and when, what was edited and when), so the skill asks. Without it the approval is withdrawn as before.
 //           Also before a `build-failed` issue is recovered; if nobody can be asked: `retry_edited`, no change.
-//           It is ignored in the cloud and where only the last change of the whole issue is known (a session on the web).
+//           In a session on the web with no record of the approved text, `approval.edited` is `unknown`. It is ignored in the cloud.
 // --apply   carries out every decision except `start` (labels, assignees, comments).
 // --claim   also carries out the `start` decision of the issue given by --only (marks it as building).
 // --github-output FILE  appends `action=<decision action, or none>`, `decision_b64=<the decision as base64 JSON>` and, for a start,
@@ -48,6 +51,7 @@ import { branchOf as remoteBranchOf, resumeCheckFor } from './lib/resume-lookup.
 import { latestStalled } from './lib/stalled-marker.mjs';
 import { resumeState } from './lib/resume-check.mjs';
 import { issueHash } from './lib/issue-hash.mjs';
+import { routeFlagProblem } from './lib/issue-route.mjs';
 import { applyFiles, planFiles } from './lib/plan-files.mjs';
 import { loadTracker } from './lib/tracker/load.mjs';
 import { assessKept, findStranded } from './lib/stranded-run.mjs';
@@ -58,6 +62,7 @@ import { keptWorktree } from './lib/stranded-work.mjs';
 import { stateOf } from './lib/worktree-path.mjs';
 import { isRemote } from './lib/gh-web.mjs';
 import { ghClient } from './lib/gh-client.mjs';
+import { cloudState, readCloudFacts } from './lib/go-where.mjs';
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -68,6 +73,14 @@ const fail = (message) => {
   console.error(message);
   process.exit(2);
 };
+
+// Checked before anything is read: a run never starts with a route it cannot follow.
+const route = flag('route') ? arg('route') : null;
+if (flag('route')) {
+  const problem = routeFlagProblem(route);
+  if (problem) fail(problem);
+  if ((arg('place') ?? 'cloud') === 'cloud') fail('--route is only for a build on this machine (--place local): in the cloud the line `Route:` of the issue decides');
+}
 
 const configPath = resolve(arg('config') ?? 'relevo.yml');
 if (!existsSync(configPath)) fail(`relevo.yml not found at ${configPath}. Run /relevo:init to create it.`);
@@ -181,7 +194,7 @@ if (config.tracker === 'files') {
       return { state: 'existing', reason: `the branch could not be read: ${String(error?.message ?? error).split('\n')[0].slice(0, 160)}` };
     }
   };
-  let result = planFiles({ config, tracker, recovery, only: Number.isInteger(only) ? only : null, retry: flag('retry'), resume: resumeFiles, hasBranch: (n) => (strandedFiles && n === only) || branchOf(n), canAsk: canAskRetry, resumeCheck, stalled: (n) => latestStalled(tracker.commentsList(n).map((c) => ({ user: { type: 'Bot' }, body: c.body }))) });
+  let result = planFiles({ config, tracker, route, recovery, only: Number.isInteger(only) ? only : null, retry: flag('retry'), resume: resumeFiles, hasBranch: (n) => (strandedFiles && n === only) || branchOf(n), canAsk: canAskRetry, resumeCheck, stalled: (n) => latestStalled(tracker.commentsList(n).map((c) => ({ user: { type: 'Bot' }, body: c.body }))) });
   if (strandedFiles) assessStrandedDecision(result.decisions.find((d) => d.issue === only), strandedFiles);
   if (flag('retry')) result = settleBranch(result, { issue: only, local: true });
   if (flag('apply') || flag('claim')) result.applied = applyFiles(result.decisions, { tracker, includeStart: flag('claim') });
@@ -267,7 +280,13 @@ if (arg('input')) {
   if (wantsBranch && resuming) strandedGithub = strandedOf(onlyArg, true);
   // The last edit of the body. A resume on the web compares the hash on the branch instead.
   const hashOnBranch = resuming && failed && !strandedGithub && isRemote(process.env);
-  if (Number.isInteger(onlyArg) && !hashOnBranch) state.last_edited = { [onlyArg]: readLastEdited({ gh: realGh, repo, number: onlyArg }) };
+  if (Number.isInteger(onlyArg) && !hashOnBranch) {
+    const approved = target ? { title: target.title, body: target.body, readyAt: target.ready_at } : null;
+    const edit = readLastEdited({ gh: realGh, repo, number: onlyArg, approved });
+    state.last_edited = { [onlyArg]: edit };
+    // With no record the answer may have to name `go`: only where the cloud can build.
+    if (edit.record === 'none') state.cloudCanBuild = cloudState({ ...readCloudFacts({ gh: ghClient(), repo }), agentBuild: config.agent?.build ?? 'claude' }).builds;
+  }
   if (wantsBranch && strandedGithub) {
     target.has_branch = true;
     target.resume_check = { state: 'resume', reason: null, stranded: true };
@@ -295,7 +314,7 @@ if (arg('input')) {
 // A state file may give the minutes of the recent builds as `recent_builds` (gather reads them itself from the workflow runs).
 if (state.recent_builds !== undefined) state.recentBuilds = state.recent_builds;
 const edits = state.last_edited ?? null;
-let result = planGo({ config, repo, ...state, retry, resume, place, person, edits, only: place === 'local' && Number.isInteger(onlyArg) ? onlyArg : null, canAsk: retry === null && !failedBuild ? flag('can-ask') : canAskRetry });
+let result = planGo({ config, repo, ...state, retry, resume, place, person, edits, route, only: place === 'local' && Number.isInteger(onlyArg) ? onlyArg : null, canAsk: retry === null && !failedBuild ? flag('can-ask') : canAskRetry });
 // `--credential false`: the workflow found no model credential, so nothing may be claimed for a cloud build.
 if (arg('credential') === 'false') {
   result.decisions = withoutCredential(result.decisions, state.issues, config.labels);
