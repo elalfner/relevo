@@ -41,6 +41,23 @@ The costs are the figures that Claude Code reports for a subscription, not an in
 - **No result came out clean.** The three shared two defects: a reason that the person edited before a retry was discarded, and a reason was lost when the window changed width.
 - **A real backend showed what green tests hid.** A and B did not recognise the error as the server sends it, and the tests with a simulated server did not show it.
 
+## Fourth way: a Direct build
+
+On 2026-12-31 the same issue was built a fourth way, **D**: Relevo 0.28.0 with `Route: direct` (one developer launch, the gate and each lens once, no automatic retry). It ran under the conditions of C. A new grader of the same kind graded the four results blind.
+
+| | A, native | B, OpenSpec | C, Pipeline | D, Direct |
+|---|---|---|---|---|
+| Blind rank | 4 | 3 | 2 | 1 |
+| Machine time to build | about 9 min | about 18 min | about 38 min | about 23 min |
+| Cost to build | up to $1.72 | up to $3.35 | $9.82 | $6.42 |
+| Passed its own QA | no QA | no QA | yes, after one retry | no |
+| Separate `/code-review` | $0.38 | $0.38 | $0.43 | $0.40 |
+
+- **D cost about a third less than C and took about 40% less time,** and ranked above it. The grader was only moderately sure of that order: C handled errors better, and D did better at not reporting data as saved when it was not.
+- **D is not finished.** Its QA rejected it because it did not recognise one error of the server, and a Direct build does not retry. `/relevo:fix` was not run, so its cost and time to an accepted result are higher than the table says.
+- **D was the only one that did not discard an edited reason on a retry.** Relevo 0.28.0 adds a rule of the developer for that case (#388). One run does not show that the rule is the cause.
+- D still cost about twice as much as B.
+
 ## Limits
 
 - One issue, of one platform, and one run for each way.
