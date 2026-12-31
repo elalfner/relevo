@@ -43,21 +43,16 @@ function launchesOf(groups, oneGroupEach) {
 }
 
 /**
- * { groups: [{ section, title, tasks: ['1.1', '1.2'] }], launches: [{ groups: [1, 2], tasks }], pending }.
- * `section` is the number of the heading ('1', '2', ...) or null for a task outside any section; a replica group also has `replica: true`.
- * `tool` is the tool that builds; only `antigravity` changes the launches.
+ * Every task that has a number, done or not, in file order: [{ id, done, rest, section }]. `rest` is the text after the
+ * number; `section` is { number, title } of the numbered heading above the task, one object per heading, or null.
  */
-export function taskGroups(tasksText, { tool = null } = {}) {
-  const lines = String(tasksText ?? '').split('\n');
-  const sections = [];
-  const replicas = [];
+export function sectionedTasks(tasksText) {
+  const tasks = [];
   let current = null;
-  let loose = null;
-  lines.forEach((line) => {
+  String(tasksText ?? '').split('\n').forEach((line) => {
     const heading = /^##\s+(\d+)\.\s*(.*)$/.exec(line);
     if (heading) {
-      current = { section: heading[1], title: heading[2].trim(), tasks: [] };
-      sections.push(current);
+      current = { number: heading[1], title: heading[2].trim() };
       return;
     }
     if (/^##\s/.test(line)) {
@@ -65,16 +60,32 @@ export function taskGroups(tasksText, { tool = null } = {}) {
       return;
     }
     const task = parseTaskLine(line);
-    if (!task || task.done || !task.id) return;
-    const rest = task.text.slice(task.id.length).trim();
-    if (REPLICA_MARK.test(rest)) {
-      replicas.push({ section: current ? current.section : null, title: rest.replace(REPLICA_MARK, '').trim(), tasks: [task.id], replica: true });
-      return;
-    }
-    if (current) current.tasks.push(task.id);
-    else (loose ??= { section: null, title: '', tasks: [] }).tasks.push(task.id);
+    if (task?.id) tasks.push({ id: task.id, done: task.done, rest: task.text.slice(task.id.length).trim(), section: current });
   });
-  const normal = [...sections, ...(loose ? [loose] : [])].filter((g) => g.tasks.length > 0);
+  return tasks;
+}
+
+/**
+ * { groups: [{ section, title, tasks: ['1.1', '1.2'] }], launches: [{ groups: [1, 2], tasks }], pending }.
+ * `section` is the number of the heading ('1', '2', ...) or null for a task outside any section; a replica group also has `replica: true`.
+ * `tool` is the tool that builds; only `antigravity` changes the launches.
+ */
+export function taskGroups(tasksText, { tool = null } = {}) {
+  const bySection = new Map();
+  const replicas = [];
+  for (const { id, done, rest, section } of sectionedTasks(tasksText)) {
+    if (done) continue;
+    if (REPLICA_MARK.test(rest)) {
+      replicas.push({ section: section?.number ?? null, title: rest.replace(REPLICA_MARK, '').trim(), tasks: [id], replica: true });
+      continue;
+    }
+    if (!bySection.has(section)) bySection.set(section, { section: section?.number ?? null, title: section?.title ?? '', tasks: [] });
+    bySection.get(section).tasks.push(id);
+  }
+  // The tasks under no section are one group, at the end.
+  const loose = bySection.get(null);
+  bySection.delete(null);
+  const normal = [...bySection.values(), ...(loose ? [loose] : [])];
   const pendingNormal = normal.reduce((total, g) => total + g.tasks.length, 0);
   const pending = pendingNormal + replicas.length;
   const small = pendingNormal <= SMALL_CHANGE && normal.length > 1;

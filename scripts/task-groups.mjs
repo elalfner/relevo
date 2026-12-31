@@ -26,5 +26,5 @@ try {
 const flag = process.argv.indexOf('--tool');
 const result = taskGroups(text, { tool: flag === -1 ? null : process.argv[flag + 1] });
 // The progress shows the group in progress out of these; without a progress folder, or when it cannot be written, nothing changes.
-recordGroups(progressDir(), result.groups.length);
+recordGroups(progressDir(), result.groups.length, result.groups.map((group) => group.tasks));
 console.log(JSON.stringify(result));

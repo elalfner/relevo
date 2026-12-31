@@ -7,8 +7,8 @@
 
 ## 2. Saving while the developer builds
 
-- [ ] 2.1 `scripts/mid-checkpoint.mjs` and its library: `begin`, `end`, the triggers, lock, refusal messages, retry and progress; tests with a temporary repository, one per scenario
-- [ ] 2.2 Register the hook in `hooks/hooks.json` for `PostToolUse` and `PostToolUseFailure`; structure tests
+- [x] 2.1 `scripts/mid-checkpoint.mjs` and its library: `begin`, `end`, the triggers, lock, refusal messages, retry and progress; tests with a temporary repository, one per scenario
+- [x] 2.2 Register the hook in `hooks/hooks.json` for `PostToolUse` and `PostToolUseFailure`; structure tests
 
 ## 3. Instructions and documentation
 
