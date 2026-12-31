@@ -1225,16 +1225,16 @@ export function unreadableDependency({ ref, repo, answer = null }, language = 'e
 }
 
 const PHASE_TEXT = {
-  en: { title: 'Time by phase:', preflight: 'preflight', group: 'developer, group {n}', fix: 'developer, corrections', gate: 'validation gate', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Hand-off time before this build: {n}', locale: 'en-US' },
-  es: { title: 'Tiempo por fase:', preflight: 'comprobaciones previas', group: 'desarrollador, grupo {n}', fix: 'desarrollador, correcciones', gate: 'validación automática', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Tiempo de relevo antes de esta construcción: {n}', locale: 'es-ES' },
+  en: { title: 'Time by phase:', preflight: 'preflight', group: 'developer, group {n}', launch: 'developer, tasks {n}', fix: 'developer, corrections', gate: 'validation gate', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Hand-off time before this build: {n}', locale: 'en-US' },
+  es: { title: 'Tiempo por fase:', preflight: 'comprobaciones previas', group: 'desarrollador, grupo {n}', launch: 'desarrollador, tareas {n}', fix: 'desarrollador, correcciones', gate: 'validación automática', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Tiempo de relevo antes de esta construcción: {n}', locale: 'es-ES' },
 };
 
 const isFigure = (value) => Number.isInteger(value) && value >= 0;
 
 // One line per entry of `phaseSummary` (lib/run-budget.mjs), with the figures that are known.
 function phaseLines(phases, text) {
-  const lines = (Array.isArray(phases) ? phases : []).map(({ phase, group, duration_ms, tokens }) => {
-    const name = LENSES.includes(phase) ? text.lens.replace('{n}', phase) : text[phase]?.replace('{n}', group);
+  const lines = (Array.isArray(phases) ? phases : []).map(({ phase, group, tasks, duration_ms, tokens }) => {
+    const name = LENSES.includes(phase) ? text.lens.replace('{n}', phase) : text[tasks ? 'launch' : phase]?.replace('{n}', tasks ?? group);
     const figures = [
       isFigure(duration_ms) ? formatDuration(duration_ms) : null,
       isFigure(tokens) ? text.tokens.replace('{n}', tokens.toLocaleString(text.locale)) : null,

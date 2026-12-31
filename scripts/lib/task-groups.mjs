@@ -7,10 +7,14 @@
 //
 // A task marked `[replica]` (see replica-plan.mjs) is a group of its own, flagged `replica`, so that each replica is one launch
 // and one checkpoint. Replica groups are never joined by the small-change rule, and they come after the groups they copy.
+//
+// A launch is what one developer builds: the next groups in order while their pending tasks add up to LAUNCH_TASKS or
+// fewer, and a bigger group on its own. With a replica, or with Antigravity, each launch is one group.
 
 import { parseTaskLine } from './tasks-file.mjs';
 
 export const SMALL_CHANGE = 3;
+export const LAUNCH_TASKS = 8;
 export const REPLICA_MARK = /^\[replica\]\s*/i;
 
 /** The numbers of the tasks that are checked (`- [x] 2.1 ...`), in order and once each: the work that the boxes say is done. */
@@ -23,11 +27,27 @@ export function doneTaskIds(tasksText) {
   return ids;
 }
 
+// [{ groups: [1, 2], tasks }]: the groups are numbered from 1, in the order of `groups`.
+function launchesOf(groups, oneGroupEach) {
+  const launches = [];
+  groups.forEach((group, index) => {
+    const last = launches.at(-1);
+    if (!oneGroupEach && last && last.tasks.length + group.tasks.length <= LAUNCH_TASKS) {
+      last.groups.push(index + 1);
+      last.tasks.push(...group.tasks);
+    } else {
+      launches.push({ groups: [index + 1], tasks: [...group.tasks] });
+    }
+  });
+  return launches;
+}
+
 /**
- * { groups: [{ section, title, tasks: ['1.1', '1.2'] }], pending }.
+ * { groups: [{ section, title, tasks: ['1.1', '1.2'] }], launches: [{ groups: [1, 2], tasks }], pending }.
  * `section` is the number of the heading ('1', '2', ...) or null for a task outside any section; a replica group also has `replica: true`.
+ * `tool` is the tool that builds; only `antigravity` changes the launches.
  */
-export function taskGroups(tasksText) {
+export function taskGroups(tasksText, { tool = null } = {}) {
   const lines = String(tasksText ?? '').split('\n');
   const sections = [];
   const replicas = [];
@@ -57,8 +77,7 @@ export function taskGroups(tasksText) {
   const normal = [...sections, ...(loose ? [loose] : [])].filter((g) => g.tasks.length > 0);
   const pendingNormal = normal.reduce((total, g) => total + g.tasks.length, 0);
   const pending = pendingNormal + replicas.length;
-  if (pendingNormal <= SMALL_CHANGE && normal.length > 1) {
-    return { groups: [{ section: null, title: '', tasks: normal.flatMap((g) => g.tasks) }, ...replicas], pending };
-  }
-  return { groups: [...normal, ...replicas], pending };
+  const small = pendingNormal <= SMALL_CHANGE && normal.length > 1;
+  const groups = [...(small ? [{ section: null, title: '', tasks: normal.flatMap((g) => g.tasks) }] : normal), ...replicas];
+  return { groups, launches: launchesOf(groups, replicas.length > 0 || tool === 'antigravity'), pending };
 }

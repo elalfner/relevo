@@ -230,3 +230,8 @@ test('the rewrite of agent names turns the lens names and leaves other text alon
   const text = adapt('Launch relevo:dev, relevo:qa, relevo:qa-security and relevo:qa-interface; not relevo:qa-other or relevo:developer.', { pluginDir });
   assert.equal(text, 'Launch relevo-dev, relevo-qa, relevo-qa-security and relevo-qa-interface; not relevo:qa-other or relevo:developer.');
 });
+
+test('Scenario: Replicas and Antigravity - the go skill of Antigravity asks for one group per launch, and the one of Claude Code does not', () => {
+  assert.match(file('skills/go/SKILL.md').content, /scripts\/task-groups\.mjs openspec\/changes\/<change_id>\/tasks\.md --tool antigravity\n/);
+  assert.doesNotMatch(source.skills.find((s) => s.name === 'go').body, /--tool antigravity/);
+});

@@ -2,7 +2,7 @@
 // The budget of a run between its agents. Usage:
 //   node scripts/run-budget.mjs record --agent <name> --tool-uses <n> [--duration-ms <n>] [--tokens <n>] [--label <text>]
 //       records what an agent used when it finished; `go` copies the numbers from the usage block that ends its report,
-//       and names the developer group in the label (`group 2`)
+//       and names the tasks of a developer launch in the label (`tasks 1.1-2.4`; `group 2` is still read)
 //   node scripts/run-budget.mjs record --phase <preflight|gate|ci> --duration-ms <n>
 //       records how long a phase that is not an agent took; it counts no turns
 //   node scripts/run-budget.mjs check [--config relevo.yml] [--max-turns <n>|none] [--max-minutes <n>]

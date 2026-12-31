@@ -108,6 +108,13 @@ function adaptGo(out, pluginDir) {
     `It prints one line of JSON with \`dev\` and \`qa.<lens>\` and saves it for the usage comment. When you launch \`relevo-dev\` or a QA lens via \`invoke_subagent\`, pass \`Model\` set to its planned native tier (\`flash_lite\`, \`flash\`, \`pro\`, or \`inherit\`; default to \`inherit\` if the planned name is not one of those four tiers, and never pass \`effort\`); never choose or change a tier yourself (a retry of the developer after QA gets its tier from \`model-plan.mjs escalate\`, as \`qa-run.md\` says), and make the plan only once per run (a resumed run makes its own). When it prints \`failed\`, or anything that is not that JSON, launch each subagent via \`invoke_subagent\` with \`Model: "inherit"\` and say in your final report that the plan could not be made.`,
     'go model-plan launch guidance'
   );
+  // Antigravity builds one group per launch (lib/task-groups.mjs).
+  out = replaceExact(
+    out,
+    /scripts\/task-groups\.mjs openspec\/changes\/<change_id>\/tasks\.md/,
+    'scripts/task-groups.mjs openspec/changes/<change_id>/tasks.md --tool antigravity',
+    'go task groups command'
+  );
   // Replace developer group launch wording (Agent tool + effort + foreground).
   out = replaceExact(
     out,

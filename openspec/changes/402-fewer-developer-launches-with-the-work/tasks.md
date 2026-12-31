@@ -2,8 +2,8 @@
 
 ## 1. Launches
 
-- [ ] 1.1 `taskGroups` adds `launches` (up to 8 pending tasks, big group alone, one per group with replicas or `--tool antigravity`); CLI flag, Antigravity rendering and tests
-- [ ] 1.2 `run-budget.mjs` accepts and reports the `tasks a.b-c.d` label of a launch; tests
+- [x] 1.1 `taskGroups` adds `launches` (up to 8 pending tasks, big group alone, one per group with replicas or `--tool antigravity`); CLI flag, Antigravity rendering and tests
+- [x] 1.2 `run-budget.mjs` accepts and reports the `tasks a.b-c.d` label of a launch; tests
 
 ## 2. Saving while the developer builds
 
