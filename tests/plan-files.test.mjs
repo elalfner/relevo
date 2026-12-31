@@ -41,6 +41,7 @@ test('Scenario: Build without an assignee - a ready issue with no assignee or mi
   assert.equal(d.base, 'dev');
   assert.equal(d.platform, 'app');
   assert.equal(d.stack, 'flutter');
+  assert.deepEqual([d.assignee, d.assign ?? null, d.assigned], [null, null, undefined], 'a files project has no assignees: nothing is assigned');
   assert.match(d.issue_hash, /^[0-9a-f]{64}$/);
   rmSync(p.dir, { recursive: true });
 });

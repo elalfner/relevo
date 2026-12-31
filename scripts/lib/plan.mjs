@@ -15,6 +15,10 @@
 //              the `go` label, and the build needs both `ready_by` and `go_by` to have the permission of `ready`; every decision
 //              about an issue that carries `go` removes it. On a machine (`local`) see "A local build" below.
 //   person     place `local`: the login of the person who runs the build
+//   assignable { login: bool } whether GitHub lets the login be assigned (see gather). An approved issue with no assignee is assigned to whoever
+//              asks for the build (`person`, or in the cloud who applied `go`): its decision carries `assign` and `assigned` (the login), and in the
+//              cloud `assigned_notice`, a short comment. When that login cannot be assigned it is `no-assignee` and only `go` leaves. A `queued` or
+//              `blocked` issue is taken the same way; the queue of the cloud has no asker, so it builds nothing and posts no comment.
 //   only       place `local`: the issue to build. Only it is planned, whatever its state, so that a draft is told it needs `ready`.
 //   route      place `local`: the value of `--route` for this run, over the line `Route:` of the issue (issue-route.mjs).
 //
@@ -26,6 +30,10 @@
 //              claimed (see readLastEdited in github.mjs). For an issue with an entry the approval is checked before any other gate:
 //              a body or a title (`title_edited_at`) edited after `ready_at` withdraws it, and an entry that failed, or a `ready_at`
 //              that is unknown, builds nothing and changes nothing. An issue with no entry is planned as before.
+//              A session on the web gives { ok, at, any_change: true, record: 'match' | 'mismatch' | 'none' }: `at` is the last change of
+//              the whole issue, `record` compares the text with the record of the approved one. `match` holds the approval whatever
+//              else changed, `mismatch` is a known edit, and with `none` a later `at` does not say that the text was edited.
+//   cloudCanBuild  whether the cloud can build (see go-where.mjs): the message about a text that cannot be checked names `go` only then
 //   completed  issue numbers closed as completed (their pull request merged)
 //   running    issue numbers with an agent run in progress
 //   permissions  { login: 'admin' | 'maintain' | 'write' | 'triage' | 'read' | 'none' }
@@ -50,6 +58,7 @@ import { EPISODE_MS } from './limit-retry.mjs';
 import { stallBlock } from './resume-gate.mjs';
 import { contradiction } from './retry-branch.mjs';
 import { labelsToWithdraw } from './edit-withdrawal.mjs';
+import { unreadableDependency } from './messages.mjs';
 
 const MAY_TRIGGER = new Set(['admin', 'maintain', 'write']);
 // In a public repository only maintainers may start work: anyone with write access could otherwise start a
@@ -79,12 +88,13 @@ export function withoutCredential(decisions, issues = [], labelOverrides = {}) {
       reason: 'the repository has no model credential, so the cloud cannot build it',
       labels: { add: [], remove: issue?.labels?.includes(goName) ? [goName] : [] },
       comment: { kind: 'cloud_not_configured', data: { issue: d.issue, actor: issue?.go_by ?? issue?.ready_by ?? d.assignee } },
-      assign: null,
+      assign: d.assign,
+      ...(d.assigned ? { assigned: d.assigned, assigned_notice: d.assigned_notice } : {}),
     };
   });
 }
 
-export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null, canAsk = false, recovery = null, route = null }) {
+export function planGo({ config, issues, completed = [], completedExternal = [], unreadable = [], unreadableAnswers = {}, repo = null, running = [], permissions = {}, retry = null, resume = null, recentBuilds = null, now = Date.now(), place = 'cloud', person = null, edits = null, only = null, canAsk = false, recovery = null, cloudCanBuild = false, assignable = {}, route = null }) {
   if (place !== 'cloud' && place !== 'local') throw new Error(`unknown place "${place}": expected cloud or local`);
   const cloud = place === 'cloud';
   const names = resolveLabelNames(config.labels);
@@ -93,6 +103,7 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
   const completedSet = new Set(completed);
   const completedExternalSet = new Set(completedExternal.map((r) => r.toLowerCase()));
   const unreadableSet = new Set(unreadable.map((r) => r.toLowerCase()));
+  const answers = new Map(Object.entries(unreadableAnswers).map(([ref, answer]) => [ref.toLowerCase(), answer]));
   const linked = (config.links ?? []);
   const own = repo ? repo.toLowerCase() : null;
 
@@ -184,6 +195,8 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
     .sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)) || byReadyAt(a, b));
 
   const decisions = [];
+  // The issues with no assignee that this plan gives to whoever asks for the build: issue number -> login.
+  const taking = new Map();
 
   // Files that issues name (see "Gate 4, files shared with another issue"): an issue that is active holds them until it is
   // merged, and so does a candidate ahead of the issue that is waiting or about to start.
@@ -209,6 +222,13 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       comment: extra.comment ?? null,
       assign: extra.assign ?? null,
     };
+    // Said only when the issue goes on: one that goes back to the spec writer is theirs.
+    const taker = taking.get(issue.number);
+    if (taker && ['start', 'queue', 'block'].includes(action)) {
+      out.assign = [taker];
+      out.assigned = taker;
+      if (cloud) out.assigned_notice = { kind: 'assigned_for_build', data: { issue: issue.number, actor: taker } };
+    }
     // An urgent label that is not valid is removed in the decision of the issue, with its own notice. An issue whose
     // run is in progress is left alone.
     if (cloud && action !== 'skip' && hasUrgentLabel(issue) && !isUrgent(issue)) {
@@ -264,11 +284,23 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
     needs_ready: 'the issue is not approved: it needs the ready label first',
   };
 
+  // On the web with no record only the last change of the whole issue is known: when it is later than `ready` and no rename says
+  // that the text was edited, it cannot be told whether it was.
+  const textUnknown = (issue, edit) => {
+    const readyAt = Date.parse(issue.ready_at ?? '');
+    return edit?.ok === true && edit.any_change === true && edit.record === 'none'
+      && Date.parse(edit.at ?? '') > readyAt && !(Date.parse(issue.title_edited_at ?? '') > readyAt);
+  };
+  const waysOut = (issue) => `apply ready again on #${issue.number} (remove it first if it is there) and run /relevo:go ${issue.number} --here${cloudCanBuild ? ', or apply only go so that the cloud builds it: the cloud reads when the text was last edited' : ''}`;
+
   candidates.forEach((issue) => {
     if (!cloud) {
       // The person who runs a local build needs the permission of `ready`; without it nothing is built and nothing changes.
       if (!person || !mayTrigger.has(permissions[person])) {
-        report(issue, config.trust === 'public' ? 'building needs maintain access in a public repository' : 'building needs write access to the repository', { report: 'no_permission' });
+        const why = config.trust === 'public' ? 'building needs maintain access in a public repository' : 'building needs write access to the repository';
+        // An approved issue whose text cannot be checked also needs a way out, which somebody with that access takes.
+        const unchecked = localState(issue) === null && textUnknown(issue, edits?.[issue.number]);
+        report(issue, unchecked ? `${why}. It cannot be told whether the text changed after ready was applied: someone with that access can ${waysOut(issue)}` : why, { report: 'no_permission' });
         return;
       }
     }
@@ -342,7 +374,8 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
 
     // The approval covers the text as it was approved: checked before any other gate, for the issue about to be claimed.
     const edit = edits ? edits[issue.number] : undefined;
-    if (edit !== undefined) {
+    // A record that matches settles it. It is checked first: the record comment itself is a change after `ready`.
+    if (edit !== undefined && edit?.record !== 'match') {
       const readyAt = issue.ready_at ? Date.parse(issue.ready_at) : Number.NaN;
       if (!edit || edit.ok !== true || Number.isNaN(readyAt)) {
         const why = !edit || edit.ok !== true ? edit?.reason ?? 'the last edit was not read' : 'the moment the ready label was applied is unknown';
@@ -350,43 +383,46 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
         return;
       }
       const later = (at) => Boolean(at) && Date.parse(at) > readyAt;
-      const body = later(edit.at);
+      // On the web only the last change of the whole issue is known (`any_change`): it says nothing about the body.
+      const web = edit.any_change === true;
+      const mismatch = edit.record === 'mismatch';
+      const body = !web && later(edit.at);
       const title = later(issue.title_edited_at);
-      // On the web only the last change of the whole issue is known (`any_change`): it withdraws the approval the same way.
       // A local recovery never withdraws approval: approved, or unchanged.
       const recovering = has(issue, 'build-failed') && (cloud ? Boolean(retry) && retry.issue === issue.number : isRetry(issue));
+      // An interactive local `go` lets the person who may approve issues approve the text as it is now: nothing is changed
+      // and the skill asks. For an approved issue and for a failed build that is recovered.
+      const askable = canAsk && !cloud && person && mayTrigger.has(permissions[person]) && (recovering || has(issue, 'ready') || has(issue, 'queued') || has(issue, 'blocked'));
+      const approval = (edited, extra = {}) => ({ edited, approver: issue.ready_by ?? null, approved_at: issue.ready_at ?? null, ...extra });
       const again = `/relevo:go ${issue.number}${retry ? ' --retry' : ''}`;
-      if (body && edit.any_change === true) {
-        if (recovering) {
-          report(issue, `the issue changed after ready was applied (a session on the web sees only that something changed): nothing was deleted or built. Apply ready again on #${issue.number} (remove it first if it is there) and run ${again}`, { report: 'retry_edited' });
+      // No record and only a later change: the text may or may not have been edited, so nothing is withdrawn.
+      if (textUnknown(issue, edit)) {
+        if (askable) {
+          report(issue, 'the issue changed after ready was applied and it cannot be told whether its text did: the person may approve the text as it is now', { report: 'approve_edited', approval: approval('unknown') });
           return;
         }
-        const remove = labelsToWithdraw(issue.labels, config.labels);
-        decision(issue, 'unapproved', 'the issue changed after ready was applied', {
-          labels: { add: [], remove },
-          comment: { kind: 'approval_withdrawn', data: { issue: issue.number, edited: 'issue', ...(issue.ready_by ? { approver: issue.ready_by } : {}) } },
-        });
+        const ways = waysOut(issue);
+        report(issue, `it cannot be told whether the text changed after ready was applied (a session on the web sees only that something changed): nothing was deleted or built and the labels stay. ${ways[0].toUpperCase()}${ways.slice(1)}`, { report: recovering ? 'retry_edited' : 'unverified_text' });
         return;
       }
-      if (body || title) {
-        const edited = body && title ? 'title and body' : body ? 'body' : 'title';
-        // An interactive local `go` lets the person who may approve issues approve the text as it is now: nothing is changed
-        // and the skill asks. For an approved issue and for a failed build that is recovered.
-        if (canAsk && !cloud && person && mayTrigger.has(permissions[person]) && (recovering || has(issue, 'ready') || has(issue, 'queued') || has(issue, 'blocked'))) {
-          report(issue, `the ${edited === 'title and body' ? 'title and body were' : `${edited} was`} edited after ready was applied: the person may approve the text as it is now`, {
+      if (body || title || mismatch) {
+        const edited = mismatch ? 'title or body' : body && title ? 'title and body' : body ? 'body' : 'title';
+        const was = `the ${edited} ${edited === 'title and body' ? 'were' : 'was'} edited after ready was applied`;
+        if (askable) {
+          report(issue, `${was}: the person may approve the text as it is now`, {
             report: 'approve_edited',
-            approval: { edited, approver: issue.ready_by ?? null, approved_at: issue.ready_at ?? null, ...(body ? { body_edited_at: edit.at } : {}), ...(title ? { title_edited_at: issue.title_edited_at } : {}) },
+            approval: approval(edited, { ...(body ? { body_edited_at: edit.at } : {}), ...(title ? { title_edited_at: issue.title_edited_at } : {}) }),
           });
           return;
         }
         // A recovery nobody can be asked about removes no label or branch.
         if (recovering) {
-          report(issue, `the ${edited === 'title and body' ? 'title and body were' : `${edited} was`} edited after ready was applied: nothing was deleted or built. A person who may approve issues runs ${again} where they can answer`, { report: 'retry_edited' });
+          report(issue, `${was}: nothing was deleted or built. A person who may approve issues runs ${again} where they can answer`, { report: 'retry_edited' });
           return;
         }
         // Back to a draft: every lifecycle label and the request leave; overlays such as `urgent` stay with the issue.
         const remove = labelsToWithdraw(issue.labels, config.labels);
-        decision(issue, 'unapproved', `the ${body && title ? 'title and body were' : body ? 'body was' : 'title was'} edited after ready was applied`, {
+        decision(issue, 'unapproved', was, {
           labels: { add: [], remove },
           comment: {
             kind: 'approval_withdrawn',
@@ -398,7 +434,7 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
     }
 
     const parsed = parseIssueBody(issue.body);
-    const assignee = issue.assignees[0] ?? null;
+    let assignee = issue.assignees[0] ?? null;
     // The platform the issue is for. When it cannot be resolved that is a missing part of the specification.
     const platform = resolvePlatform({ platforms: config.platforms, body: issue.body });
     // Dependencies: the own repository in full is a local reference; a repository outside `links` is a missing part
@@ -435,7 +471,8 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       });
     };
 
-    if (has(issue, 'ready') || isRetry(issue)) {
+    const approved = has(issue, 'ready') || isRetry(issue);
+    if (approved) {
       // Trigger: only people with write access may start work. In the cloud the build needs two of them: who approved (`ready_by`)
       // and who requested it (`go_by`); a rebuild of a `build-failed` issue asked with `go` needs only the request, `go_by`.
       const by = startedBy(issue);
@@ -460,18 +497,30 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
         goDenied();
         return;
       }
-      if (!assignee) {
-        decision(issue, 'no-assignee', 'the issue has no assignee', {
-          labels: dropReady(issue),
-          comment: { kind: 'no_assignee', data: { issue: issue.number, actor: by } },
+    }
+
+    // Assigning does not change the approved text, so whoever asks for the build takes the issue and its labels stay, also when
+    // the issue waits (`queued`, `blocked`). In the cloud that is who applied `go`. With nobody to give it to, nothing is built and
+    // only `go` leaves: the queue that evaluates the issue again has no asker, so it keeps its labels and posts no comment.
+    if (!assignee && (approved || has(issue, 'queued') || has(issue, 'blocked'))) {
+      const applied = has(issue, 'go') && mayTrigger.has(permissions[issue.go_by]) ? issue.go_by : null;
+      const asker = !cloud ? person : isRetry(issue) ? startedBy(issue) : applied;
+      if (assignable[asker] === true) {
+        assignee = asker;
+        taking.set(issue.number, asker);
+      } else {
+        decision(issue, 'no-assignee', 'the issue has no assignee and whoever asks for the build cannot be assigned', {
+          labels: { add: [], remove: has(issue, 'go') ? [names.go] : [] },
+          comment: asker ? { kind: 'no_assignee', data: { issue: issue.number, actor: asker } } : null,
         });
         return;
       }
-      // Gate 1: the spec. The agent never invents scenarios.
-      if (missing.length > 0) {
-        needsSpec();
-        return;
-      }
+    }
+
+    // Gate 1: the spec of an approved issue. The agent never invents scenarios.
+    if (approved && missing.length > 0) {
+      needsSpec();
+      return;
     }
 
     // An issue that was edited after it passed the gate can still name a repository that is not linked, or an invalid route.
@@ -481,14 +530,17 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
     }
 
     // Gate 2: dependencies must be merged, in this repository or in a linked one.
-    const blockers = [
+    const waitsFor = (language) => [
       ...localDeps.filter((n) => !completedSet.has(n)).map((n) => `#${n}`),
       ...externalDeps.filter((d) => !completedExternalSet.has(`${d.repo}#${d.number}`.toLowerCase()))
         .map((d) => {
           const ref = `${d.repo}#${d.number}`;
-          return unreadableSet.has(ref.toLowerCase()) ? `${ref} (could not be read: check the RELEVO_LINKS_TOKEN secret and that ${d.repo} is in links)` : ref;
+          if (!unreadableSet.has(ref.toLowerCase())) return ref;
+          return unreadableDependency({ ref, repo: d.repo, answer: answers.get(ref.toLowerCase()) }, language);
         }),
     ];
+    // The reason of a decision is in English like every other one; the comment is in the language of the project.
+    const blockers = waitsFor('en');
     if (blockers.length > 0 && !cloud) {
       // A local build never joins the cloud queue: it says what it waits for and leaves the labels alone.
       report(issue, `waiting for ${blockers.join(', ')}, which is not merged`, { report: 'blocked' });
@@ -499,7 +551,7 @@ export function planGo({ config, issues, completed = [], completedExternal = [],
       decision(issue, 'block', `waiting for ${blockers.join(', ')}`, {
         labels: moveTo(issue, 'blocked'),
         comment: entering
-          ? { kind: 'blocked_notice', data: { issue: issue.number, title: issue.title, blockers: blockers.join(', '), ...(isUrgent(issue) ? { urgent: true } : {}) } }
+          ? { kind: 'blocked_notice', data: { issue: issue.number, title: issue.title, blockers: waitsFor(config.language).join(', '), ...(isUrgent(issue) ? { urgent: true } : {}) } }
           : null,
       });
       return;

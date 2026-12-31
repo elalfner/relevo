@@ -10,7 +10,9 @@
 //           With --input that person is `person`; `has_branch` of the issue says whether it has a branch.
 // --route   with --place local: builds with that route for this run, whatever the line `Route:` of the issue says. Refused in the cloud.
 // --only N  also reads when the body of issue N was last edited (one GraphQL query): a text edited after `ready` is not built.
-//           With --input it is `last_edited`, keyed by issue (`{ "7": { "ok": true, "at": null } }`), else unchecked.
+//           In a session on the web it reads the last change of the issue and compares its text with the record of the approved one.
+//           With --input it is `last_edited`, keyed by issue (`{ "7": { "ok": true, "at": null } }`), else unchecked; on the web
+//           the entry also has `any_change` and `record`, and the file may give `cloudCanBuild`.
 // --only N  keeps only the decision for issue N (the whole queue is still planned, so limits stay correct).
 // With --only N on a `build-failed` issue the recovery (recovery.mjs; `recovery` with --input) is read: with no flag it resumes or
 //           rebuilds, else its sentence is said and nothing changes.
@@ -24,7 +26,7 @@
 //           body was edited after `ready`, and a person who may approve issues, is reported as `approve_edited` (with `approval`: who approved
 //           and when, what was edited and when), so the skill asks. Without it the approval is withdrawn as before.
 //           Also before a `build-failed` issue is recovered; if nobody can be asked: `retry_edited`, no change.
-//           It is ignored in the cloud and where only the last change of the whole issue is known (a session on the web).
+//           In a session on the web with no record of the approved text, `approval.edited` is `unknown`. It is ignored in the cloud.
 // --apply   carries out every decision except `start` (labels, assignees, comments).
 // --claim   also carries out the `start` decision of the issue given by --only (marks it as building).
 // --github-output FILE  appends `action=<decision action, or none>`, `decision_b64=<the decision as base64 JSON>` and, for a start,
@@ -60,6 +62,7 @@ import { keptWorktree } from './lib/stranded-work.mjs';
 import { stateOf } from './lib/worktree-path.mjs';
 import { isRemote } from './lib/gh-web.mjs';
 import { ghClient } from './lib/gh-client.mjs';
+import { cloudState, readCloudFacts } from './lib/go-where.mjs';
 
 function arg(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -277,7 +280,13 @@ if (arg('input')) {
   if (wantsBranch && resuming) strandedGithub = strandedOf(onlyArg, true);
   // The last edit of the body. A resume on the web compares the hash on the branch instead.
   const hashOnBranch = resuming && failed && !strandedGithub && isRemote(process.env);
-  if (Number.isInteger(onlyArg) && !hashOnBranch) state.last_edited = { [onlyArg]: readLastEdited({ gh: realGh, repo, number: onlyArg }) };
+  if (Number.isInteger(onlyArg) && !hashOnBranch) {
+    const approved = target ? { title: target.title, body: target.body, readyAt: target.ready_at } : null;
+    const edit = readLastEdited({ gh: realGh, repo, number: onlyArg, approved });
+    state.last_edited = { [onlyArg]: edit };
+    // With no record the answer may have to name `go`: only where the cloud can build.
+    if (edit.record === 'none') state.cloudCanBuild = cloudState({ ...readCloudFacts({ gh: ghClient(), repo }), agentBuild: config.agent?.build ?? 'claude' }).builds;
+  }
   if (wantsBranch && strandedGithub) {
     target.has_branch = true;
     target.resume_check = { state: 'resume', reason: null, stranded: true };

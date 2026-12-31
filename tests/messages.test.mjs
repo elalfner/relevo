@@ -831,6 +831,19 @@ test('no message tells a person that applying ready alone builds an issue', () =
   });
 });
 
+test('Scenario: No assignee and nobody can be assigned - no_assignee asks to assign and request again, with no new approval', () => {
+  const en = renderMessage('no_assignee', { issue: 42, actor: 'ana' }, 'en');
+  assert.match(en, /@ana your next step: assign the issue .*, then apply go or run `\/relevo:go 42` on your machine\. The approval stays\./);
+  const es = renderMessage('no_assignee', { issue: 42, actor: 'ana' }, 'es');
+  assert.match(es, /asigna el issue .* y luego pon go o ejecuta `\/relevo:go 42` en tu máquina\. La aprobación sigue\./);
+  assert.doesNotMatch(`${en}\n${es}`, /ready/);
+});
+
+test('Scenario: No assignee - assigned_for_build says who was assigned and why, in both languages', () => {
+  assert.match(renderMessage('assigned_for_build', { issue: 42, actor: 'ana' }, 'en'), /^#42 had no assignee, so it was assigned to @ana, who asked for the build\./);
+  assert.match(renderMessage('assigned_for_build', { issue: 42, actor: 'ana' }, 'es'), /^#42 no tenía responsable, así que se asignó a @ana, que pidió el build\./);
+});
+
 test('Scenario: Body edited days after the approval - approval_withdrawn names the approver and asks for a new approval', () => {
   const en = renderMessage('approval_withdrawn', { issue: 42, edited: 'body', approver: 'ana' }, 'en');
   assert.match(en, /^#42 was not built: its body changed after it was approved, so the approval was withdrawn and the issue is a draft again/);

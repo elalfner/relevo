@@ -9,6 +9,9 @@ import { renderMessage } from './messages.mjs';
 import { lastSharedWait } from './shared-wait.mjs';
 import { retryState } from './limit-retry.mjs';
 import { isRemote } from './gh-web.mjs';
+import { matchApprovedText } from './approval-record.mjs';
+import { redact } from './redact.mjs';
+import { quote } from './resume-check.mjs';
 
 /** The real client: runs the GitHub CLI and returns its output. */
 export function realGh(args) {
@@ -27,6 +30,23 @@ export function realGhLinks({ env = process.env, run = execFileSync } = {}) {
     maxBuffer: 64 * 1024 * 1024,
     ...(token ? { env: { ...env, GH_TOKEN: token } } : {}),
   });
+}
+
+const ANSWER_MAX = 160;
+
+/**
+ * What GitHub answered to a failed `gh api` call: { status: '404' | null, message }. Only the error line of `gh` is read, never a
+ * debug line that could carry a header. The message is posted in an issue comment, so it is one bounded line with no secret, mention,
+ * reference, HTML or link.
+ */
+function githubAnswer(error, env = process.env) {
+  const lines = String(error?.stderr ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const own = String(error?.message ?? error).split('\n')[0];
+  const line = lines.find((l) => l.startsWith('gh: ')) ?? lines.find((l) => !/^[*<>]/.test(l)) ?? (own.startsWith('Command failed') ? '' : own);
+  const status = `${line}\n${String(error?.message ?? '')}`.match(/HTTP (\d{3})/)?.[1] ?? null;
+  const said = line.replace(/^gh: /, '').replace(/\(?HTTP \d{3}\)?:?/g, ' ');
+  const safe = quote(redact(said, { secrets: [env.GH_LINKS_TOKEN, env.GH_TOKEN] }).replace(/[#&\s]+/g, ' '), ANSWER_MAX);
+  return { status, message: safe.replace(/\s+/g, ' ').trim() };
 }
 
 export function apiJson(gh, path, { paginate = false } = {}) {
@@ -71,11 +91,17 @@ const LAST_EDITED_QUERY = 'query($owner: String!, $name: String!, $number: Int!)
  * Returns { ok: true, at: ISO } after an edit, { ok: true, at: null } for an issue never edited, and { ok: false, reason } when it
  * could not be read: the caller must never take a failure for "not edited". It never throws.
  * Not yet proved against the live API with the token of a workflow run: the spike of split-ready-and-go (tasks 1.1 to 1.3) does it.
+ * `approved` ({ title, body, readyAt }) is the text about to be built: a session on the web compares it with the record of the
+ * approved text. Elsewhere it is not used, and no comment is read.
  */
-export function readLastEdited({ gh, repo, number, env = process.env }) {
+export function readLastEdited({ gh, repo, number, env = process.env, approved = null }) {
   const [owner, name] = String(repo ?? '').split('/');
   if (!owner || !name || !Number.isInteger(number)) return { ok: false, reason: 'no repository or issue to read' };
-  if (isRemote(env)) return readLastChange({ gh, repo, number });
+  if (isRemote(env)) {
+    const change = readLastChange({ gh, repo, number });
+    // Read after the issue: when the record comment is what moved `updated_at`, it is then in the list.
+    return approved ? { ...change, record: readRecordMatch({ gh, repo, number, approved }) } : change;
+  }
   let out;
   try {
     out = gh(['api', 'graphql', '-f', `query=${LAST_EDITED_QUERY}`, '-F', `owner=${owner}`, '-F', `name=${name}`, '-F', `number=${number}`]);
@@ -113,6 +139,15 @@ function readLastChange({ gh, repo, number }) {
   const at = issue?.updated_at;
   if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return { ok: false, reason: 'the answer about the last change has no updated_at' };
   return { ok: true, at, any_change: true };
+}
+
+/** `match`, `mismatch` or `none` (see approval-record.mjs). Comments that cannot be read are no record: never a match. */
+function readRecordMatch({ gh, repo, number, approved }) {
+  try {
+    return matchApprovedText({ comments: apiJson(gh, `repos/${repo}/issues/${number}/comments?per_page=100`, { paginate: true }), ...approved });
+  } catch {
+    return 'none';
+  }
 }
 
 /** When and by whom a label was last applied, from the issue timeline. */
@@ -160,8 +195,9 @@ export function readRecentBuilds({ gh, repo, workflow = 'relevo-go.yml', limit =
 }
 
 /**
- * Collect everything `planGo` needs. Returns { issues, completed, completedExternal, unreadable, running, permissions, recentBuilds } (the last one a function),
- * and `unread` (the number of `only`) when that issue could not be read.
+ * Collect everything `planGo` needs. Returns { issues, completed, completedExternal, unreadable, unreadableAnswers (what GitHub said of each), running, permissions, recentBuilds } (the last one a function),
+ * and `unread` (the number of `only`) when that issue could not be read. `assignable` ({ login: bool }) says, for the logins that could take
+ * a candidate with no assignee, whether GitHub lets them be assigned.
  * `running` is supplied by the caller (workflow runs in progress). `ghLinks` reads issues of linked repositories
  * (`config.links` only; a repository outside the list is never asked).
  */
@@ -250,13 +286,15 @@ export function gather({ gh, ghLinks = gh, repo, config, running = [], retry = n
   });
   const completedExternal = [];
   const unreadable = [];
+  const unreadableAnswers = {};
   wantedExternal.forEach((ref) => {
     const [other, number] = ref.split('#');
     try {
       const dep = apiJson(ghLinks, `repos/${other}/issues/${number}`);
       if (dep.state === 'closed' && dep.state_reason === 'completed') completedExternal.push(ref);
-    } catch {
+    } catch (error) {
       unreadable.push(ref);
+      unreadableAnswers[ref] = githubAnswer(error);
     }
   });
 
@@ -269,8 +307,19 @@ export function gather({ gh, ghLinks = gh, repo, config, running = [], retry = n
     }
   });
 
+  // Whoever could ask for the build of an issue with no assignee takes it, if GitHub lets them (204; a 404 or any failure is a no).
+  const assignable = {};
+  new Set(candidates.filter((i) => i.assignees.length === 0).flatMap((i) => [i.go_by, retry?.by, person]).filter(Boolean)).forEach((login) => {
+    try {
+      gh(['api', `repos/${repo}/assignees/${encodeURIComponent(login)}`]);
+      assignable[login] = true;
+    } catch {
+      assignable[login] = false;
+    }
+  });
+
   // The recent builds are read only if a queue comment needs them (planGo calls the function), so a plan that queues nothing pays no extra request.
-  return { issues, completed, completedExternal, unreadable, running, permissions, recentBuilds: () => readRecentBuilds({ gh, repo }), ...(unread === undefined ? {} : { unread }) };
+  return { issues, completed, completedExternal, unreadable, unreadableAnswers, running, permissions, assignable, recentBuilds: () => readRecentBuilds({ gh, repo }), ...(unread === undefined ? {} : { unread }) };
 }
 
 /** The `gh` commands that carry out one decision (labels, assignees and comment). Pure. */
@@ -281,14 +330,9 @@ export function commandsFor(decision, { repo, config }) {
   decision.labels.remove.forEach((l) => edit.push('--remove-label', l));
   (decision.assign ?? []).forEach((a) => edit.push('--add-assignee', a));
   if (edit.length > 5) commands.push(edit);
-  if (decision.comment) {
-    const body = renderMessage(decision.comment.kind, decision.comment.data, config.language);
-    commands.push(['issue', 'comment', String(decision.issue), '--repo', repo, '--body', body]);
-  }
-  if (decision.notice) {
-    const body = renderMessage(decision.notice.kind, decision.notice.data, config.language);
-    commands.push(['issue', 'comment', String(decision.issue), '--repo', repo, '--body', body]);
-  }
+  [decision.assigned_notice, decision.comment, decision.notice].filter(Boolean).forEach(({ kind, data }) => {
+    commands.push(['issue', 'comment', String(decision.issue), '--repo', repo, '--body', renderMessage(kind, data, config.language)]);
+  });
   return commands;
 }
 

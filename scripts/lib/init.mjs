@@ -167,12 +167,13 @@ export function runnerLine(workflow, labels, buildLabels = null) {
 }
 
 /**
- * The queue workflow with the effective names of the labels that run its `requeue` job (`building`, `built`, `urgent`) in its
- * condition, from `labels` in relevo.yml. A text that does not name the default labels (an older published template) is left as it is.
+ * The queue workflow with the effective names of the labels in its job conditions, from `labels` in relevo.yml: `building`,
+ * `built` and `urgent` for the `requeue` job, `ready` for the `record` job. A text that does not name the default labels (an
+ * older published template) is left as it is.
  */
 export function queueLabels(workflow, overrides = {}) {
   const names = resolveLabelNames(overrides ?? {});
-  return ['building', 'built', 'urgent'].reduce((text, key) => {
+  return ['building', 'built', 'urgent', 'ready'].reduce((text, key) => {
     const def = `'relevo:${key}'`;
     return names[key] === `relevo:${key}` ? text : text.replaceAll(`github.event.label.name == ${def}`, `github.event.label.name == '${names[key].replaceAll("'", "''")}'`);
   }, workflow);

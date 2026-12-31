@@ -4,6 +4,16 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **In a session on the web, `go` asks for a new approval only when the text is not the approved one (#390).** It compares the title and body with the record of the approved text, so a comment, a label, a milestone or an assignee changed after `ready` no longer stops the build. With no record, a person who may approve is asked instead of being refused.
+- **An approved issue with no assignee is assigned and built (#390).** `go` assigns it to the person who asks for the build (in the cloud, the one who applied `go`) and keeps `ready`; only when nobody can be assigned is `go` removed and a comment asks for an assignee.
+- **A dependency in another repository that cannot be read says what GitHub answered (#390).** The report and the comment of the blocked issue give the status and message of the answer on one line, along with the secret and access to check.
+
+### Added
+
+- Applying `ready` records a fingerprint of the approved title and body in a comment on the issue (the `record` job of `relevo-queue.yml`). `/relevo:init` brings it to a repository with older workflows.
+
 ## [0.27.1] - 2026-12-28
 
 0.27.0 was tagged and never reached npm: its release workflow failed on Node 24. This version holds everything listed for it.

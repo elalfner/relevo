@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { issueHash } from '../scripts/lib/issue-hash.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -148,6 +149,45 @@ test('end to end: gathered state flows through the planner', () => {
   };
   const plan = planGo({ config, ...gather({ gh: fakeGh(world), repo: REPO, config }) });
   assert.equal(plan.decisions[0].action, 'start');
+});
+
+test('gather asks GitHub whether who could take an issue with no assignee can be assigned', () => {
+  const world = {
+    issuesByLabel: { 'relevo:ready': [rawIssue(1, ['relevo:ready', 'relevo:go'], { assignees: [] })] },
+    timeline: { 1: [labeled('relevo:ready', 'persona-a', '2026-10-14T08:00:00Z'), labeled('relevo:go', 'persona-c', '2026-10-14T08:05:00Z')] },
+    permissions: { 'persona-a': 'maintain', 'persona-c': 'write', 'persona-e': 'write' },
+    issueDetails: {},
+  };
+  const base = fakeGh(world);
+  const asked = [];
+  const gh = (args) => {
+    const found = args[args.length - 1].match(new RegExp(`^repos/${REPO}/assignees/(.+)$`));
+    if (!found) return base(args);
+    asked.push(found[1]);
+    if (found[1] === 'persona-e') throw new Error('HTTP 404');
+    return '';
+  };
+  const state = gather({ gh, repo: REPO, config, person: 'persona-e' });
+  assert.deepEqual(state.assignable, { 'persona-c': true, 'persona-e': false });
+  assert.deepEqual(asked, ['persona-c', 'persona-e'], 'not who only approved');
+  assert.deepEqual(planGo({ config, ...state }).decisions[0].assign, ['persona-c']);
+
+  asked.length = 0;
+  world.issuesByLabel['relevo:ready'] = [rawIssue(1, ['relevo:ready', 'relevo:go'])];
+  assert.deepEqual(gather({ gh, repo: REPO, config, person: 'persona-e' }).assignable, {});
+  assert.deepEqual(asked, [], 'an issue with an assignee asks nothing');
+});
+
+test('commandsFor assigns, and posts the comment that says so before the one of the decision', () => {
+  const decision = {
+    issue: 9, action: 'queue', labels: { add: ['relevo:queued'], remove: ['relevo:ready'] }, assign: ['persona-c'],
+    assigned: 'persona-c', assigned_notice: { kind: 'assigned_for_build', data: { issue: 9, actor: 'persona-c' } },
+    comment: { kind: 'queued_agents', data: { issue: 9, title: 'T' } },
+  };
+  const [edit, said, comment] = commandsFor(decision, { repo: REPO, config });
+  assert.deepEqual(edit.slice(-2), ['--add-assignee', 'persona-c']);
+  assert.match(said[6], /^#9 had no assignee, so it was assigned to @persona-c/);
+  assert.match(comment[6], /is queued/);
 });
 
 test('commandsFor builds one label/assignee edit and one comment', () => {
@@ -301,6 +341,28 @@ test('Scenario: Dependency completed / open / not planned / unreadable - externa
   assert.deepEqual(state.completedExternal, ['acme/api#12']);
   assert.deepEqual(state.unreadable, ['acme/api#15'], 'a 404 is unreadable; open and not planned are simply not completed');
   assert.deepEqual(state.completed, []);
+});
+
+test('Scenario: The notice of an unreadable dependency carries the answer of GitHub - gather keeps the status and message, bounded and harmless', () => {
+  const token = `ghp_${'a'.repeat(36)}`;
+  const errors = {
+    12: { message: 'Command failed: gh api repos/acme/api/issues/12', stderr: '* Request to https://api.github.com\n> Authorization: token ****\ngh: Not Found (HTTP 404)\n' },
+    13: { message: 'Command failed', stderr: `gh: Blocked @acme/all <!-- relevo:stalled --> #7 [x](https://evil.example) ${token} ${'long '.repeat(80)}(HTTP 403)\n` },
+    14: { message: 'Command failed: gh api repos/acme/api/issues/14', stderr: 'error connecting to api.github.com\ncheck your internet connection\n' },
+  };
+  const links = (args) => {
+    const failure = errors[args.at(-1).split('/').at(-1)];
+    throw Object.assign(new Error(failure.message), { stderr: failure.stderr });
+  };
+  const state = gather({ gh: fakeGh(linkedWorld('Depends-on: acme/api#12, acme/api#13, acme/api#14')), ghLinks: links, repo: REPO, config: LINKED });
+  const answers = state.unreadableAnswers;
+  assert.deepEqual(answers['acme/api#12'], { status: '404', message: 'Not Found' });
+  assert.deepEqual(answers['acme/api#14'], { status: null, message: 'error connecting to api.github.com' });
+  const { status, message } = answers['acme/api#13'];
+  assert.equal(status, '403');
+  assert.match(message, /^Blocked acme\/all/);
+  assert.ok(message.length <= 160, 'bounded');
+  assert.doesNotMatch(message, /[\n@<>#!\[\]`]|:\/\/|ghp_/);
 });
 
 test('Scenario: Repository not linked - a repository outside links is never asked', () => {
@@ -626,4 +688,47 @@ test('readLastEdited in a web session: a failed or malformed read is a failure, 
   assert.equal(refused.ok, false);
   assert.match(refused.reason, /HTTP 404/);
   assert.equal(readLastEdited({ gh: () => '{}', repo: REPO, number: 42, env }).ok, false);
+});
+
+// --- the record of the approved text, read in a session on the web
+
+const WEB = { CLAUDE_CODE_REMOTE: 'true' };
+const APPROVED = { title: 'Counter', body: 'Count.', readyAt: '2026-10-15T08:00:00Z' };
+const recordOf = (over = {}) => ({
+  user: { login: 'github-actions[bot]', type: 'Bot' }, created_at: '2026-10-15T08:00:20Z', updated_at: '2026-10-15T08:00:20Z',
+  body: `<!-- relevo:approved-text hash=${issueHash(APPROVED)} at=${APPROVED.readyAt} -->\nRecorded.`, ...over,
+});
+const readRecord = (comments, approved = APPROVED) => {
+  const calls = [];
+  const gh = (args) => {
+    calls.push(args.at(-1));
+    return args.at(-1).includes('/comments') ? JSON.stringify([comments]) : JSON.stringify({ number: 42, updated_at: '2026-10-15T08:00:20Z' });
+  };
+  const read = readLastEdited({ gh, repo: REPO, number: 42, env: WEB, approved });
+  return { read, calls };
+};
+
+test('readLastEdited in a web session: says whether the record matches, reading the comments after the issue', () => {
+  const { read, calls } = readRecord([recordOf()]);
+  assert.deepEqual(read, { ok: true, at: '2026-10-15T08:00:20Z', any_change: true, record: 'match' });
+  assert.deepEqual(calls, ['repos/acme/app/issues/42', 'repos/acme/app/issues/42/comments?per_page=100']);
+  assert.equal(readRecord([recordOf()], { ...APPROVED, body: 'Count twice.' }).read.record, 'mismatch');
+});
+
+test('readLastEdited in a web session: the latest ready decides which record counts', () => {
+  assert.equal(readRecord([recordOf()], { ...APPROVED, readyAt: '2026-10-16T08:00:00Z' }).read.record, 'none');
+});
+
+test('readLastEdited in a web session: comments that cannot be read are no record, and a match needs no last change', () => {
+  const noComments = (args) => {
+    if (args.at(-1).includes('/comments')) throw new Error('HTTP 502');
+    return JSON.stringify({ updated_at: '2026-10-15T09:00:00Z' });
+  };
+  assert.equal(readLastEdited({ gh: noComments, repo: REPO, number: 42, env: WEB, approved: APPROVED }).record, 'none');
+  const noIssue = (args) => {
+    if (args.at(-1).includes('/comments')) return JSON.stringify([[recordOf()]]);
+    throw new Error('HTTP 502');
+  };
+  const read = readLastEdited({ gh: noIssue, repo: REPO, number: 42, env: WEB, approved: APPROVED });
+  assert.deepEqual([read.ok, read.record], [false, 'match']);
 });

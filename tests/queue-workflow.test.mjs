@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const queue = readFileSync(new URL('../templates/workflows/relevo-queue.yml', import.meta.url), 'utf8');
 // The text of one job: from its name to the next job or the end.
@@ -76,6 +76,29 @@ test('the install step stops the run when the package lacks the script of the jo
   assert.match(job('requeue'), /for f in scripts\/requeue\.mjs/);
 });
 
-test('both jobs use the runner of the template, which init switches by runs-on', () => {
-  assert.equal((queue.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 2);
+test('every job uses the runner of the template, which init switches by runs-on', () => {
+  assert.equal((queue.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 3);
+});
+
+test('the record job runs on the ready label only and passes the event to the script', () => {
+  const record = job('record');
+  const cond = /^    if: >-\n([\s\S]*?)\n    runs-on/m.exec(record)[1];
+  const fires = (action, label) => new Function('github', `return ${cond};`)({ event_name: 'issues', event: { action, label: { name: label } } });
+  assert.equal(fires('labeled', 'relevo:ready'), true);
+  assert.equal(fires('labeled', 'relevo:go'), false);
+  assert.equal(fires('unlabeled', 'relevo:ready'), false);
+  assert.match(record, /record-approval\.mjs --repo "\$GITHUB_REPOSITORY" --event "\$GITHUB_EVENT_PATH"/);
+});
+
+test('the record job is not paused, uses only the token of its run and reads no secret', () => {
+  const record = job('record');
+  assert.doesNotMatch(record, /vars\.|secrets\./);
+  assert.match(record, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+});
+
+test('the script of the record job is checked at install and is part of the published package', () => {
+  assert.match(job('record'), /for f in scripts\/record-approval\.mjs/);
+  const root = new URL('../', import.meta.url);
+  assert.ok(JSON.parse(readFileSync(new URL('package.json', root), 'utf8')).files.includes('scripts'));
+  assert.ok(existsSync(new URL('scripts/record-approval.mjs', root)));
 });

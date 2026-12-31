@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -3230,7 +3230,7 @@ test('Scenario: A worktree behind a link - a link that is removed after the buil
   mkdirSync(dirname(kept), { recursive: true });
   linkAway(dirname(kept), disk);
   assert.equal(createIn(from).status, EXIT.ok);
-  rmSync(dirname(kept));
+  unlinkSync(dirname(kept));
   renameSync(disk, dirname(kept));
   git(from, 'worktree', 'repair', kept);
   put(kept, { 'vault.txt': 'secret\n' });

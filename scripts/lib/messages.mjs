@@ -36,6 +36,8 @@ const REQUIRED = {
   review_escalation: ['spec_writer', 'issue', 'pr', 'reviewer', 'hours'],
   cloud_not_configured: ['actor', 'issue'],
   no_assignee: ['actor', 'issue'],
+  assigned_for_build: ['actor', 'issue'],
+  approval_record: ['fingerprint'],
   ready_denied: ['issue'],
   ready_denied_maintainer: ['issue'],
   urgent_denied: ['issue'],
@@ -196,9 +198,14 @@ export const CATALOG = {
       '@{{actor}} your next step: run `/relevo:go {{issue}}` on your machine, or add the secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN so that the cloud can build it. The issue stays ready.',
     ],
     no_assignee: [
-      '#{{issue}} was not started: it has no assignee',
+      '#{{issue}} was not started: it has no assignee and the person who asked for the build cannot be assigned',
       '',
-      '@{{actor}} your next step: assign the issue to the person who will review it, approve it with ready again, then apply go or run `/relevo:go {{issue}}` on your machine.',
+      '@{{actor}} your next step: assign the issue to the person who will review it, then apply go or run `/relevo:go {{issue}}` on your machine. The approval stays.',
+    ],
+    assigned_for_build: [
+      '#{{issue}} had no assignee, so it was assigned to @{{actor}}, who asked for the build. The approval stays.',
+      '',
+      'Nothing to do now: if another person should review it, change the assignee.',
     ],
     ready_denied: [
       '#{{issue}} was not built: only people with write access can approve an issue with ready, so the ready and go labels were removed',
@@ -254,6 +261,9 @@ export const CATALOG = {
       '#{{issue}} was not resumed, so the go label was removed: the last resume stopped at a limit without finishing a task, and no limit is higher than it was.',
       '{{next_line}}',
       'Applied by: @{{actor}}',
+    ],
+    approval_record: [
+      'Nothing to do now: Relevo recorded the title and body approved with ready (fingerprint {{fingerprint}}), so that go can tell whether they changed.',
     ],
     approval_withdrawn: [
       '#{{issue}} was not built: {{edited_phrase}} after it was approved, so the approval was withdrawn and the issue is a draft again',
@@ -493,9 +503,14 @@ export const CATALOG = {
       '@{{actor}} tu siguiente paso: ejecuta `/relevo:go {{issue}}` en tu máquina, o agrega el secreto ANTHROPIC_API_KEY o CLAUDE_CODE_OAUTH_TOKEN para que la nube pueda construirlo. El issue sigue en ready.',
     ],
     no_assignee: [
-      '#{{issue}} no se inició: no tiene responsable',
+      '#{{issue}} no se inició: no tiene responsable y no se puede asignar a quien pidió el build',
       '',
-      '@{{actor}} tu siguiente paso: asigna el issue a quien lo va a revisar, apruébalo con ready otra vez y luego pon go o ejecuta `/relevo:go {{issue}}` en tu máquina.',
+      '@{{actor}} tu siguiente paso: asigna el issue a quien lo va a revisar y luego pon go o ejecuta `/relevo:go {{issue}}` en tu máquina. La aprobación sigue.',
+    ],
+    assigned_for_build: [
+      '#{{issue}} no tenía responsable, así que se asignó a @{{actor}}, que pidió el build. La aprobación sigue.',
+      '',
+      'Nada que hacer ahora: si lo va a revisar otra persona, cambia el responsable.',
     ],
     ready_denied: [
       '#{{issue}} no se construyó: solo quienes tienen acceso de escritura pueden aprobar un issue con ready, así que se quitaron las etiquetas ready y go',
@@ -551,6 +566,9 @@ export const CATALOG = {
       '#{{issue}} no se reanudó, así que se quitó la etiqueta go: la última reanudación se detuvo en un límite sin terminar ninguna tarea, y ningún límite es mayor que antes.',
       '{{next_line}}',
       'Aplicada por: @{{actor}}',
+    ],
+    approval_record: [
+      'Nada que hacer ahora: Relevo registró el título y la descripción aprobados con ready (huella {{fingerprint}}), para que go pueda saber si cambiaron.',
     ],
     approval_withdrawn: [
       '#{{issue}} no se construyó: {{edited_phrase}} después de que se aprobara, así que la aprobación se retiró y el issue vuelve a ser un borrador',
@@ -1157,6 +1175,17 @@ function qaRecordMarker(kind, values) {
   return recordMarker({ command, passed, rounds: record.rounds, kind: values.kind, withText: record.withText === true });
 }
 
+/** A dependency in another repository that could not be read, with what GitHub answered when it is known ({ status, message }). */
+export function unreadableDependency({ ref, repo, answer = null }, language = 'en') {
+  const es = pickLanguage(language) === 'es';
+  const answered = answer?.status ? `${es ? 'GitHub respondió' : 'GitHub answered'} ${answer.status}` : '';
+  const said = [answered, answer?.message?.replace(/\.+$/, '')].filter(Boolean).join(': ');
+  const why = said ? `${said}; ` : '';
+  return es
+    ? `${ref} (no se pudo leer: ${why}revisa el secreto RELEVO_LINKS_TOKEN y que ${repo} esté en links)`
+    : `${ref} (could not be read: ${why}check the RELEVO_LINKS_TOKEN secret and that ${repo} is in links)`;
+}
+
 const PHASE_TEXT = {
   en: { title: 'Time by phase:', preflight: 'preflight', group: 'developer, group {n}', fix: 'developer, corrections', gate: 'validation gate', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Hand-off time before this build: {n}', locale: 'en-US' },
   es: { title: 'Tiempo por fase:', preflight: 'comprobaciones previas', group: 'desarrollador, grupo {n}', fix: 'desarrollador, correcciones', gate: 'validación automática', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Tiempo de relevo antes de esta construcción: {n}', locale: 'es-ES' },
@@ -1221,8 +1250,8 @@ export function renderMessage(kind, data = {}, language = 'en') {
   }
   if (kind === 'approval_withdrawn') {
     const phrases = es
-      ? { issue: 'el issue cambió', body: 'su descripción cambió', title: 'su título cambió', 'title and body': 'su título y su descripción cambiaron' }
-      : { issue: 'the issue changed', body: 'its body changed', title: 'its title changed', 'title and body': 'its title and body changed' };
+      ? { issue: 'el issue cambió', body: 'su descripción cambió', title: 'su título cambió', 'title and body': 'su título y su descripción cambiaron', 'title or body': 'su título o su descripción cambiaron' }
+      : { issue: 'the issue changed', body: 'its body changed', title: 'its title changed', 'title and body': 'its title and body changed', 'title or body': 'its title or body changed' };
     if (!phrases[values.edited]) throw new Error(`message "approval_withdrawn" has an unknown edit "${values.edited}"`);
     values.edited_phrase = phrases[values.edited];
   }
@@ -1438,7 +1467,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
     const names = [...template.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
     const optionalEmpty = names.some((n) => !present(values[n]) && !n.endsWith('_suffix'));
     if (names.length > 0 && optionalEmpty) return;
-    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' || n === 'qa_record_marker' || n === 'qa_commit_marker' || n === 'fix_run_marker' || n === 'phase_lines' || n === 'missing' || n === 'next_line' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
+    out.push(template.replace(/\{\{(\w+)\}\}/g, (_, n) => (n === 'checklist' || n === 'qa_notes_marker' || n === 'body' || n === 'wait_marker' || n === 'stalled_marker' || n === 'qa_record_marker' || n === 'qa_commit_marker' || n === 'fix_run_marker' || n === 'phase_lines' || n === 'missing' || n === 'next_line' || n === 'blockers' ? String(values[n] ?? '') : shorten(values[n] ?? ''))));
   });
 
   // Collapse repeated blank lines and trim the ends.
