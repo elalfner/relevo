@@ -8,8 +8,11 @@ import { isRemote, main } from './gh-web.mjs';
 
 const realGh = (args, input, run) => run('gh', args, { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
 
-/** `run` and `env` are injectable for the tests. */
-export function ghClient({ env = process.env, run = execFileSync } = {}) {
+/**
+ * `run`, `env` and `warn` are injectable for the tests. `warn` gets what a command that succeeded had to tell the person
+ * (an issue created without its milestone), which the returned output does not carry.
+ */
+export function ghClient({ env = process.env, run = execFileSync, warn = (text) => process.stderr.write(text) } = {}) {
   if (!isRemote(env)) return (args, input) => realGh(args, input, run);
   return (args, input) => {
     // The REST API is what a web session allows: `gh api` runs as it is, the way gh-web.mjs hands it on.
@@ -27,6 +30,7 @@ export function ghClient({ env = process.env, run = execFileSync } = {}) {
       err: (t) => err.push(t),
     });
     if (code !== 0) throw Object.assign(new Error(err.join('').trim() || 'the request failed'), { stderr: err.join(''), status: code });
+    if (err.length) warn(err.join(''));
     return out.join('');
   };
 }

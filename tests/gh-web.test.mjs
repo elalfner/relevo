@@ -95,24 +95,53 @@ test('a list drops the pull requests, as gh does, and honours --limit', () => {
   assert.match(run(['issue', 'list', '--state', 'weird']).err, /--state must be/);
 });
 
-test('Scenario: Creating an issue - milestone by title, assignee, body from a file; the URL comes back', () => {
-  const w = world({
-    'GET repos/elalfner/relevo-sandbox/milestones?state=all&per_page=100': [[{ number: 3, title: 'Pilot 2' }, { number: 1, title: 'Pilot 1' }]],
-    'POST repos/elalfner/relevo-sandbox/issues': { html_url: 'https://github.com/elalfner/relevo-sandbox/issues/99', number: 99 },
-  });
+const MILESTONES = `GET repos/${REPO}/milestones?state=all&per_page=100`;
+const CREATE = `POST repos/${REPO}/issues`;
+const SET_MILESTONE = `PATCH repos/${REPO}/issues/99`;
+const CREATED = { html_url: 'https://github.com/elalfner/relevo-sandbox/issues/99', number: 99 };
+const writesOf = (calls) => calls.filter((c) => c.args.includes('-X')).map((c) => [c.args[2], c.args[3], JSON.parse(c.input)]);
+
+test('Scenario: Creating with a milestone - created without it, a second call sets it, the URL comes back', () => {
+  const w = world({ [MILESTONES]: [[{ number: 3, title: 'Pilot 2' }, { number: 1, title: 'Pilot 1' }]], [CREATE]: CREATED, [SET_MILESTONE]: CREATED });
   const r = run(['issue', 'create', '--title', 'Web test', '--body-file', 'draft.md', '--milestone', 'Pilot 2', '--assignee', 'elalfner'], { w, files: { 'draft.md': '## Summary\nx\n' } });
   assert.equal(r.code, 0);
   assert.equal(r.out, 'https://github.com/elalfner/relevo-sandbox/issues/99\n');
-  const post = r.calls.find((c) => c.args.includes('POST'));
-  assert.deepEqual(JSON.parse(post.input), { title: 'Web test', body: '## Summary\nx\n', milestone: 3, assignees: ['elalfner'] });
+  assert.equal(r.err, '');
+  assert.deepEqual(writesOf(r.calls), [
+    ['POST', `repos/${REPO}/issues`, { title: 'Web test', body: '## Summary\nx\n', assignees: ['elalfner'] }],
+    ['PATCH', `repos/${REPO}/issues/99`, { milestone: 3 }],
+  ]);
 });
 
-test('creating with a milestone that does not exist stops before the issue is made', () => {
-  const w = world({ 'GET repos/elalfner/relevo-sandbox/milestones?state=all&per_page=100': [[{ number: 1, title: 'Pilot 1' }]] });
+const refusedMilestone = () => Object.assign(new Error('Command failed'), {
+  stderr: 'gh: Validation Failed (HTTP 422)', stdout: `{"message":"Validation Failed for ${REMOTE.GH_TOKEN}"}`,
+});
+
+test('Scenario: Setting the milestone fails - the issue stays, its link is given and the person is told what, why and how', () => {
+  const w = world({ [MILESTONES]: [[{ number: 3, title: 'Pilot 2' }]], [CREATE]: CREATED, [SET_MILESTONE]: refusedMilestone() });
+  const r = run(['issue', 'create', '--title', 'T', '--body', 'b', '--milestone', 'Pilot 2'], { w });
+  assert.equal(r.code, 0);
+  assert.equal(r.out, 'https://github.com/elalfner/relevo-sandbox/issues/99\n');
+  assert.match(r.err, /milestone "Pilot 2" is missing: HTTP 422: Validation Failed for \*\*\*\n/);
+  assert.match(r.err, /gh api -X PATCH repos\/elalfner\/relevo-sandbox\/issues\/99 -F milestone=3\n/);
+  assert.equal(r.err.includes(REMOTE.GH_TOKEN), false);
+  assert.deepEqual(writesOf(r.calls).map((c) => c[0]), ['POST', 'PATCH'], 'the issue is neither deleted nor created again');
+});
+
+test('Scenario: The milestone does not exist - no issue is created and the message is the same', () => {
+  const w = world({ [MILESTONES]: [[{ number: 1, title: 'Pilot 1' }]] });
   const r = run(['issue', 'create', '--title', 'T', '--body', 'b', '--milestone', 'Nope'], { w });
   assert.equal(r.code, 1);
-  assert.match(r.err, /no milestone "Nope"/);
-  assert.ok(!r.calls.some((c) => c.args.includes('POST')));
+  assert.equal(r.err, `no milestone "Nope" in ${REPO}; the issue was not created\n`);
+  assert.deepEqual(writesOf(r.calls), []);
+});
+
+test('Scenario: No milestone - one call creates the issue', () => {
+  const w = world({ [CREATE]: CREATED });
+  const r = run(['issue', 'create', '--title', 'T', '--body', 'b'], { w });
+  assert.equal(r.code, 0);
+  assert.equal(r.calls.length, 1);
+  assert.deepEqual(writesOf(r.calls), [['POST', `repos/${REPO}/issues`, { title: 'T', body: 'b' }]]);
 });
 
 test('Scenario: Changing the labels of an issue - one added, one removed, the others untouched', () => {
@@ -177,6 +206,10 @@ test('Scenario: A terminal - the arguments reach gh unchanged and its exit code 
   assert.deepEqual(r.calls, []);
   assert.equal(r.out, '');
   assert.equal(isRemote({ CLAUDE_CODE_REMOTE: 'false' }), false);
+  const create = ['issue', 'create', '--title', 'T', '--body-file', 'draft.md', '--milestone', 'Pilot 2'];
+  const made = run(create, { env: {} });
+  assert.deepEqual(made.passed, [create], 'the GitHub CLI creates the issue with its milestone');
+  assert.deepEqual(made.calls, []);
 });
 
 // ---- web-sessions: the shape is the one gh gives
@@ -297,6 +330,7 @@ test('--access is the check the commands use: a REST read in a remote session, t
 // ---- the client the scripts use
 
 import { ghClient } from '../scripts/lib/gh-client.mjs';
+import { githubBackend } from '../scripts/lib/tracker/github.mjs';
 
 test('the script client is the real gh on a terminal and the REST version in a remote session', () => {
   const calls = [];
@@ -333,6 +367,20 @@ test('a body sent on stdin with --body-file - reaches the REST version of issue 
   assert.equal(JSON.parse(calls.at(-1).input).body, 'edited');
   remote(['issue', 'edit', '9', '--title', 'New title', '--body-file', '-', '--repo', 'o/r'], 'edited again');
   assert.deepEqual(JSON.parse(calls.at(-1).input), { title: 'New title', body: 'edited again' }, 'title and body in one REST patch');
+});
+
+test('the message of a missing milestone reaches the person through the tracker, which returns only the URL', (t) => {
+  const shown = t.mock.method(process.stderr, 'write', () => true);
+  const run = (name, args) => {
+    if (args.includes('PATCH')) throw refusedMilestone();
+    return JSON.stringify(args.includes('POST') ? CREATED : [[{ number: 3, title: 'Pilot 2' }]]);
+  };
+  const tracker = githubBackend({ gh: ghClient({ env: REMOTE, run }), repo: REPO });
+  const url = tracker.issueCreate({ title: 'T', body: 'b', milestone: 'Pilot 2' });
+  const message = shown.mock.calls.map((c) => c.arguments[0]).join('');
+  shown.mock.restore();
+  assert.equal(url, CREATED.html_url);
+  assert.match(message, /milestone "Pilot 2" is missing/);
 });
 
 test('in a remote session a comment is created and edited with the real gh api, and a refusal comes back with its reason', () => {
