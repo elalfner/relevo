@@ -6,7 +6,7 @@ Builds an approved issue into a branch: a build request starts the run, a script
 ## Requirements
 
 ### Requirement: Trigger
-A cloud build SHALL start only for an issue that has an assignee, carries the `ready` label and receives the `go` label, and only when both labels were applied by users with write permission on the repository. The `ready` label alone SHALL start nothing. A milestone SHALL NOT be required: an issue without one is evaluated like any other.
+A cloud build SHALL start only for an issue that carries the `ready` label and receives the `go` label, when both labels were applied by users with write permission on the repository, and that has an assignee or can be given one. The `ready` label alone SHALL start nothing. A milestone SHALL NOT be required: an issue without one is evaluated like any other.
 
 #### Scenario: Authorised label
 - **WHEN** a collaborator with write access applies `go` to a `ready` issue that a collaborator with write access approved
@@ -21,8 +21,24 @@ A cloud build SHALL start only for an issue that has an assignee, carries the `r
 - **THEN** the issue passes this gate and is evaluated by the others, and no comment asks for a milestone
 
 #### Scenario: No assignee
-- **WHEN** a build is requested for a `ready` issue with no assignee
-- **THEN** no run starts, the `ready` and `go` labels are removed and a comment asks for an assignee, because there would be nobody to hand the result to
+- **WHEN** a build is requested for an approved issue with no assignee and the person who asks for it can be assigned
+- **THEN** `go` assigns it to that person, says so, keeps `ready` and goes on, without asking
+
+#### Scenario: No assignee and an issue that says its route
+- **WHEN** a build is requested for an approved issue with no assignee whose text has a `Route:` line, and the person who asks for it can be assigned
+- **THEN** `go` assigns it to that person, says so, and builds it by the route of that line
+
+#### Scenario: No assignee and nobody can be assigned
+- **WHEN** a build is requested for an approved issue with no assignee and the person who asks for it cannot be assigned, or is not known
+- **THEN** nothing is built, only `go` is removed, `ready` stays and a comment asks to assign the issue and request the build again
+
+#### Scenario: The queue evaluates an issue with no assignee
+- **WHEN** the queue in the cloud evaluates an approved `queued` or `blocked` issue with no assignee, such as one whose `go` was just refused for that reason
+- **THEN** nothing is built, its labels stay and no comment is posted
+
+#### Scenario: Who is assigned
+- **WHEN** an issue with no assignee is built on a machine or on the web, or in the cloud
+- **THEN** the person assigned is the one who runs `go` there, or in the cloud the one who applied `go`
 
 #### Scenario: Approval alone
 - **WHEN** a collaborator with write access applies `ready` to an issue and nobody applies `go`
@@ -932,7 +948,7 @@ When the planner is asked to retry an issue (`--retry`, together with `--only <n
 
 #### Scenario: Gates still apply
 - **WHEN** the retried issue has no assignee or an incomplete specification
-- **THEN** the same decision as for a `ready` issue is returned, and nothing is built
+- **THEN** the same decision as for a `ready` issue is returned: with no assignee, whoever retries it is assigned and the build goes on, and nothing is built when they cannot be assigned or the specification is incomplete
 
 #### Scenario: A retried issue without a milestone
 - **WHEN** the retried issue has no milestone and passes the other gates
@@ -2508,28 +2524,68 @@ When `go` builds for a platform whose local instance an open review holds, the b
 - **WHEN** `go` builds for a platform whose local instance an open review holds
 - **THEN** the build goes on and its report says that the instance was in use
 
-### Requirement: In a remote session the approval holds only if nothing changed after ready
-In a remote session the planner SHALL treat the approval as valid only when nothing in the issue changed after `ready` was applied, because REST dates the last change of an issue and not an edit of its text. Any change SHALL withdraw it. Outside a remote session the rule of the last edit of the text and the title is unchanged.
+### Requirement: In a remote session the approval is checked against the record of the approved text
+In a remote session the planner SHALL compare the title and the body of the issue with the record of the text that was approved. It SHALL trust only a record written by the workflow, never edited, and made for the latest `ready`; any other counts as no record. With no record it SHALL treat a change after `ready` as not known to be an edit of the text, and SHALL NOT build it without an approval of the current text. Outside a remote session the rule of the last edit of the text and the title is unchanged.
 
-#### Scenario: Nothing changed
-- **WHEN** the planner checks an issue in a remote session and nothing changed after `ready` was applied
-- **THEN** the approval is valid and the issue can be claimed
+#### Scenario: The record matches
+- **WHEN** the record matches the current title and body
+- **THEN** the approval holds and the build goes on with no question, even if a milestone, assignee, label or comment changed after `ready`
+
+#### Scenario: The record does not match and the person can be asked
+- **WHEN** the record does not match and the person may approve and can be asked
+- **THEN** `go` asks them to approve the current text and changes nothing before the answer
+
+#### Scenario: The record does not match and nobody can be asked
+- **WHEN** the record does not match and nobody can be asked, on an issue that is not `build-failed`
+- **THEN** nothing is built and the approval is withdrawn as for a known edit
 
 #### Scenario: Something changed
-- **WHEN** the planner checks an issue in a remote session and anything in it changed after `ready` was applied
-- **THEN** nothing is claimed, the labels stay as they are, and the message says to remove `ready` and apply it again
+- **WHEN** there is no record, something changed after `ready`, and the person may approve and can be asked
+- **THEN** `go` says it cannot tell whether the text changed, points to the edit history of the issue on github.com, and asks to approve the current text and build, or stop
+
+#### Scenario: The person stops
+- **WHEN** the person stops or does not answer that question
+- **THEN** `ready` stays, no comment is posted and no label or branch changes
+
+#### Scenario: No record and nobody to ask
+- **WHEN** there is no record, something changed after `ready`, and nobody can be asked or the person may not approve
+- **THEN** nothing is built, the labels stay and the message says to apply `ready` again and run `/relevo:go <n> --here`, or to apply `go` only where the cloud can build
+
+#### Scenario: The notice of an unreadable dependency carries the answer of GitHub
+- **WHEN** GitHub refuses the read of a dependency in another repository with an error, such as 404 or 403
+- **THEN** the report, or the comment of the blocked issue, names the dependency, gives the status code and the message of that answer on one bounded line, and still says which secret or access to check
+
+#### Scenario: Only a comment, a label or the assignee changed
+- **WHEN** only a comment, a label or the assignee changed after `ready`
+- **THEN** with a matching record it is built, and with no record it counts as a change that may be an edit
+
+#### Scenario: A renamed title and no record
+- **WHEN** there is no record and the title was renamed after `ready`
+- **THEN** it is a known edit: `go` asks if it can and otherwise withdraws the approval, except for a `build-failed` issue, where nothing changes
+
+#### Scenario: A record of an earlier approval
+- **WHEN** `ready` was applied again and only the record of an earlier approval exists
+- **THEN** it counts as no record
+
+#### Scenario: A record that cannot be trusted
+- **WHEN** the record was not written by the workflow, or was edited
+- **THEN** it counts as no record
+
+#### Scenario: Nothing changed
+- **WHEN** there is no record and nothing changed after `ready`
+- **THEN** the approval holds
+
+#### Scenario: A failed build
+- **WHEN** a failed build is resumed in a web session
+- **THEN** the text is compared with the hash its branch carries and not with the moment of the last change, so an unchanged text is resumed even if something else changed after `ready` and a changed text is refused, and a rebuild follows the rules of this requirement
 
 #### Scenario: A dependency in a repository the session cannot reach
 - **WHEN** a dependency lives in another repository that the session cannot read
 - **THEN** nothing is claimed and the answer of GitHub is shown
 
-#### Scenario: Only a comment, a label or the assignee changed
-- **WHEN** only a comment, a label or the assignee changed after `ready`
-- **THEN** it counts as a change and the issue is not claimed
-
 #### Scenario: The moment cannot be read
-- **WHEN** the moment of the last change or of the approval cannot be read
-- **THEN** nothing is claimed and the reason is said
+- **WHEN** there is no matching record and the moment of the last change or of the approval cannot be read
+- **THEN** nothing is claimed, the labels stay and the reason is said
 
 ### Requirement: Editing an approved issue withdraws the approval when the edit happens
 The queue workflow SHALL withdraw the approval of an issue that is `ready`, `queued` or `blocked` when its title or body is edited, by anyone, with a job of its own that uses only the token of its run, reads no secret and is not paused by `RELEVO_CLOUD_GO`. It SHALL remove the lifecycle label and `go`, and comment who edited, who approved and the next step: read the issue and approve it with `ready`.
@@ -2559,31 +2615,31 @@ The queue workflow SHALL withdraw the approval of an issue that is `ready`, `que
 - **THEN** its run fails visibly in Actions, and `go` still withdraws the approval at build time
 
 ### Requirement: An interactive go offers to approve the text that was edited
-When `/relevo:go <n>` runs interactively on an issue edited after `ready` and the person may approve issues, it SHALL say who approved it and when and what was edited and when, and ask one question before claiming anything: approve the current text and build, or stop. Approving applies `ready` again; any other case withdraws the approval as before. For a `build-failed` issue that is recovered on a machine, or with `--retry`, any other case changes no label and deletes nothing.
+When `/relevo:go <n>` runs interactively on an issue edited after `ready`, or in a remote session on an issue whose text cannot be known to be the approved one, and the person may approve issues, it SHALL ask one question before claiming anything: approve the current text and build, or stop. For a known edit it SHALL say who approved it and when and what was edited and when, and a stop withdraws the approval. Approving applies `ready` again. For a `build-failed` issue that is recovered on a machine, or with `--retry`, and when it is not known that the text was edited, any other answer changes no label and deletes nothing.
 
 #### Scenario: The person approves
 - **WHEN** the person answers approve
 - **THEN** `ready` is applied again, the planner runs again and the build goes on if the other gates pass
 
 #### Scenario: The person stops
-- **WHEN** the person answers stop on an issue that is not `build-failed`
+- **WHEN** the person answers stop on a known edit of an issue that is not `build-failed`
 - **THEN** the labels leave and the `approval_withdrawn` comment is posted
 
 #### Scenario: Nobody can answer
-- **WHEN** `go` runs in the cloud or a non-interactive session on an issue that is not `build-failed`
-- **THEN** the approval is withdrawn as before and nothing is asked
+- **WHEN** `go` runs in the cloud or a non-interactive session on a known edit of an issue that is not `build-failed`
+- **THEN** the approval is withdrawn and nothing is asked
 
 #### Scenario: The person may not approve
 - **WHEN** a person who may not build or approve issues runs `go`
-- **THEN** nothing is asked and nothing is built, as before
+- **THEN** nothing is asked and nothing is built
 
 #### Scenario: A session on the web
-- **WHEN** the planner can only date the last change of the whole issue, and the issue is not `build-failed`
-- **THEN** nothing is asked and the approval is withdrawn as before
+- **WHEN** a session on the web has no record and only knows that something changed
+- **THEN** the question says so and points to the edit history, and a stop changes nothing
 
 #### Scenario: A failed build and no approval
 - **WHEN** the recovery of a `build-failed` issue meets an edited text and the person answers stop, or nobody can be asked
-- **THEN** nothing is built, no label changes and no comment withdraws the approval
+- **THEN** nothing is built, no label changes and no comment withdraws the approval; on a stop the skill runs nothing more, not even the planner without `--can-ask`
 
 ### Requirement: The developer sees the time limit of the run
 Every launch of `relevo:dev` by `go` in build, fix, replica or integrate mode, in a build whose limits the budget guard can read, SHALL give the UTC time of the minutes limit and of the hard stop, the same times the time guard enforces. The budget guard (`run-budget.mjs check`) SHALL print both times. The instructions of the developer SHALL say that a cut loses no work, because the checkpoint keeps it and a resume continues from it, that it uses the time it has instead of wrapping up early, that it reads the current time with `date`, and that it uses the times only to decide whether the full test run can still end before the hard stop. The QA lenses and the orchestrator SHALL NOT receive the times. `limits.run_max_minutes` and the time guard hook SHALL NOT change.
@@ -2775,3 +2831,18 @@ The system SHALL give the time between a hand-off and the action of the person i
 #### Scenario: Reading the runs of an issue
 - **WHEN** a person reads the figures of #300 and #311
 - **THEN** the work time of each run and the hand-off time between its runs can be read apart, and a time that was never recorded says so
+
+### Requirement: Applying ready records the approved text
+In a repository with the Relevo workflows, applying `ready` SHALL record a fingerprint of the title and the body as they were at that moment, in a short comment on the issue. The job SHALL use only the token of its run, read no secret and SHALL NOT be paused by `RELEVO_CLOUD_GO`. It SHALL follow the name of the `ready` label in `relevo.yml`.
+
+#### Scenario: Ready is applied
+- **WHEN** `ready` is applied to an issue
+- **THEN** a comment on the issue records the fingerprint of the title and body that were approved
+
+#### Scenario: The text is edited before the record is written
+- **WHEN** the text is edited after `ready` was applied and before the job runs
+- **THEN** the record is of the text as it was when `ready` was applied, so the edited text does not match
+
+#### Scenario: No record can be made
+- **WHEN** the project has no Relevo workflows or the job fails
+- **THEN** there is no record and `go` follows the rules without one
