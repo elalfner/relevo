@@ -1100,12 +1100,15 @@ test('Scenario: The lenses that blocked now pass - every active lens runs once m
   assert.match(finalPass, /Its plan is `<plan\.json>`, the plan of the first round/);
   assert.match(finalPass, /Check the budget of the run before each batch[^\n]*`run limit reached`/);
   assert.match(finalPass, /the `--attempt <n>` and `--retries <qa_retries>` of the round it closes/);
-  assert.match(finalPass, /`--log <qa_log>` \(the QA record holds it as a round of its own\), and no `--previous`/);
+  assert.match(finalPass, /`--log <qa_log>` and `--final` \(the QA record holds it as a round of its own, named the final pass and not an attempt\)/);
+  assert.match(finalPass, /one `--previous <lens>=<file>` for each lens that has one: the latest report it wrote \*\*before\*\* attempt `<n>`/);
+  assert.match(finalPass, /Never give a report of attempt `<n>`/);
 });
 
 test('Scenario: A blocking finding in the final pass - a rejection after the retries, with no developer', () => {
   assert.match(finalPass, /it uses no developer attempt and never launches `relevo:dev`/);
-  assert.match(finalPass, /\*\*1\*\*: do not go to step 5\. Whatever `<n>` and `all_non_fixable` say, take the failure path with the reason `QA rejected after the retries` \(the class of the exit is `qa-fixable-after-retries`\)/);
+  assert.match(finalPass, /\*\*1\*\*: do not go to step 5, and launch no `relevo:dev`\. When `contradiction` is not `null`, take the failure path as step 5 does for it, with the reason `QA rejected: the lenses contradict each other`/);
+  assert.match(finalPass, /Otherwise, whatever `<n>` and `all_non_fixable` say, take the failure path with the reason `QA rejected after the retries` \(the class of the exit is `qa-fixable-after-retries`\)/);
 });
 
 test('Scenario: The final pass passes - only then is the commit recorded as approved', () => {

@@ -327,6 +327,9 @@ test('Scenario: A red gate - --log records it with no findings; a green gate rec
   const log = join(mkdtempSync(join(tmpdir(), 'relevo-gate-log-')), 'qa.jsonl');
   assert.equal(gate(dir, '--log', log).status, 1);
   assert.deepEqual(JSON.parse(readFileSync(log, 'utf8')), { gate: 'red', blocking: [], advisory: 0 });
+  const last = join(mkdtempSync(join(tmpdir(), 'relevo-gate-log-')), 'qa.jsonl');
+  assert.equal(gate(dir, '--log', last, '--final').status, 1);
+  assert.equal(JSON.parse(readFileSync(last, 'utf8')).final, true, 'the gate of the final pass says so');
   assert.equal(gate(dir, '--log', '/nonexistent/dir/qa.jsonl').status, 1);
   const green = repo();
   writeFileSync(join(green, 'a.txt'), 'changed\n');

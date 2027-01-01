@@ -464,8 +464,8 @@ You come out of the reference in one of these ways:
 - **The gate was red on the last attempt, or before the final pass**, with the reason `automated validation failed after the retries`.
 - **A lens report was invalid twice**, with the reason `lens report invalid` and no retry.
 - **Nothing the developer agent can fix**, with the reason `QA rejected: nothing the developer agent can fix`, `finding_class` (`input`, `spec` or `policy`) and `retries_skipped` set to `true`.
-- **The lenses contradict each other**, with the reason `QA rejected: the lenses contradict each other` and the four `contradiction_*` values from `contradiction.pairs[0]` of `qa-aggregate.mjs` (it decides; see step 5 of `qa-run.md`).
-- **QA still rejected after the retries**, with the reason `QA rejected after the retries` (a rejection in the final pass included), the first finding, and `finding_class` when it names the class of the first finding that is not `fixable`.
+- **The lenses contradict each other**, with the reason `QA rejected: the lenses contradict each other` and the four `contradiction_*` values from `contradiction.pairs[0]` of `qa-aggregate.mjs` (it decides; see step 5 of `qa-run.md`, and step 6 for the final pass).
+- **QA still rejected after the retries**, with the reason `QA rejected after the retries` (a rejection in the final pass included, unless it is a contradiction), the first finding, and `finding_class` when it names the class of the first finding that is not `fixable`.
 
 Each of the failures takes the failure path below.
 

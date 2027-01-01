@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Decides the result of the QA lenses from their reports. Usage:
 //   node scripts/qa-aggregate.mjs --plan plan.json --attempt 1 --retries 1 --report spec=spec.md --report security=sec.md ...
-//        [--previous spec=spec1.md --previous code=code1.md] [--reasked code,spec] [--rules-file CLAUDE.md,docs/rules.md] [--repo-root .]
+//        [--previous spec=spec1.md --previous code=code1.md] [--reasked code,spec] [--rules-file CLAUDE.md,docs/rules.md] [--repo-root .] [--final]
 // --rules-file is `qa.rules_from`: a finding that cites `Rule: <file>:<line> "<quote>"` of a hard rule blocks when the quote is on that
 // line (also from the `interface` lens on its last attempt, and in a `QA PASSED` report). `unverified` lists the citations that did
 // not match; `rules_unread` lists a rules file that could not be read.
@@ -9,7 +9,7 @@
 // ({ pairs } or null) when every blocking finding reverses a finding that another lens asked for and no longer asks for, so a retry
 // cannot meet both. A missing or unreadable file is left out, and then nothing can be compared (the retry runs as it does without it).
 // --log <file> appends what this attempt blocked to the QA record of the run (scripts/lib/qa-record.mjs); a reask records nothing,
-// and a file that cannot be written changes neither the output nor the exit code.
+// and a file that cannot be written changes neither the output nor the exit code. --final marks that line as the final pass.
 // plan.json is the output of lens-plan.mjs. Prints JSON { result, action, lenses, findings, advisory, ... }. A decided round also
 // carries `blocked`, the lenses that rejected it (give them to `lens-plan.mjs --rerun` for the retry).
 //   exit 0: QA PASSED   exit 1: QA REJECTED   exit 4: a report has no valid first line, ask that lens again once (see "reask")
@@ -61,6 +61,6 @@ const rulesUnread = [];
 });
 const out = aggregate({ rules, reports, plan, attempt, retries, previous, reasked: (opt('reasked') ?? '').split(',').map((s) => s.trim()).filter(Boolean) });
 const log = opt('log');
-if (log && out.action !== 'reask' && !appendAttempt(log, attemptOf(out))) console.error(`the QA record could not be written: ${log}`);
+if (log && out.action !== 'reask' && !appendAttempt(log, attemptOf({ ...out, final: argv.includes('--final') }))) console.error(`the QA record could not be written: ${log}`);
 console.log(JSON.stringify(rulesUnread.length ? { ...out, rules_unread: rulesUnread } : out, null, 2));
 process.exit(out.action === 'reask' ? 4 : out.action === 'stop' ? 5 : out.result === 'QA REJECTED' ? 1 : 0);

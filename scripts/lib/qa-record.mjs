@@ -19,10 +19,14 @@ const MARKER_RE = /^<!-- relevo:qa-record (\{.*\}) -->[ \t\r]*$/gm;
 // A lens or a class is a short name; anything else in a marker was not written by this file.
 const NAME_RE = /^[a-z][a-z-]{0,23}$/;
 
-/** One attempt of the aggregation (or a red gate) as the log keeps it. The texts are bounded when the marker is built. */
-export function attemptOf({ gate = 'green', findings = [], advisory = [] } = {}) {
+/**
+ * One attempt of the aggregation (or a red gate) as the log keeps it. `final` marks the final pass, which closes an attempt and
+ * is not one of its own. The texts are bounded when the marker is built.
+ */
+export function attemptOf({ gate = 'green', findings = [], advisory = [], final = false } = {}) {
   return {
     gate,
+    ...(final ? { final: true } : {}),
     blocking: findings.map((f) => ({ lens: String(f.lens), class: CLASSES.includes(f.class) ? f.class : 'fixable', text: String(f.text ?? '') })),
     advisory: advisory.length,
   };
@@ -42,6 +46,7 @@ const isCount = (v) => Number.isInteger(v) && v >= 0;
 
 function validRound(r) {
   return Boolean(r) && ['green', 'red'].includes(r.gate) && isCount(r.advisory) && Array.isArray(r.blocking)
+    && (r.final === undefined || typeof r.final === 'boolean')
     && r.blocking.every((f) => f && NAME_RE.test(f.lens) && CLASSES.includes(f.class) && (f.text === undefined || typeof f.text === 'string'));
 }
 
@@ -77,6 +82,7 @@ export function recordMarker({ command, passed, rounds, kind = null, withText = 
     passed: Boolean(passed),
     rounds: rounds.map((r) => ({
       gate: r.gate,
+      ...(r.final ? { final: true } : {}),
       blocking: r.blocking.map((f) => {
         const entry = { lens: f.lens, class: f.class };
         if (!withText) return entry;
@@ -120,6 +126,7 @@ export function parseRecord(comment) {
     // The text is shown in a terminal: control characters do not go through.
     rounds: data.rounds.map((r) => ({
       gate: r.gate,
+      ...(r.final ? { final: true } : {}),
       advisory: r.advisory,
       blocking: r.blocking.map((f) => ({ lens: f.lens, class: f.class, ...(f.text ? { text: f.text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ') } : {}) })),
     })),

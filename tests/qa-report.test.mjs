@@ -49,6 +49,18 @@ test('Scenario: A run that failed - its findings are not counted as corrected be
   assert.deepEqual(r.calls, ['api repos/acme/app/issues/comments?per_page=100&page=1']);
 });
 
+test('the final pass is listed as such, never as an attempt that did not happen', () => {
+  const rounds = [
+    ...found('Scenario 2 has no code'),
+    attemptOf({ gate: 'red', final: true }),
+    attemptOf({ findings: [{ lens: 'code', class: 'fixable', text: 'The total is wrong' }], final: true }),
+  ];
+  const r = report([comment(2, marker({ passed: false, rounds }))], '--list');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^ {2}attempt 1: spec fixable: Scenario 2 has no code\n {2}final pass: the gate was red\n {2}final pass: code fixable: The total is wrong$/m);
+  assert.doesNotMatch(r.stdout, /attempt [34]/);
+});
+
 test('Scenario: A stranger types a marker, and two markers in one comment - neither is counted', () => {
   const r = report([
     comment(1, marker(), { user: { type: 'User' }, author_association: 'NONE' }),

@@ -26,8 +26,9 @@ function listRun(run) {
   const kind = run.command === 'fix' ? `, kind ${run.kind ?? 'not said'}` : '';
   const lines = [`${run.issue ? `#${run.issue}` : '(unknown issue)'}${when} ${run.command}, ${run.passed ? 'passed' : 'not passed'}${kind}`];
   run.rounds.forEach((round, i) => {
-    if (round.gate === 'red') lines.push(`  attempt ${i + 1}: the gate was red`);
-    round.blocking.forEach((f) => lines.push(`  attempt ${i + 1}: ${f.lens} ${f.class}: ${f.text ?? '(no text kept)'}`));
+    const label = round.final ? 'final pass' : `attempt ${i + 1}`;
+    if (round.gate === 'red') lines.push(`  ${label}: the gate was red`);
+    round.blocking.forEach((f) => lines.push(`  ${label}: ${f.lens} ${f.class}: ${f.text ?? '(no text kept)'}`));
   });
   return lines;
 }

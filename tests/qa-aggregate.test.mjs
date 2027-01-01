@@ -334,6 +334,26 @@ test('CLI: --previous reads the reports of the previous attempt and prints the c
   assert.equal(JSON.parse(none.stdout).contradiction, null);
 });
 
+// #356: `spec` asked on attempt 1 and passed on attempt 2, where `code` was held; `code` now rejects it in the final pass.
+test('CLI: the final pass finds the contradiction with the reports written before the attempt it closes, and logs itself as final', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relevo-agg-'));
+  const write = (name, text) => { writeFileSync(join(dir, name), text); return join(dir, name); };
+  const cli = new URL('../scripts/qa-aggregate.mjs', import.meta.url).pathname;
+  const lensFiles = (flag, texts, tag) => Object.entries(texts).flatMap(([l, t]) => [flag, `${l}=${write(`${l}-${tag}.md`, t)}`]);
+  const final = (previous, log) => spawnSync('node', [cli, '--plan', write('plan.json', JSON.stringify(THREE)), '--attempt', '2', '--retries', '1',
+    ...lensFiles('--report', { ...ok, code: CODE_REJECTS }, 'final'), ...previous, '--log', join(dir, log), '--final'], { encoding: 'utf8' });
+
+  const r = final(lensFiles('--previous', { ...ok, spec: SPEC_ASKS }, '1'), 'a.jsonl');
+  assert.equal(r.status, 1, r.stderr);
+  const [pair] = JSON.parse(r.stdout).contradiction.pairs;
+  assert.deepEqual([pair.first.lens, pair.then.lens], ['spec', 'code']);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'a.jsonl'), 'utf8')).final, true);
+
+  // The reports of the attempt it closes no longer hold the request.
+  const closed = final(lensFiles('--previous', { spec: passed() }, '2'), 'b.jsonl');
+  assert.equal(JSON.parse(closed.stdout).contradiction, null);
+});
+
 // ---- the bugs lens (add-qa-bugs-lens)
 
 const withBugs = (mode) => planLenses({ interfaceKind: 'none', bugsMode: mode });
