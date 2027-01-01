@@ -71,7 +71,15 @@ node ${CLAUDE_PLUGIN_ROOT}/scripts/lens-plan.mjs --platform <platform> --text-fi
 
 With no change folder (`check`), add `--no-spec --diff-base <baseRef>` (the interface lens then runs only when the diff adds interface code outside the tests) and give `--text-file` a file with the text the person gave and the list of the paths that changed, so that the interface rules can match them.
 
-`spec`, `security` and `code` are always active. `interface` is active only when the stack of the platform has an interface and the change matches at least one interface rule beyond the always-on ones; otherwise the script records it as `SKIPPED` with the reason, and you launch no agent for it. `bugs` is active unless `qa.bugs` is `off`, in which case the script records it as `SKIPPED` too; its entry in the plan carries the mode (`advisory` or `blocking`), which the aggregation reads, so pass the plan file as it is. Every active lens reviews the change in every round, so that the developer agent receives all the findings at once. The plan also has `batches`: the lenses that are launched together. By default it is one batch with every active lens. If the runtime refuses a launch because it limits the subagents that run at once, make the plan again with `--max-parallel <the limit>` and launch the batches it prints, one after the other.
+`spec`, `security` and `code` are always active. `interface` is active only when the stack of the platform has an interface and the change matches at least one interface rule beyond the always-on ones; otherwise the script records it as `SKIPPED` with the reason, and you launch no agent for it. `bugs` is active unless `qa.bugs` is `off`, in which case the script records it as `SKIPPED` too; its entry in the plan carries the mode (`advisory` or `blocking`), which the aggregation reads, so pass the plan file as it is. In the first round that launches lenses every active lens reviews the change, so that the developer agent receives all the findings at once; a retry runs fewer (below). The plan also has `batches`: the lenses that are launched together. By default it is one batch with every active lens. If the runtime refuses a launch because it limits the subagents that run at once, make the plan again with `--max-parallel <the limit>` and launch the batches it prints, one after the other.
+
+**The lenses of a retry.** `<plan.json>` is the plan of the first round: keep it, never write over it and never edit a plan by hand. Until a round has launched lenses, every round uses it, so a red gate before the first lenses narrows nothing. After a rejection and a fix, the next round does not launch every lens: before step 3, make its own plan with `--rerun`, giving it the names in `blocked` of the output of `qa-aggregate.mjs` for the last round that ran lenses, separated by commas, also when a red gate came between:
+
+```bash
+node ${CLAUDE_PLUGIN_ROOT}/scripts/lens-plan.mjs --platform <platform> --text-file <issue_file> --rerun <blocked> > <retry-plan.json>
+```
+
+Add `--max-parallel` when the first plan needed it. The script keeps the `spec` lens and the lenses named, and holds every other active lens (`held: true`, in no batch and not `SKIPPED`): its earlier approval is kept until the final pass of step 6, where it reviews again. Holding turns no lens off and lowers none. In that round launch the `batches` of `<retry-plan.json>`, and aggregate with `--plan <retry-plan.json>` and one `--report` for each lens it runs.
 
 ## 3. Launch the active lenses together, in the foreground
 
@@ -104,7 +112,7 @@ It prints JSON and decides: `spec`, `security` and `code` always block, and `int
 
 **A hard rule always blocks.** A lens cites the rule it finds broken on its own line, as `Rule: <file>:<line> "<the words of that line>"`. With `--rules-file` the script finds those words on that line of the file: when they are there and the rule is not marked `[advice]`, the finding goes to `findings` (it blocks) whichever lens wrote it and on every attempt, so the `interface` lens on the last attempt and the `bugs` lens in `advisory` mode cannot leave it as a note, and a report that says `QA PASSED` but cites one becomes `QA REJECTED`. A rule marked `[advice]` (on its line, or on a heading above it) blocks nothing, and a finding that cites it is a note; but on the `spec`, `security` and `code` lenses only when the text of the finding repeats the words of that line, so a real problem with an advice line cited on the side still blocks. A citation whose words are not on that line is not trusted: it is listed in `unverified` and the finding keeps the treatment its lens gives it; put the `unverified` list in the hand-off as a note. Every blocking verdict of this kind can be reproduced by reading the quoted line of the rules file. Its exit code:
 
-- **0, `QA PASSED`**: go to step 6.
+- **0, `QA PASSED`**: go to step 6, the final pass, which says whether one is needed.
 - **1, `QA REJECTED`**: go to step 5.
 - **4**: a report has no valid first line. Ask that lens again, once, saying only that its first line must be exactly `QA PASSED` or `QA REJECTED`, save the new report, and run this step again with `--reasked <lens>`.
 - **5**: a second invalid report. Take the failure path with the reason `lens report invalid`. Do not retry the developer agent.
@@ -119,7 +127,21 @@ Otherwise, if `<n>` is below `<qa_retries> + 1`: check the budget (`run-budget.m
 
 If it was the last attempt, take the failure path with the reason `QA rejected after the retries` and the first finding of the aggregation; when `first_non_fixable_class` is not null, pass it as `finding_class` (and no `retries_skipped`).
 
-## 6. A pass, and the notes
+## 6. The final pass
+
+A round that passed is itself the full pass when its plan held no lens (the first round, or a retry in which every active lens ran): go to step 7. When its plan has a `held` lens, **QA has not passed yet**: every active lens reviews the final result once more before the hand-off. The final pass closes attempt `<n>`: it uses no developer attempt and never launches `relevo:dev`.
+
+1. Its plan is `<plan.json>`, the plan of the first round, with its `batches`.
+2. Launch them as step 3 says. Check the budget of the run before each batch (`run-budget.mjs check`; if it exits 1, take the failure path with the reason `run limit reached`) and check the receipt immediately before each launch. If `receipt-check.mjs` exits 1, run the gate of step 1 again with the same `<n>`: `green` goes on; `red` launches no lens and no developer agent, whatever attempt `<n>` is, and takes the failure path with the reason `automated validation failed after the retries` and the tail of the failing command as the first finding; `could-not-run` takes the failure path of step 1.
+3. Each lens reviews the whole change, as in the first round: give it no previous report and no list of changed files. Save its report in a file of its own, never over the report of a round.
+4. Aggregate as in step 4, with `--plan <plan.json>`, the `--attempt <n>` and `--retries <qa_retries>` of the round it closes, the same `--rules-file` and `--log <qa_log>` (the QA record holds it as a round of its own), and no `--previous`, because no retry can follow it:
+   - **0**: go to step 7, with the `advisory` list of this final pass.
+   - **1**: do not go to step 5. Whatever `<n>` and `all_non_fixable` say, take the failure path with the reason `QA rejected after the retries` (the class of the exit is `qa-fixable-after-retries`) and the first finding of the aggregation; when `first_non_fixable_class` is not null, pass it as `finding_class` (and no `retries_skipped`).
+   - **4** or **5**: as in step 4.
+
+Record a commit as approved by QA (`qa_commit`, `record-qa`) only after the final pass passed, or after a passing round that held no lens: a passing round that held one approves nothing.
+
+## 7. A pass, and the notes
 
 The `advisory` list of the output holds the findings of the `interface` lens on the last attempt, the findings of the `bugs` lens that do not block (each starts with its label, `CONFIRMED` or `PLAUSIBLE`) and the scenarios that only a person on a device can confirm. When it is not empty, the hand-off carries it: pass it to `render-message.mjs built` as `qa_notes` (a list of `{ lens, text }`). The message shows how many there are and names the lens of the first three, and a hidden marker `relevo:qa-notes` carries all of them so that `review` lists each one in its checklist, pending after the retries and naming its lens. Write no file in the repository for them.
 

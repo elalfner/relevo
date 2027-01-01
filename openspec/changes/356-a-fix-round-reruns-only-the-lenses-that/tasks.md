@@ -7,5 +7,5 @@
 
 ## 2. The procedure of QA
 
-- [ ] 2.1 Change `skills/go/references/qa-run.md`: the first round runs all, a retry plans with `--rerun` from `blocked` of the last round that ran lenses (also across a red gate), and the final pass with its budget check, receipt check, no developer attempt, the failure path "QA rejected after the retries" (class `qa-fixable-after-retries`), and the approved commit recorded only after it; verify with a test that reads the text for each rule
-- [ ] 2.2 Update what else states the old rule (`skills/go/SKILL.md`, `skills/fix/SKILL.md`, `skills/review/SKILL.md` where they say it) and keep the Antigravity rendering working; verify that `npm test` passes, including `tests/adapter-antigravity.test.mjs`
+- [x] 2.1 Change `skills/go/references/qa-run.md`: the first round runs all, a retry plans with `--rerun` from `blocked` of the last round that ran lenses (also across a red gate), and the final pass with its budget check, receipt check, no developer attempt, the failure path "QA rejected after the retries" (class `qa-fixable-after-retries`), and the approved commit recorded only after it; verify with a test that reads the text for each rule
+- [x] 2.2 Update what else states the old rule (`skills/go/SKILL.md`, `skills/fix/SKILL.md`, `skills/review/SKILL.md` where they say it) and keep the Antigravity rendering working; verify that `npm test` passes, including `tests/adapter-antigravity.test.mjs`

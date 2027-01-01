@@ -455,17 +455,17 @@ After the last group run the instructions command again: if `progress.remaining`
 
 ### 5. QA: the gate, the lenses and the retries
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/go/references/qa-run.md` and follow it, with `<qa_log>` set to a file `qa-record.jsonl` in the scratch folder of this run, a new one for this run and the same for every attempt: the gate and `qa-aggregate.mjs` get `--log <qa_log>`, and the comment that ends the run gets it as `qa_log`. It runs the checks that need no judgement once, in a script, and then five read-only reviewers (the `spec`, `security`, `code`, `interface` and `bugs` lenses, launched together in the foreground, each with its own model); a script decides the result. Every launch of `relevo:dev` in **fix** mode that file describes gets the project guidance too (see "Project guidance" in step 4), even though that file does not repeat it. Announce the phase when the gate starts: `node ${CLAUDE_PLUGIN_ROOT}/scripts/progress.mjs phase qa --attempt 1 --of <qa_retries + 1>`. The attempts are `qa_retries + 1` in all, and a red gate uses one of them.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/go/references/qa-run.md` and follow it, with `<qa_log>` set to a file `qa-record.jsonl` in the scratch folder of this run, a new one for this run and the same for every attempt: the gate and `qa-aggregate.mjs` get `--log <qa_log>`, and the comment that ends the run gets it as `qa_log`. It runs the checks that need no judgement once, in a script, and then five read-only reviewers (the `spec`, `security`, `code`, `interface` and `bugs` lenses, launched together in the foreground, each with its own model); a script decides the result. The first round runs every active lens; a retry runs only the `spec` lens and the lenses that blocked, and one final pass of every active lens, with no developer attempt, closes it. Every launch of `relevo:dev` in **fix** mode that file describes gets the project guidance too (see "Project guidance" in step 4), even though that file does not repeat it. Announce the phase when the gate starts: `node ${CLAUDE_PLUGIN_ROOT}/scripts/progress.mjs phase qa --attempt 1 --of <qa_retries + 1>`. The attempts are `qa_retries + 1` in all, and a red gate uses one of them.
 
 You come out of the reference in one of these ways:
 
-- **QA passed.** Go on to step 6, and keep the `advisory` list of the aggregation: step 7 puts it in the hand-off as `qa_notes`.
+- **QA passed**, the final pass included when a round held a lens. Go on to step 6, and keep the `advisory` list of the aggregation: step 7 puts it in the hand-off as `qa_notes`.
 - **The gate could not run**, with the reason `automated validation could not run` and no retry of the developer agent.
-- **The gate was red on the last attempt**, with the reason `automated validation failed after the retries`.
+- **The gate was red on the last attempt, or before the final pass**, with the reason `automated validation failed after the retries`.
 - **A lens report was invalid twice**, with the reason `lens report invalid` and no retry.
 - **Nothing the developer agent can fix**, with the reason `QA rejected: nothing the developer agent can fix`, `finding_class` (`input`, `spec` or `policy`) and `retries_skipped` set to `true`.
 - **The lenses contradict each other**, with the reason `QA rejected: the lenses contradict each other` and the four `contradiction_*` values from `contradiction.pairs[0]` of `qa-aggregate.mjs` (it decides; see step 5 of `qa-run.md`).
-- **QA still rejected after the retries**, with the reason `QA rejected after the retries`, the first finding, and `finding_class` when it names the class of the first finding that is not `fixable`.
+- **QA still rejected after the retries**, with the reason `QA rejected after the retries` (a rejection in the final pass included), the first finding, and `finding_class` when it names the class of the first finding that is not `fixable`.
 
 Each of the failures takes the failure path below.
 

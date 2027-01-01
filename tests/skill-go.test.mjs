@@ -1059,3 +1059,59 @@ test('Scenario: A value that is not a route - the skill shows the refusal of the
   assert.match(body, /the script refuses it before anything else: show its message, which names the two accepted values, and stop\. Nothing is planned/);
 });
 
+
+// Which lenses each round of QA runs (#356): the text of the procedure that the agent follows.
+const sectionOfQa = (from, to) => ref.slice(ref.indexOf(from), ref.indexOf(to));
+const planOfLenses = sectionOfQa('## 2. Plan the lenses', '## 3. Launch');
+const finalPass = sectionOfQa('## 6. The final pass', '## 7. A pass');
+
+test('Scenario: The first round of a build - the gate, then every active lens', () => {
+  assert.match(planOfLenses, /In the first round that launches lenses every active lens reviews the change/);
+  assert.match(planOfLenses, /Until a round has launched lenses, every round uses it, so a red gate before the first lenses narrows nothing/);
+  assert.doesNotMatch(ref, /reviews the change in every round/);
+});
+
+test('Scenario: Findings from two lenses - the developer receives both reports together', () => {
+  assert.match(ref, /giving it the complete reports of all the lenses that rejected, together/);
+});
+
+test('the QA reference plans a retry with --rerun from the blocked of the last round that ran lenses', () => {
+  assert.match(planOfLenses, /lens-plan\.mjs [^\n]*--rerun <blocked> > <retry-plan\.json>/);
+  assert.match(planOfLenses, /`blocked` of the output of `qa-aggregate\.mjs` for the last round that ran lenses, separated by commas, also when a red gate came between/);
+  assert.match(planOfLenses, /keeps the `spec` lens and the lenses named, and holds every other active lens/);
+  assert.match(planOfLenses, /keep it, never write over it and never edit a plan by hand/);
+  assert.match(planOfLenses, /aggregate with `--plan <retry-plan\.json>`/);
+  for (const s of ['go', 'fix']) assert.match(readFileSync(root(`skills/${s}/SKILL.md`), 'utf8'), /a retry runs only the `spec` lens and the lenses that blocked, and one final pass of every active lens/i, s);
+});
+
+test('Scenario: The gate is red in a retry - no lens runs', () => {
+  assert.match(ref, /\*\*`red`\*\* \(`exit=1`\): do not launch any lens/);
+});
+
+test('Scenario: The diff changed after the gate - the receipt is checked and the gate runs before any lens', () => {
+  assert.match(ref, /receipt-check\.mjs`\. If it exits 1 the diff changed since the gate ran[^\n]*run step 1 again before any lens of the batch/);
+  assert.match(finalPass, /check the receipt immediately before each launch\. If `receipt-check\.mjs` exits 1, run the gate of step 1 again with the same `<n>`/);
+  assert.match(finalPass, /`red` launches no lens and no developer agent, whatever attempt `<n>` is, and takes the failure path with the reason `automated validation failed after the retries`/);
+});
+
+test('Scenario: The lenses that blocked now pass - every active lens runs once more before the hand-off', () => {
+  assert.match(ref, /\*\*0, `QA PASSED`\*\*: go to step 6, the final pass/);
+  assert.match(finalPass, /When its plan has a `held` lens, \*\*QA has not passed yet\*\*: every active lens reviews the final result once more before the hand-off/);
+  assert.match(finalPass, /Its plan is `<plan\.json>`, the plan of the first round/);
+  assert.match(finalPass, /Check the budget of the run before each batch[^\n]*`run limit reached`/);
+  assert.match(finalPass, /the `--attempt <n>` and `--retries <qa_retries>` of the round it closes/);
+  assert.match(finalPass, /`--log <qa_log>` \(the QA record holds it as a round of its own\), and no `--previous`/);
+});
+
+test('Scenario: A blocking finding in the final pass - a rejection after the retries, with no developer', () => {
+  assert.match(finalPass, /it uses no developer attempt and never launches `relevo:dev`/);
+  assert.match(finalPass, /\*\*1\*\*: do not go to step 5\. Whatever `<n>` and `all_non_fixable` say, take the failure path with the reason `QA rejected after the retries` \(the class of the exit is `qa-fixable-after-retries`\)/);
+});
+
+test('Scenario: The final pass passes - only then is the commit recorded as approved', () => {
+  assert.match(finalPass, /Record a commit as approved by QA \(`qa_commit`, `record-qa`\) only after the final pass passed/);
+});
+
+test('Scenario: The retry already ran every active lens - that round is the full pass', () => {
+  assert.match(finalPass, /A round that passed is itself the full pass when its plan held no lens \(the first round, or a retry in which every active lens ran\): go to step 7/);
+});
