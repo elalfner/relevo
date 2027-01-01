@@ -1,10 +1,22 @@
 {
-  "description": "Stops what a Relevo build would start or keep running after its time limit. Does nothing outside a build.",
+  "description": "Stops what a Relevo build would start or keep running after its time limit, and saves the work of the developer while it builds. Does nothing outside a build.",
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "*",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/time-guard.mjs\"", "timeout": 10 }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/mid-checkpoint.mjs\" hook", "timeout": 90 }]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/mid-checkpoint.mjs\" hook", "timeout": 90 }]
       }
     ]
   }

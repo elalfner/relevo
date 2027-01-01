@@ -241,6 +241,13 @@ test('the developer treats the decisions and constraints as binding and reports 
   assert.match(dev, /Never edit those sections/);
 });
 
+test('Scenario: A section is finished - the developer builds the sections in order, marks before the next and compares with the base', () => {
+  const tasks = load('dev').body.split('## Tasks')[1].split(/\n## /)[0];
+  assert.match(tasks, /Build the sections in the order given: finish one, its tasks marked, before you start the next/);
+  assert.match(tasks, /compare with the base branch you were given and not with `HEAD`/);
+  assert.match(tasks, /You still run no `git commit` and no `git push`/);
+});
+
 // ---------- review-autopilot
 
 test('QA reviews a review script: real assertions, allowed origins, no credential values, nothing about appearance', () => {

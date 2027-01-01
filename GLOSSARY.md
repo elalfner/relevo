@@ -41,11 +41,11 @@ A build that ended without a hand-off, whatever the reason: QA rejected the work
 _Avoid_: QA failure, rejected build, broken build
 
 **Group**:
-The tasks of one section of a change, built together and kept by one checkpoint.
+The tasks of one section of a change, kept by a checkpoint when they are finished.
 _Avoid_: batch, chunk, stage
 
 **Checkpoint**:
-The commit that keeps the work of a group, so that a run that is cut loses at most the group in progress.
+A commit that keeps the work of a build in progress, made when a group is finished and at intervals while one is being built, so that a cut loses only what came after it.
 _Avoid_: save point, partial commit, snapshot
 
 **Resume**:
@@ -157,7 +157,7 @@ The one command that says how an issue continues after a failed build, decided f
 _Avoid_: workaround, guessed next step
 
 **Pipeline build**:
-The build of `go`: an agent for each group of tasks, the validation gate, the five QA lenses and the retries.
+The build of `go`: agents that each build one or more groups in a row, the validation gate, the five QA lenses and the retries.
 _Avoid_: full build, normal build
 
 **Direct build**:

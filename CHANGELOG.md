@@ -4,6 +4,14 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **A Pipeline build launches the developer fewer times (#402).** One launch builds the next sections of `tasks.md` in order while their pending tasks add up to 8 or fewer; a section of more than 8 is a launch of its own. Time and tokens are recorded per launch, with its tasks. A change with `[replica]` tasks and a build with Antigravity launch one section at a time, as before. The effect on time and cost has not been measured.
+
+### Added
+
+- **The work is saved while the developer builds (#402).** A hook of the plugin makes and pushes a checkpoint when a section is finished, and when 5 minutes passed with changes that no commit holds. A protected, restricted or out-of-platform file that the safe commit refuses is told to the developer while it can still undo it; a possible credential is not. Replicated builds and Antigravity get no checkpoint in the middle of a launch.
+
 ## [0.28.0] - 2026-12-31
 
 ### Changed

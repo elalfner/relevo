@@ -453,12 +453,12 @@ test('the QA reference checks the budget before each lens and before a retry, an
 
 // ---------- checkpoints and resume
 
-test('Scenario: The developer builds one section of tasks at a time - the skill splits the tasks, launches per group and checkpoints after each', () => {
+test('Scenario: One launch builds several groups - the skill splits the tasks, launches as the script says and checkpoints each group', () => {
   const step4 = body.slice(body.indexOf('### 4. Build'), body.indexOf('### 5. QA'));
   assert.match(step4, /task-groups\.mjs openspec\/changes\/<change_id>\/tasks\.md/);
   assert.match(step4, /one group when three tasks or fewer are pending/);
-  assert.match(step4, /\*\*only the tasks of that group\*\*/);
-  const group = step4.indexOf('only the tasks of that group');
+  assert.match(step4, /\*\*only the tasks of that launch\*\*/);
+  const group = step4.indexOf('only the tasks of that launch');
   const checkpoint = step4.indexOf('checkpoint.mjs --decision <base64> --k <number of the group> --of <number of groups>');
   assert.ok(group > 0 && checkpoint > group, 'the checkpoint comes after the group is built');
   assert.match(step4, /wip: checkpoint <k>\/<n> \(#<issue>\)/);
@@ -509,7 +509,7 @@ test('Scenario: the lenses leave out what the install step left - the list is ma
 
 test('Scenario: every group goes to the developer and every checkpoint is made in order with its own number', () => {
   assert.match(text, /Every group goes to the developer, the documentation group and the group that only runs the checks included/);
-  assert.match(text, /never run two groups in one launch/);
+  assert.match(text, /you never split or join a launch yourself/);
   assert.match(text, /Make the checkpoint of every group, in order, with its own number, even when its tasks changed no file/);
   assert.match(text, /never skip a number/);
 });
@@ -788,7 +788,7 @@ test('Scenario: Launch of a group - every launch of the developer is one Agent c
   const section = body.slice(body.indexOf('## Subagents run in the foreground'), body.indexOf('## The budget of the run'));
   assert.match(section, /Every launch of `relevo:dev`[^.]*(group|build)[^.]*(correction|fix)[^.]*is one Agent call in the foreground/);
   assert.match(section, /Never start one in the background and never end your turn while one is running/);
-  const step4 = body.slice(body.indexOf('Then build the pending tasks one group at a time'));
+  const step4 = body.slice(body.indexOf('Then build the pending tasks in launches'));
   assert.match(step4, /one Agent call in the foreground, never in the background, and your turn does not end while it runs/);
 });
 
@@ -800,12 +800,12 @@ test('a group launch has the description `build <k>/<n>: <tasks>` and a correcti
   assert.match(body, /`description` `replica <task id>`/);
 });
 
-test('Scenario: Unmarked tasks - step 4 reads `unmarked`: one relaunch when the report has no open question, `tasks left unfinished` at that group when it stays unmarked', () => {
-  const step4 = body.slice(body.indexOf('When a group finishes, record what the agent used'), body.indexOf('**A replicated build.**'));
-  assert.match(step4, /`unmarked`/);
-  assert.match(step4, /not empty and its report has no open question[^.]*launch `relevo:dev` once more[^.]*those tasks alone/);
-  assert.match(step4, /the checkpoint of the same group again/);
-  assert.match(step4, /still not empty[^.]*failure path with the reason `tasks left unfinished`[^.]*(do not build|no later group|without building)/i);
+test('Scenario: Unmarked tasks - step 4 reads `unmarked`: one relaunch when the report has no open question, `tasks left unfinished` at that launch when one stays unmarked', () => {
+  const step4 = body.slice(body.indexOf('When a launch finishes, record what the agent used'), body.indexOf('**A replicated build.**'));
+  assert.match(step4, /take the `unmarked` of all of them/);
+  assert.match(step4, /there are some and the report of the launch has no open question[^.]*launch `relevo:dev` once more[^.]*those tasks alone/);
+  assert.match(step4, /run again the checkpoint of each group that had one of them/);
+  assert.match(step4, /still unmarked after that[^.]*failure path with the reason `tasks left unfinished`[^.]*build no later launch/);
   assert.match(step4, /open question/);
   // the check after the last group stays
   assert.match(body, /After the last group run the instructions command again: if `progress\.remaining` is above 0, take the failure path with the reason `tasks left unfinished`/);
@@ -986,12 +986,36 @@ test('Scenario: An issue that does not exist - go shows the line and stops befor
   assert.match(recovery, /A `none` with a `line` says that there is no such issue: whatever `\$ARGUMENTS` has \(`--local`, `--resume`, `--retry`\), show that `line` once and stop, before any worktree is made and before `go-local\.mjs`\./);
 });
 
-test('the developer of a group is recorded with the label that gives the group its own line', () => {
-  assert.match(body, /run-budget\.mjs record --agent [^\n]*--label "group <k>"/);
+test('Scenario: A launch of several groups - it is recorded with its tasks and each of its groups gets its checkpoint', () => {
+  assert.match(body, /run-budget\.mjs record --agent [^\n]*--label "tasks <first>-<last>"/);
+  assert.match(body, /When a launch finishes, record what the agent used, with `--label "tasks <first>-<last>"`/);
+  assert.match(body, /make the checkpoint of each group of the launch, in order, one command per group/);
+});
+
+test('Scenario: Eight tasks in three sections - the developer gets the tasks of the launch by section and builds them in order', () => {
+  assert.match(body, /The script takes the next groups while their pending tasks add up to 8 or fewer/);
+  assert.match(body, /by section, asking it to build the sections in the order given and to mark each task in `tasks\.md` before it starts the next one/);
+});
+
+test('Scenario: A Direct build / A retry after QA - the work is saved between `begin` and `end`, around every build or fix launch of go', () => {
+  const saving = body.slice(body.indexOf('**Saving while the developer builds.**'), body.indexOf('**Project guidance.**'));
+  assert.match(saving, /mid-checkpoint\.mjs begin --decision <base64>\n.*mid-checkpoint\.mjs end\n/);
+  assert.match(saving, /`begin` right before every launch of `relevo:dev` in build or fix mode \([^)]*the one launch of a Direct build and the retries of step 5\)/);
+  assert.match(saving, /`end` right after that launch returns, before anything else, also when it failed, was refused or was cut/);
+  assert.match(saving, /Never run them around a launch in replica or integrate mode/);
+  assert.match(ref, /When this run is a build of `go`, every launch of `relevo:dev` in fix mode also runs between the `begin` and the `end` of `mid-checkpoint\.mjs`/);
+  assert.match(ref, /`fix` and `review` run neither/);
+});
+
+test('Scenario: A refused path - only the groups that a Relevo-Tasks trailer names count as pushed, and the kept work is committed even when nothing is left', () => {
+  const failure = body.slice(body.indexOf('## Failure path'), body.indexOf('## Steps'));
+  assert.match(failure, /trailers:key=Relevo-Tasks,valueonly/);
+  assert.match(failure, /the `<k>` of a subject does not prove that a group is complete/);
+  assert.match(failure, /--message "wip: rejected by QA \(#<issue>\)" --allow-empty/);
 });
 
 // "The route of a build" and "A run can override the route" of the go specification.
-const directBuild = body.slice(body.indexOf('**A Direct build** (the `start` decision'), body.indexOf('Then build the pending tasks one group at a time'));
+const directBuild = body.slice(body.indexOf('**A Direct build** (the `start` decision'), body.indexOf('Then build the pending tasks in launches'));
 
 test('Scenario: A Direct build in the cloud - one developer launch with all the pending tasks, the gate and each active lens once, no retry', () => {
   assert.match(directBuild, /the `start` decision has `"route": "direct"`/);
@@ -1004,9 +1028,9 @@ test('Scenario: A Direct build in the cloud - one developer launch with all the 
   assert.match(directBuild, /the `qa_retries` of the decision, 0: the gate runs once and each active lens once, and no retry starts by itself\. No lens is turned off/);
 });
 
-test('Scenario: No route line - the build is a Pipeline build, by groups as before', () => {
+test('Scenario: No route line - the build is a Pipeline build, in launches of groups', () => {
   assert.match(directBuild, /with `pipeline`, or with no `route`, the build is a Pipeline build, which is the rest of this step/);
-  assert.match(body, /Then build the pending tasks one group at a time/);
+  assert.match(body, /Then build the pending tasks in launches/);
 });
 
 test('Scenario: A lens rejects a Direct build - the failure path, with the next step /relevo:fix', () => {

@@ -70,11 +70,16 @@ export function limitTasks({ git, decision, local = false }) {
     if (!decision.change || !decision.base) return [];
     const done = doneTaskIds(readFileSync(`openspec/changes/${decision.change}/tasks.md`, 'utf8'));
     if (done.length === 0) return [];
-    const named = new Set(git(['log', '--format=%b%x1e', `${local ? '' : 'origin/'}${decision.base}..HEAD`]).split('\x1e').flatMap((body) => tasksOf(body)));
+    const named = namedTasks(git, decision, local);
     return done.filter((id) => !named.has(id));
   } catch {
     return [];
   }
+}
+
+/** The task numbers that the commits of the branch over the base name in their `Relevo-Tasks:` trailer. Throws when git fails. */
+export function namedTasks(git, decision, local = false) {
+  return new Set(git(['log', '--format=%b%x1e', `${local ? '' : 'origin/'}${decision.base}..HEAD`]).split('\x1e').flatMap((body) => tasksOf(body)));
 }
 
 /**
@@ -92,8 +97,9 @@ export function limitTasks({ git, decision, local = false }) {
  *   tasks    the numbers of the tasks of the group (a checkpoint): they go in as a trailer, so the checkpoint is found by them and not by its number
  *            Without them, and without a `subject`, the commit of a run cut at a limit names the tasks that are checked and that no commit names yet (`limitTasks`).
  *   subject  the subject of the commit (`wip: stopped by limit (#N)` by default); the hash of the issue text goes in as a trailer
+ *   onRefused  called with what `commitChange` found when it refuses the commit
  */
-export function rescueWork({ git, decision, rulesFile = null, platformPaths = [], restricted, subject = null, tasks = null, baseline = {}, local = false }) {
+export function rescueWork({ git, decision, rulesFile = null, platformPaths = [], restricted, subject = null, tasks = null, baseline = {}, local = false, onRefused = null }) {
   const result = (state, extra = {}) => ({ state, branch: decision.branch, files: 0, commit: null, detail: '', ...extra });
   let current;
   try {
@@ -173,7 +179,10 @@ export function rescueWork({ git, decision, rulesFile = null, platformPaths = []
     } catch (error) {
       return result('not_pushed', { files: paths.length, detail: `the commit failed: ${firstLine(error)}` });
     }
-    if (!committed.ok) return result('unsafe', { files: paths.length, detail: refusalText(committed) });
+    if (!committed.ok) {
+      onRefused?.(committed);
+      return result('unsafe', { files: paths.length, detail: refusalText(committed) });
+    }
     commit = committed.commit;
   }
 

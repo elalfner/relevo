@@ -20,6 +20,8 @@ const LEDGER = 'budget.jsonl';
 const AGENT_RE = /^[A-Za-z0-9:._-]{1,60}$/;
 const LABEL_RE = /^[A-Za-z0-9 ._-]{1,40}$/;
 const GROUP_RE = /^group (\d{1,4})$/;
+// A developer launch of a group build is labelled with its first and last task: `tasks 1.1-2.4`.
+const TASKS_RE = /^tasks ((\d{1,3})\.\d{1,3})-(\d{1,3}\.\d{1,3})$/;
 const TIMED_PHASES = ['preflight', 'gate', 'ci'];
 
 /** A non-negative whole number from a command-line value, or null: '12' counts, '1.5', '-3', '12abc' and '' do not. */
@@ -38,9 +40,9 @@ function appendLine(dir, line) {
 }
 
 /**
- * Appends what a finished agent used. Only whole numbers, a plain agent name and a short plain label (the developer
- * group, `group 2`) are written: the figures come from the report of an agent, which is untrusted text, and nothing of
- * that text is kept. Returns whether a line was written.
+ * Appends what a finished agent used. Only whole numbers, a plain agent name and a short plain label (the tasks of a
+ * developer launch, `tasks 1.1-2.4`, or its group, `group 2`) are written: the figures come from the report of an
+ * agent, which is untrusted text, and nothing of that text is kept. Returns whether a line was written.
  */
 export function recordAgent(dir, { agent, toolUses, durationMs = null, tokens = null, label = null }, now = Date.now()) {
   if (!dir || !AGENT_RE.test(String(agent ?? ''))) return false;
@@ -88,11 +90,14 @@ export function readPhaseDurations(dir) {
     .map((e) => ({ phase: e.phase, duration_ms: e.duration_ms, at: moment(e.at) }));
 }
 
-// The phase an agent line belongs to, or null for an agent that is no phase of a run. A developer launched with no
-// group label is a correction. Claude Code names an agent `relevo:dev` and Antigravity `relevo-dev`.
+// The phase an agent line belongs to, or null for an agent that is no phase of a run. A launch labelled with its tasks
+// counts under the section of the first one. A developer launched with neither label is a correction. Claude Code
+// names an agent `relevo:dev` and Antigravity `relevo-dev`.
 function phaseOfAgent({ agent, label }) {
   const name = /^relevo[:-](.+)$/.exec(agent)?.[1];
   if (name === 'dev') {
+    const launch = TASKS_RE.exec(label ?? '');
+    if (launch) return { phase: 'group', group: Number(launch[2]), tasks: [launch[1], launch[3]] };
     const group = GROUP_RE.exec(label ?? '');
     return group ? { phase: 'group', group: Number(group[1]) } : { phase: 'fix' };
   }
@@ -103,18 +108,24 @@ function phaseOfAgent({ agent, label }) {
 const SUMMARY_ORDER = ['preflight', 'group', 'fix', 'gate', ...LENSES, 'ci'];
 // A sum that lacks one of its parts would read as less than it was: the figure is then not known.
 const added = (a, b) => (a === null || b === null ? null : a + b);
+// Task numbers compare by number: 1.2 comes before 1.10.
+const inOrder = (a, b) => a.localeCompare(b, 'en', { numeric: true }) <= 0;
+// The [first, last] tasks of two launches that count under one group: from the first of the two to the last.
+const covering = (a, b) => (a && b ? [inOrder(a[0], b[0]) ? a[0] : b[0], inOrder(a[1], b[1]) ? b[1] : a[1]] : a ?? b);
 
 /**
  * One entry per phase that ran, in the order preflight, developer groups, fix, gate, lenses, CI:
- * [{ phase, group?, duration_ms, tokens }]. Attempts of one phase are summed. A figure that is not known is null (the
- * tokens of a phase that is not an agent always are), and a phase with neither figure has no entry. Pure.
+ * [{ phase, group?, tasks?, duration_ms, tokens }]. Attempts of one phase are summed, and `tasks` ('1.1-2.4') is the
+ * range of the launches of a group. A figure that is not known is null (the tokens of a phase that is not an agent
+ * always are), and a phase with neither figure has no entry. Pure.
  */
 export function phaseSummary({ agents = [], phases = [] }) {
   const sums = new Map();
   const add = (of, duration, tokens) => {
     const key = `${of.phase}:${of.group ?? ''}`;
     const sum = sums.get(key);
-    sums.set(key, sum ? { ...sum, duration_ms: added(sum.duration_ms, duration), tokens: added(sum.tokens, tokens) } : { ...of, duration_ms: duration, tokens });
+    const tasks = covering(sum?.tasks, of.tasks);
+    sums.set(key, { ...(sum ? { ...sum, duration_ms: added(sum.duration_ms, duration), tokens: added(sum.tokens, tokens) } : { ...of, duration_ms: duration, tokens }), ...(tasks && { tasks }) });
   };
   phases.forEach((p) => add({ phase: p.phase }, p.duration_ms, null));
   agents.forEach((a) => {
@@ -123,7 +134,8 @@ export function phaseSummary({ agents = [], phases = [] }) {
   });
   return [...sums.values()]
     .filter((e) => e.duration_ms !== null || e.tokens !== null)
-    .sort((a, b) => SUMMARY_ORDER.indexOf(a.phase) - SUMMARY_ORDER.indexOf(b.phase) || (a.group ?? 0) - (b.group ?? 0));
+    .sort((a, b) => SUMMARY_ORDER.indexOf(a.phase) - SUMMARY_ORDER.indexOf(b.phase) || (a.group ?? 0) - (b.group ?? 0))
+    .map((e) => (e.tasks ? { ...e, tasks: e.tasks.join('-') } : e));
 }
 
 /** The turns the subagents took: each finished agent counts its tool calls plus the turn that gave the answer. */

@@ -108,10 +108,24 @@ function adaptGo(out, pluginDir) {
     `It prints one line of JSON with \`dev\` and \`qa.<lens>\` and saves it for the usage comment. When you launch \`relevo-dev\` or a QA lens via \`invoke_subagent\`, pass \`Model\` set to its planned native tier (\`flash_lite\`, \`flash\`, \`pro\`, or \`inherit\`; default to \`inherit\` if the planned name is not one of those four tiers, and never pass \`effort\`); never choose or change a tier yourself (a retry of the developer after QA gets its tier from \`model-plan.mjs escalate\`, as \`qa-run.md\` says), and make the plan only once per run (a resumed run makes its own). When it prints \`failed\`, or anything that is not that JSON, launch each subagent via \`invoke_subagent\` with \`Model: "inherit"\` and say in your final report that the plan could not be made.`,
     'go model-plan launch guidance'
   );
+  // Antigravity has no hook after a tool call, so it saves nothing in the middle of a launch.
+  out = replaceExact(
+    out,
+    /\*\*Saving while the developer builds\.\*\*[\s\S]*?(?=\n\n\*\*Project guidance\.\*\*)/,
+    '**Saving while the developer builds.** Antigravity makes no checkpoint in the middle of a launch: run no `mid-checkpoint.mjs` command, here or in the retries of `qa-run.md`.',
+    'go mid-launch checkpoint'
+  );
+  // Antigravity builds one group per launch (lib/task-groups.mjs).
+  out = replaceExact(
+    out,
+    /scripts\/task-groups\.mjs openspec\/changes\/<change_id>\/tasks\.md/,
+    'scripts/task-groups.mjs openspec/changes/<change_id>/tasks.md --tool antigravity',
+    'go task groups command'
+  );
   // Replace developer group launch wording (Agent tool + effort + foreground).
   out = replaceExact(
     out,
-    /with the `model` and `effort` of `dev` in the model plan as the parameters of the Agent tool, and with the Agent `description` `build <k>\/<n>: <tasks>` \(for example `build 2\/3: 2\.1, 2\.2`: `<k>` is the number of the group, `<n>` how many groups there are and `<tasks>` its task numbers, so that a session and the usage comment tell the launches apart\)\. It is one Agent call in the foreground, never in the background, and your turn does not end while it runs\./,
+    /with the `model` and `effort` of `dev` in the model plan as the parameters of the Agent tool, and with the Agent `description` `build <k>\/<n>: <tasks>` \(for example `build 2\/3: 2\.1, 2\.2`: `<k>` is the number of the launch, `<n>` how many launches there are and `<tasks>` its task numbers, so that a session and the usage comment tell the launches apart\)\. It is one Agent call in the foreground, never in the background, and your turn does not end while it runs\./,
     'via `invoke_subagent` (`TypeName: "relevo-dev"`, `Role: "build <k>/<n>: <tasks>"`, for example `build 2/3: 2.1, 2.2`, and `Model` set to the planned native tier of `dev` in `flash_lite`/`flash`/`pro`/`inherit`, defaulting to `inherit`, so a session and the usage comment tell the launches apart). Yield your turn without polling until its report arrives, then immediately terminate it with `manage_subagents` (`Action: "kill"`).',
     'go dev group launch wording'
   );
