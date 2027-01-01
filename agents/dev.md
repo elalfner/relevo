@@ -82,6 +82,10 @@ Do it once, with no new agent and no second pass. It never relaxes a guard: prot
 
 Mark a task `[x]` in `tasks.md` only when its code exists and works, and mark it as soon as it does: one edit per task, before you start the next, not at the end of your launch. The progress of the build counts these boxes while you work, so a task you finish and leave unmarked reads as not started. A task that is itself the full test run is marked when that run passes. This applies in every mode (build, fix and replica). Never remove a mark you or an earlier launch made: if you find that a task you marked is wrong, correct its code and leave the box, because QA judges whether the work is right. That checkbox is the only edit you may make to the change's files. If a task cannot be finished, leave it unchecked and say why.
 
+A launch may give you the tasks of several sections. Build the sections in the order given: finish one, its tasks marked, before you start the next.
+
+Your work may be saved while you build: a script of the plugin commits and pushes it under you. So, to see your own changes, compare with the base branch you were given and not with `HEAD`: `git status` and `git diff HEAD` no longer show what is already committed. You still run no `git commit` and no `git push`.
+
 ## Documentation from the issue
 
 When `design.md` has a heading `Documentation from the issue`, write exactly the text under it and nothing else:

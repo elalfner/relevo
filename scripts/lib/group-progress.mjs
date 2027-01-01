@@ -6,12 +6,13 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const FILE = 'groups.json';
+const TASKS_FILE = 'group-tasks.json';
 const whole = (v) => (Number.isInteger(v) && v > 0 ? v : null);
 
-function write(dir, value) {
+function write(dir, value, name = FILE) {
   try {
     if (!dir) return false;
-    const file = join(dir, FILE);
+    const file = join(dir, name);
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(value));
     renameSync(tmp, file);
@@ -21,11 +22,35 @@ function write(dir, value) {
   }
 }
 
-/** A run with `of` groups starts: none is committed yet. A resumed run counts its own groups, from 1. */
-export const recordGroups = (dir, of) => whole(of) !== null && write(dir, { of, done: 0 });
+/**
+ * A run with `of` groups starts: none is committed yet. A resumed run counts its own groups, from 1. `tasks`, the task
+ * numbers of each group, is kept beside it for the checkpoints made while the developer builds.
+ */
+export const recordGroups = (dir, of, tasks = null) => {
+  if (tasks) write(dir, tasks, TASKS_FILE);
+  return whole(of) !== null && write(dir, { of, done: 0 });
+};
 
-/** The checkpoint of group `k` of `of` was committed. */
-export const recordCheckpointed = (dir, k, of) => whole(of) !== null && Number.isInteger(k) && k >= 0 && write(dir, { of, done: k });
+/** The task numbers of each group as recorded, or null. */
+export function readGroupTasks(dir) {
+  try {
+    if (!dir) return null;
+    const data = JSON.parse(readFileSync(join(dir, TASKS_FILE), 'utf8'));
+    return Array.isArray(data) && data.length > 0 && data.every(Array.isArray) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The checkpoint of group `k` of `of` was committed. Within one record of `of` groups the count never goes down: a launch
+ * of several groups may already have recorded more than the group committed now.
+ */
+export function recordCheckpointed(dir, k, of) {
+  if (whole(of) === null || !Number.isInteger(k) || k < 0) return false;
+  const before = readGroups(dir);
+  return write(dir, { of, done: before?.of === of ? Math.max(before.done, k) : k });
+}
 
 /** { of, done } as recorded, or null when nothing valid is there. */
 export function readGroups(dir) {

@@ -22,6 +22,16 @@ test('the number of groups and the group committed are recorded and read back', 
   assert.equal(readGroups(null), null);
 });
 
+test('Scenario: A launch of several groups - a checkpoint of an earlier group never lowers the groups already saved', () => {
+  const dir = tmp();
+  recordGroups(dir, 3);
+  recordCheckpointed(dir, 2, 3);
+  assert.equal(recordCheckpointed(dir, 1, 3), true);
+  assert.deepEqual(readGroups(dir), { of: 3, done: 2 });
+  recordCheckpointed(dir, 3, 3);
+  assert.deepEqual(readGroups(dir), { of: 3, done: 3 });
+});
+
 test('Scenario: Second group of three / One group - the group in progress is the last committed plus one, capped at the total', () => {
   assert.deepEqual(groupInProgress({ of: 3, done: 1 }), { group: 2, of: 3 });
   assert.deepEqual(groupInProgress({ of: 1, done: 0 }), { group: 1, of: 1 });

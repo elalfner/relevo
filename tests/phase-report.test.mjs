@@ -44,6 +44,14 @@ test('the built comment shows one line per recorded phase, in the configured lan
   assert.equal(phaseLines(es)[1], '- desarrollador, grupo 1: 8 min, 120.000 tokens');
 });
 
+test('Scenario: A launch of several groups - its line of the built comment names its tasks', () => {
+  const dir = tmp();
+  recordAgent(dir, { agent: 'relevo:dev', toolUses: 9, durationMs: 30000, label: 'tasks 1.1-2.4' });
+  const env = { RELEVO_PROGRESS_DIR: dir };
+  assert.deepEqual(phaseLines(render(BUILT, { env })), ['- developer, tasks 1.1-2.4: 30 s']);
+  assert.deepEqual(phaseLines(render(BUILT, { env, args: ['--language', 'es'] })), ['- desarrollador, tareas 1.1-2.4: 30 s']);
+});
+
 test('a line of the built comment with no tokens shows the duration only', () => {
   const dir = tmp();
   recordAgent(dir, { agent: 'relevo:qa-code', toolUses: 2, durationMs: 30000 });

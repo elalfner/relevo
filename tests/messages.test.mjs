@@ -1264,3 +1264,12 @@ test('GLOSSARY Resume - a changed text stops a build from its branch, and uncomm
   assert.match(resume, /uncommitted work kept in a worktree: it is continued with a changed text once that text is approved\.$/);
   assert.doesNotMatch(resume, /even when the text of the issue changed/);
 });
+
+test('checkpoints on the branch with no complete group: the comment says partial work is there, not that it was not pushed', () => {
+  const { pushed_groups, refused_group, of_groups, ...rest } = PARTIAL;
+  for (const [language, expected, denied] of [['en', /has partial work pushed as checkpoints/, /was NOT pushed|nothing was pushed/], ['es', /tiene parte del trabajo subido como checkpoints/, /NO se subió|no se subió nada/]]) {
+    const text = renderMessage('build_failed', { ...rest, partial_work: true }, language);
+    assert.match(text, expected);
+    assert.doesNotMatch(text, denied);
+  }
+});

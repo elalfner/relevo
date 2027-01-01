@@ -281,3 +281,20 @@ test('preflight records its duration in the progress folder, when it fails too',
   assert.deepEqual(readPhaseDurations(dir).map((p) => p.phase), ['preflight', 'preflight']);
   assert.ok(readPhaseDurations(dir).every((p) => p.duration_ms >= 0));
 });
+
+test('Scenario: A launch of several groups - record keeps its tasks label, and the summary counts it under its first section', () => {
+  const dir = progress();
+  record(dir, 'relevo:dev', 4, ['--label', 'tasks 1.1-2.4', '--duration-ms', '10', '--tokens', '100']);
+  record(dir, 'relevo:dev', 4, ['--label', 'tasks 3.1-4.2', '--duration-ms', '20', '--tokens', '200']);
+  assert.deepEqual(readLedger(dir).map((e) => e.label), ['tasks 1.1-2.4', 'tasks 3.1-4.2']);
+  assert.deepEqual(phaseSummary({ agents: readLedger(dir) }), [
+    { phase: 'group', group: 1, tasks: '1.1-2.4', duration_ms: 10, tokens: 100 },
+    { phase: 'group', group: 3, tasks: '3.1-4.2', duration_ms: 20, tokens: 200 },
+  ]);
+});
+
+test('launches that start in one section are one entry, whose range covers them all', () => {
+  const agent = (label) => ({ agent: 'relevo-dev', label, duration_ms: 1, tokens: 1 });
+  const summary = phaseSummary({ agents: [agent('tasks 1.2-1.9'), agent('tasks 1.10-1.10'), agent('tasks 1.1-1.1'), agent('group 1')] });
+  assert.deepEqual(summary, [{ phase: 'group', group: 1, tasks: '1.1-1.10', duration_ms: 4, tokens: 4 }]);
+});

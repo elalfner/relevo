@@ -944,11 +944,13 @@ const POLICY_STOPS = {
 };
 // A refused checkpoint after earlier checkpoints were pushed: the branch holds code, so "nothing was pushed" would be false.
 const partialPush = (values) => (values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed')) === 'unsafe' && present(values.pushed_groups);
-const policyStop = (values) => (partialPush(values) ? null : POLICY_STOPS[values.reason] ?? null);
+// The same with checkpoints on the branch and no group complete in them: the skill says so with `partial_work: true`.
+const partialWork = (values) => (values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed')) === 'unsafe' && isTrue(values.partial_work) && !partialPush(values);
+const policyStop = (values) => (partialPush(values) || partialWork(values) ? null : POLICY_STOPS[values.reason] ?? null);
 
 // The first checkpoint of a local build was refused (nothing was pushed) and its work is kept, uncommitted, in the worktree of the run: the skill says
 // so with `stranded: true`. `--resume` adopts that work, so the comment sends the person there instead of to a rebuild.
-const strandedPush = (values) => isTrue(values.stranded) && (values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed')) === 'unsafe' && !partialPush(values);
+const strandedPush = (values) => isTrue(values.stranded) && (values.branch_state ?? (values.pushed === false ? 'unsafe' : 'pushed')) === 'unsafe' && !partialPush(values) && !partialWork(values);
 // What the person does depends on what was refused: a path that `Allow-paths:` can allow, a protected path, or a file that is never adopted.
 const strandedReason = (values) => (present(values.allow_line) ? 'stranded' : /protected path/.test(String(values.refused_reason ?? values.reason ?? '')) ? 'stranded-protected' : 'stranded-never');
 
@@ -960,6 +962,20 @@ function strandedLine(values, es, files) {
   const head = es
     ? `${refusal} y su trabajo sigue sin commit en el worktree de la ejecución, donde se conserva. El estado no avanzó y no se abrió ningún pull request.`
     : `${refusal} and its work stays uncommitted in the worktree of the run, where it is kept. The state did not advance and no pull request was opened.`;
+  const path = present(values.refused_path)
+    ? (es ? `\nRuta rechazada: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.` : `\nRefused path: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.`)
+    : '';
+  const allow = present(values.allow_line)
+    ? (es ? `\nPara permitirla, añade esta línea al issue: ${values.allow_line}` : `\nTo allow it, add this line to the issue: ${values.allow_line}`)
+    : '';
+  return `${head}${path}${allow}`;
+}
+
+// The branch line when checkpoints hold part of the work and no group is complete.
+function partialWorkLine(values, es, files) {
+  const head = es
+    ? `La rama ${values.branch} tiene parte del trabajo ${files ? 'confirmado' : 'subido'} como checkpoints, sin ningún grupo completo; el último commit fue rechazado y sus archivos siguen sin commit en el worktree de la ejecución. El estado no avanzó y no se abrió ningún pull request.`
+    : `The branch ${values.branch} has partial work ${files ? 'committed' : 'pushed'} as checkpoints, with no group complete; the last commit was refused and its files stay uncommitted in the worktree of the run. The state did not advance and no pull request was opened.`;
   const path = present(values.refused_path)
     ? (es ? `\nRuta rechazada: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.` : `\nRefused path: ${values.refused_path}${present(values.refused_reason) ? ` (${values.refused_reason})` : ''}.`)
     : '';
@@ -1225,16 +1241,16 @@ export function unreadableDependency({ ref, repo, answer = null }, language = 'e
 }
 
 const PHASE_TEXT = {
-  en: { title: 'Time by phase:', preflight: 'preflight', group: 'developer, group {n}', fix: 'developer, corrections', gate: 'validation gate', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Hand-off time before this build: {n}', locale: 'en-US' },
-  es: { title: 'Tiempo por fase:', preflight: 'comprobaciones previas', group: 'desarrollador, grupo {n}', fix: 'desarrollador, correcciones', gate: 'validación automática', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Tiempo de relevo antes de esta construcción: {n}', locale: 'es-ES' },
+  en: { title: 'Time by phase:', preflight: 'preflight', group: 'developer, group {n}', launch: 'developer, tasks {n}', fix: 'developer, corrections', gate: 'validation gate', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Hand-off time before this build: {n}', locale: 'en-US' },
+  es: { title: 'Tiempo por fase:', preflight: 'comprobaciones previas', group: 'desarrollador, grupo {n}', launch: 'desarrollador, tareas {n}', fix: 'desarrollador, correcciones', gate: 'validación automática', lens: 'QA {n}', ci: 'CI', tokens: '{n} tokens', wait: 'Tiempo de relevo antes de esta construcción: {n}', locale: 'es-ES' },
 };
 
 const isFigure = (value) => Number.isInteger(value) && value >= 0;
 
 // One line per entry of `phaseSummary` (lib/run-budget.mjs), with the figures that are known.
 function phaseLines(phases, text) {
-  const lines = (Array.isArray(phases) ? phases : []).map(({ phase, group, duration_ms, tokens }) => {
-    const name = LENSES.includes(phase) ? text.lens.replace('{n}', phase) : text[phase]?.replace('{n}', group);
+  const lines = (Array.isArray(phases) ? phases : []).map(({ phase, group, tasks, duration_ms, tokens }) => {
+    const name = LENSES.includes(phase) ? text.lens.replace('{n}', phase) : text[tasks ? 'launch' : phase]?.replace('{n}', tasks ?? group);
     const figures = [
       isFigure(duration_ms) ? formatDuration(duration_ms) : null,
       isFigure(tokens) ? text.tokens.replace('{n}', tokens.toLocaleString(text.locale)) : null,
@@ -1388,7 +1404,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
 
   // The next step comes from one table. needs-spec depends on why the issue came back, build-failed on what the branch holds.
   if (STATE_OF[kind]) {
-    const reason = kind === 'needs_spec' ? values.reason ?? 'missing' : kind === 'build_failed' ? values.recovery ?? (partialPush(values) ? 'partial' : null) ?? (strandedPush(values) ? strandedReason(values) : null) ?? classReason(values) ?? policyStop(values)?.next ?? buildFailedReason(values) : kind === 'toolchain_missing' ? 'toolchain' : kind === 'installed_missing' ? 'installed' : null;
+    const reason = kind === 'needs_spec' ? values.reason ?? 'missing' : kind === 'build_failed' ? values.recovery ?? (partialPush(values) ? 'partial' : partialWork(values) ? 'resume' : null) ?? (strandedPush(values) ? strandedReason(values) : null) ?? classReason(values) ?? policyStop(values)?.next ?? buildFailedReason(values) : kind === 'toolchain_missing' ? 'toolchain' : kind === 'installed_missing' ? 'installed' : null;
     const step = nextStep({ state: STATE_OF[kind], reason, issue: values.issue, language: language_, limits: kind === 'build_failed' ? stalledRaisable(values) : null, files });
     if (!present(values.command) && step.command) values.command = step.command;
     if (kind === 'toolchain_missing' || kind === 'installed_missing') values.next_line = `${nextStepPrefix(language_)}: ${step.hint}.`;
@@ -1465,7 +1481,7 @@ export function renderMessage(kind, data = {}, language = 'en') {
       existing: es ? `La rama ${values.branch} ya existía, así que no se tocó` : `The branch ${values.branch} already existed, so it was not touched`,
     };
     const filesLine = filesLines[state] && `${filesLines[state]}; ${es ? 'el estado no avanzó.' : 'the state did not advance.'}`;
-    values.branch_line = partialPush(values) ? partialLine(values, es, files) : strandedPush(values) ? strandedLine(values, es, files) : (files && filesLine) || branchLines[state];
+    values.branch_line = partialPush(values) ? partialLine(values, es, files) : partialWork(values) ? partialWorkLine(values, es, files) : strandedPush(values) ? strandedLine(values, es, files) : (files && filesLine) || branchLines[state];
     values.reason_suffix = present(values.reason) ? ` (${values.reason})` : '';
     // When no finding could be corrected by the developer agent the retries were never run, so the line says that.
     // QA passed, but the base branch could not be integrated before the hand-off, or the checks failed once it was.

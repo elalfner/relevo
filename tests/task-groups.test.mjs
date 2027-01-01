@@ -54,9 +54,10 @@ test('Scenario: A small change - three tasks or fewer are one group', () => {
 test('a section with every task done has no group, and a change with nothing pending has none at all', () => {
   const done = '## 1. A\n- [x] 1.1 a\n## 2. B\n- [ ] 2.1 b\n- [ ] 2.2 b\n- [ ] 2.3 b\n- [ ] 2.4 b\n';
   assert.deepEqual(taskGroups(done).groups.map((g) => g.section), ['2']);
-  assert.deepEqual(taskGroups('## 1. A\n- [x] 1.1 a\n'), { groups: [], pending: 0 });
-  assert.deepEqual(taskGroups(''), { groups: [], pending: 0 });
-  assert.deepEqual(taskGroups(undefined), { groups: [], pending: 0 });
+  const none = { groups: [], launches: [], pending: 0 };
+  assert.deepEqual(taskGroups('## 1. A\n- [x] 1.1 a\n'), none);
+  assert.deepEqual(taskGroups(''), none);
+  assert.deepEqual(taskGroups(undefined), none);
 });
 
 test('a task under no section goes in a group of its own at the end', () => {
@@ -126,4 +127,44 @@ test('doneTaskIds lists the checked tasks in order, once each, and nothing else'
   assert.deepEqual(doneTaskIds(text), ['1.1', '1.2', '2.1', '3.1', '10.12']);
   assert.deepEqual(doneTaskIds(''), []);
   assert.deepEqual(doneTaskIds(undefined), []);
+});
+
+// A tasks.md with one section per number given, each with that many unchecked tasks.
+const sections = (...sizes) => sizes.map((size, s) => `## ${s + 1}. S${s + 1}\n\n${Array.from({ length: size }, (_, t) => `- [ ] ${s + 1}.${t + 1} task\n`).join('')}`).join('\n');
+const launched = (text, options) => taskGroups(text, options).launches.map((l) => l.groups);
+
+test('Scenario: Eight tasks in three sections - one launch, with the tasks of the three in order', () => {
+  assert.deepEqual(taskGroups(sections(3, 3, 2)).launches, [{ groups: [1, 2, 3], tasks: ['1.1', '1.2', '1.3', '2.1', '2.2', '2.3', '3.1', '3.2'] }]);
+});
+
+test('Scenario: Twenty tasks in six sections - three launches of two sections', () => {
+  const { groups, launches, pending } = taskGroups(sections(4, 4, 3, 3, 4, 2));
+  assert.equal(pending, 20);
+  assert.equal(groups.length, 6);
+  assert.deepEqual(launches.map((l) => l.groups), [[1, 2], [3, 4], [5, 6]]);
+});
+
+test('Scenario: A section with more than 8 tasks - it is whole in a launch of its own', () => {
+  assert.deepEqual(launched(sections(2, 9, 2)), [[1], [2], [3]]);
+  assert.equal(taskGroups(sections(2, 9, 2)).launches[1].tasks.length, 9);
+});
+
+test('Scenario: A resumed build - the launches are made from the pending tasks only', () => {
+  const resumed = sections(4, 4, 4).replace(/\[ \] 1\./g, '[x] 1.');
+  assert.deepEqual(taskGroups(resumed).launches, [{ groups: [1, 2], tasks: ['2.1', '2.2', '2.3', '2.4', '3.1', '3.2', '3.3', '3.4'] }]);
+});
+
+test('Scenario: Replicas and Antigravity - each launch is one group', () => {
+  const replicated = `${sections(2, 2)}\n## 3. R\n\n- [ ] 3.1 [replica] a\n- [ ] 3.2 [replica] b\n`;
+  assert.deepEqual(launched(replicated), [[1], [2], [3], [4]]);
+  assert.deepEqual(launched(sections(2, 2), { tool: 'antigravity' }), [[1], [2]]);
+  assert.deepEqual(launched(sections(2, 2)), [[1, 2]]);
+});
+
+test('the command prints the launches, one group each with --tool antigravity', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'relevo-launches-')), 'tasks.md');
+  writeFileSync(file, sections(2, 2));
+  const printed = (...args) => JSON.parse(spawnSync(process.execPath, [CLI, file, ...args], { encoding: 'utf8' }).stdout).launches.map((l) => l.groups);
+  assert.deepEqual(printed(), [[1, 2]]);
+  assert.deepEqual(printed('--tool', 'antigravity'), [[1], [2]]);
 });

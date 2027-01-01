@@ -4,6 +4,24 @@ All notable changes to Relevo are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.29.0] - 2027-01-01
+
+### Changed
+
+- **A Pipeline build launches the developer fewer times (#402).** One launch builds the next sections of `tasks.md` in order while their pending tasks add up to 8 or fewer; a section of more than 8 is a launch of its own. Time and tokens are recorded per launch, with its tasks. A change with `[replica]` tasks and a build with Antigravity launch one section at a time, as before. The effect on time and cost has not been measured.
+
+### Added
+
+- **The work is saved while the developer builds (#402).** A hook of the plugin makes and pushes a checkpoint when a section is finished, and when 5 minutes passed with changes that no commit holds. A protected, restricted or out-of-platform file that the safe commit refuses is told to the developer while it can still undo it; a possible credential is not. Replicated builds and Antigravity get no checkpoint in the middle of a launch.
+
+### Fixed
+
+- **An issue created from a session on the web keeps its approval (#403).** Relevo creates it without its milestone and sets the milestone in a second call, because with both in one call the session signed the issue seconds later, as an edit that withdrew a `ready` given in between. When the milestone cannot be set, the issue stays and the person is told how to set it. An edit that only adds or removes that signature no longer withdraws an approval; `/relevo:init` brings this part to a repository with older workflows.
+
+### Known limits
+
+- A build cut in the middle of a launch and continued from one of the new checkpoints, and these checkpoints in a build in the cloud, have not been seen in a real run.
+
 ## [0.28.0] - 2026-12-31
 
 ### Changed
