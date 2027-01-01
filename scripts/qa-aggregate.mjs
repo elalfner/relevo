@@ -10,7 +10,8 @@
 // cannot meet both. A missing or unreadable file is left out, and then nothing can be compared (the retry runs as it does without it).
 // --log <file> appends what this attempt blocked to the QA record of the run (scripts/lib/qa-record.mjs); a reask records nothing,
 // and a file that cannot be written changes neither the output nor the exit code.
-// plan.json is the output of lens-plan.mjs. Prints JSON { result, action, lenses, findings, advisory, ... }.
+// plan.json is the output of lens-plan.mjs. Prints JSON { result, action, lenses, findings, advisory, ... }. A decided round also
+// carries `blocked`, the lenses that rejected it (give them to `lens-plan.mjs --rerun` for the retry).
 //   exit 0: QA PASSED   exit 1: QA REJECTED   exit 4: a report has no valid first line, ask that lens again once (see "reask")
 //   exit 5: a second invalid report: end the run with the reason "lens report invalid", with no developer retry   exit 2: bad arguments
 

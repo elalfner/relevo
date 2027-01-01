@@ -29,12 +29,20 @@ export function planLenses({ interfaceKind = null, extraRules = null, bugsMode =
   return plan;
 }
 
-/** The lines `SKIPPED <lens>: <reason>` for the report. */
-export const skippedLines = (plan) => plan.filter((p) => !p.active).map((p) => `SKIPPED ${p.lens}: ${p.reason}`);
+/**
+ * The plan of a retry: the `spec` lens and the lenses of `rerun` (those that blocked) stay as they are, and every other active
+ * lens is held for the final pass, inactive and marked `held`. A skipped lens stays skipped.
+ */
+export const rerunPlan = (plan, rerun) => plan.map((p) => (!p.active || p.lens === 'spec' || rerun.includes(p.lens)
+  ? p
+  : { ...p, active: false, held: true, reason: 'it did not block the last round, so it waits for the final pass' }));
+
+/** The lines `SKIPPED <lens>: <reason>` for the report. A held lens is not skipped: it runs in the final pass. */
+export const skippedLines = (plan) => plan.filter((p) => !p.active && !p.held).map((p) => `SKIPPED ${p.lens}: ${p.reason}`);
 
 /**
  * The batches in which the active lenses are launched: all of them together, or batches of at most `max` when the runtime
- * limits the subagents that run at once. A skipped lens is in no batch. Returns [[lens, ...], ...].
+ * limits the subagents that run at once. A skipped or held lens is in no batch. Returns [[lens, ...], ...].
  */
 export function batchLenses(plan, max = Infinity) {
   const size = Number.isInteger(max) && max > 0 ? max : Infinity;

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { batchLenses, planLenses, skippedLines } from '../scripts/lib/lens-plan.mjs';
+import { batchLenses, planLenses, rerunPlan, skippedLines } from '../scripts/lib/lens-plan.mjs';
 
 const active = (plan) => plan.filter((p) => p.active).map((p) => p.lens);
 
@@ -127,4 +127,32 @@ test('--no-spec on the command skips the spec lens', () => {
   const out = JSON.parse(r.stdout);
   assert.deepEqual(out.lenses.filter((l) => l.active).map((l) => l.lens), ['security', 'code', 'bugs']);
   assert.ok(out.skipped.some((s) => s.startsWith('SKIPPED spec: ')));
+});
+
+// ---- the plan of a retry (#356)
+
+test('a retry plan runs the spec lens and the named ones, and holds the rest: no batch and no SKIPPED line', () => {
+  const plan = rerunPlan(planLenses({ interfaceKind: 'web', extraRules: 2 }), ['interface', 'bugs']);
+  assert.deepEqual(active(plan), ['spec', 'interface', 'bugs']);
+  assert.deepEqual(plan.filter((p) => p.held).map((p) => p.lens), ['security', 'code']);
+  assert.match(plan.find((p) => p.lens === 'code').reason, /waits for the final pass/);
+  assert.deepEqual(batchLenses(plan), [['spec', 'interface', 'bugs']]);
+  assert.deepEqual(skippedLines(plan), []);
+});
+
+test('a skipped lens stays skipped in a retry, even when it is named', () => {
+  const plan = rerunPlan(planLenses({ interfaceKind: 'none' }), ['interface']);
+  assert.deepEqual(plan.find((p) => p.lens === 'interface'), { lens: 'interface', active: false, reason: 'the stack has no interface' });
+  assert.deepEqual(skippedLines(plan), ['SKIPPED interface: the stack has no interface']);
+});
+
+test('the command takes --rerun, and exits 2 on an empty or unknown lens name', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relevo-lens-'));
+  writeFileSync(join(dir, 'relevo.yml'), 'limits:\n  run_max_cost: 5\nplatforms:\n  app:\n    path: .\n    stack: vue\n    targets: [web]\n');
+  const script = new URL('../scripts/lens-plan.mjs', import.meta.url).pathname;
+  const run = (...a) => spawnSync('node', [script, '--config', join(dir, 'relevo.yml'), ...a], { encoding: 'utf8' });
+  const out = JSON.parse(run('--rerun', 'code,bugs').stdout);
+  assert.deepEqual(out.batches, [['spec', 'code', 'bugs']]);
+  assert.equal(out.lenses.find((l) => l.lens === 'security').held, true);
+  for (const bad of [[''], [], ['code,'], ['code,speed']]) assert.equal(run('--rerun', ...bad).status, 2, `--rerun ${bad}`);
 });

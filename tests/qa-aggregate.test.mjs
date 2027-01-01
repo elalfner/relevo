@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { aggregate, parseReport, verdictOf } from '../scripts/lib/qa-aggregate.mjs';
-import { planLenses } from '../scripts/lib/lens-plan.mjs';
+import { planLenses, rerunPlan } from '../scripts/lib/lens-plan.mjs';
 
 // The plans of the four original lenses: the bugs lens is switched off here and has its own plans below.
 const ALL = planLenses({ interfaceKind: 'web', extraRules: 2, bugsMode: 'off' });
@@ -473,4 +473,38 @@ test('Scenario: A rejection then a pass - --log records each decided attempt, no
   const unwritable = join(dir, 'missing', 'qa.jsonl');
   assert.equal(decide(rejected('1. x'), unwritable).status, 1);
   assert.equal(decide(passed(), unwritable).status, 0);
+});
+
+// ---------------------------------------------------------------- a retry reruns what blocked (#356)
+
+test('Scenario: One or more lenses blocked - blocked names them, in the order of the plan', () => {
+  assert.deepEqual(run({ ...ok, code: rejected('1. Bad.') }).blocked, ['code']);
+  assert.deepEqual(run({ ...ok, interface: rejected('1. No action.'), security: rejected('1. Raw query.'), spec: rejected('1. No code.') }).blocked, ['spec', 'security', 'interface']);
+});
+
+test('a lens that broke a hard rule, and one that rejected with no finding, are listed in blocked', () => {
+  const rules = parseRules('RULES.md', 'Never log a password.\n');
+  const hard = 'QA PASSED\n\nRule: RULES.md:1 "Never log a password."\n';
+  assert.deepEqual(aggregate({ reports: { ...ok, interface: hard }, plan: ALL, attempt: 2, retries: 1, rules }).blocked, ['interface']);
+  assert.deepEqual(run({ ...ok, security: 'QA REJECTED\n' }).blocked, ['security']);
+});
+
+test('a round that passes lists no blocked lens, not even one that only advised', () => {
+  assert.deepEqual(run(ok).blocked, []);
+  assert.deepEqual(run({ ...ok, interface: rejected('1. No action.') }, { attempt: 2, retries: 1 }).blocked, []);
+});
+
+test('Scenario: A lens that did not block - it is KEPT in the retry, needs no report and cannot block', () => {
+  const plan = rerunPlan(ALL, ['code']);
+  const r = run({ spec: passed(), code: passed(), security: rejected('1. Injection.') }, { plan, attempt: 2 });
+  assert.equal(r.result, 'QA PASSED');
+  assert.deepEqual([r.lenses.security.status, r.lenses.interface.status, r.lenses.bugs.status], ['KEPT', 'KEPT', 'SKIPPED']);
+  assert.deepEqual(r.findings, []);
+});
+
+test('Scenario: The bugs lens in advisory mode - its findings that did not block leave it out of the retry', () => {
+  const plan = planLenses({ interfaceKind: 'none', bugsMode: 'advisory' });
+  const first = aggregate({ reports: { spec: passed(), security: passed(), code: rejected('1. Bad.'), bugs: rejected(confirmed) }, plan, attempt: 1, retries: 1 });
+  assert.deepEqual(first.blocked, ['code']);
+  assert.equal(rerunPlan(plan, first.blocked).find((p) => p.lens === 'bugs').held, true);
 });

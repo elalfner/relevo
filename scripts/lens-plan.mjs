@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Says which QA lenses are active for a change, as JSON. Usage:
-//   node scripts/lens-plan.mjs [--platform name] [--text-file issue.md] [--config relevo.yml] [--max-parallel n] [--no-spec] [--diff-base ref]
+//   node scripts/lens-plan.mjs [--platform name] [--text-file issue.md] [--config relevo.yml] [--max-parallel n] [--no-spec] [--diff-base ref] [--rerun spec,code]
 // Prints { lenses: [{ lens, active, reason? }], skipped: ["SKIPPED interface: ..."], batches: [[lens, ...]] }. The batches are the
 // launch groups: all the active lenses together, or groups of at most --max-parallel when the runtime limits the subagents. The interface lens is active only when the
 // stack of the platform has an interface and the change matches at least one interface rule beyond the always-on ones. The bugs lens is
@@ -9,6 +9,8 @@
 // the person gave and the paths that changed, so that the interface rules can match them.
 // --diff-base <ref> (for `check`) decides the interface lens from what the diff against that ref touches, not from the words of the text: it
 // is active when the diff adds interface code outside the tests (scripts/lib/interface-touch.mjs). The text still selects the rules it is given.
+// --rerun <lenses> (for a retry) takes the lenses that blocked, separated by commas: every other active lens except `spec` is
+// inactive with `held: true` and a reason, is in no batch and is not listed as SKIPPED. A skipped lens stays skipped.
 // Without the interface knowledge of the plugin the lens is skipped, never an error.
 //   exit 0: printed   exit 2: bad arguments or an invalid relevo.yml
 
@@ -17,7 +19,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './lib/config.mjs';
 import { resolveProfile } from './lib/stack-profile.mjs';
-import { batchLenses, planLenses, skippedLines } from './lib/lens-plan.mjs';
+import { LENSES, batchLenses, planLenses, rerunPlan, skippedLines } from './lib/lens-plan.mjs';
 import { readFileSync } from './lib/guarded-fs.mjs';
 import { execFileSync } from 'node:child_process';
 import { addedByFile, touchesInterface } from './lib/interface-touch.mjs';
@@ -27,6 +29,8 @@ const fail = (m) => { console.error(m); process.exit(2); };
 
 const maxParallel = arg('max-parallel') === undefined ? Infinity : Number(arg('max-parallel'));
 if (!(maxParallel === Infinity || (Number.isInteger(maxParallel) && maxParallel > 0))) fail('--max-parallel must be a whole number above 0');
+const rerun = process.argv.includes('--rerun') ? String(arg('rerun') ?? '').split(',').map((s) => s.trim()) : null;
+if (rerun && !rerun.every((l) => LENSES.includes(l))) fail(`--rerun needs lens names separated by commas: ${LENSES.join(', ')}`);
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const configPath = resolve(arg('config') ?? 'relevo.yml');
@@ -69,5 +73,6 @@ if (arg('diff-base')) {
     fail(`cannot read the diff against ${arg('diff-base')}: ${String(err.stderr ?? err.message).trim()}`);
   }
 }
-const lenses = planLenses({ interfaceKind, extraRules, bugsMode: loaded.config.qa.bugs, specification: !process.argv.includes('--no-spec'), touched });
+const planned = planLenses({ interfaceKind, extraRules, bugsMode: loaded.config.qa.bugs, specification: !process.argv.includes('--no-spec'), touched });
+const lenses = rerun ? rerunPlan(planned, rerun) : planned;
 console.log(JSON.stringify({ lenses, skipped: skippedLines(lenses), batches: batchLenses(lenses, maxParallel) }, null, 2));

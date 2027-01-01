@@ -2,8 +2,8 @@
 
 ## 1. The scripts decide the lenses of a round
 
-- [ ] 1.1 `qa-aggregate.mjs` prints `blocked` and gives a held lens the status `KEPT`; verify with tests in `tests/qa-aggregate.test.mjs` (one lens blocked, several, hard rule, rejection with no finding, advisory `bugs` not listed, a pass lists none, a held lens cannot block and needs no report)
-- [ ] 1.2 `lens-plan.mjs --rerun` holds the lenses that did not block and always keeps `spec`; a held lens is not listed as `SKIPPED` and is in no batch; verify with tests in `tests/lens-plan.test.mjs` (skipped stays skipped, `interface` and `bugs`, empty or unknown name exits 2)
+- [x] 1.1 `qa-aggregate.mjs` prints `blocked` and gives a held lens the status `KEPT`; verify with tests in `tests/qa-aggregate.test.mjs` (one lens blocked, several, hard rule, rejection with no finding, advisory `bugs` not listed, a pass lists none, a held lens cannot block and needs no report)
+- [x] 1.2 `lens-plan.mjs --rerun` holds the lenses that did not block and always keeps `spec`; a held lens is not listed as `SKIPPED` and is in no batch; verify with tests in `tests/lens-plan.test.mjs` (skipped stays skipped, `interface` and `bugs`, empty or unknown name exits 2)
 
 ## 2. The procedure of QA
 

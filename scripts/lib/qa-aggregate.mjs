@@ -130,7 +130,9 @@ export function parseReport(text) {
  * rules     the lines of the rules files (parseRules of each), or [] when none was given: with them a `Rule:` citation of a hard
  *           rule is verified and blocks, whichever lens wrote it, on every attempt, and even in a `QA PASSED` report
  * previous  { [lens]: text | null } the reports of the previous attempt, or {} (and then no contradiction can be found)
- * Returns { result, action, lenses, findings, advisory, invalid, reason, contradiction }. `contradiction` is null or { pairs: [{
+ * Returns { result, action, lenses, findings, advisory, invalid, reason, contradiction, blocked }. `blocked` names, in the order of
+ * the plan, the lenses that made the result QA REJECTED (what a retry runs again). A lens the plan holds for the final pass
+ * (`held`) has the status `KEPT`: no report is read and it cannot block. `contradiction` is null or { pairs: [{
  *   first: { lens, number, text }, then: { lens, number, text }, quoted }] }: every blocking finding reverses what another lens
  *   asked for in the previous attempt and no longer asks for, so a retry cannot meet both (the result is still QA REJECTED).
  *   action: 'done' | 'reask' (ask these lenses again, once) | 'stop' (a second invalid report: "lens report invalid")
@@ -151,7 +153,7 @@ export function aggregate({ reports, plan, attempt, retries, reasked = [], rules
     return rule && quoteMatches(rule, cite.quote) ? { rule, hard: !rule.advice } : null;
   };
   plan.forEach((p) => {
-    if (!p.active) { lenses[p.lens] = { status: 'SKIPPED', reason: p.reason }; return; }
+    if (!p.active) { lenses[p.lens] = { status: p.held ? 'KEPT' : 'SKIPPED', reason: p.reason }; return; }
     const parsed = parseReport(reports[p.lens]);
     now[p.lens] = parsed;
     // The bugs lens is governed by its mode: `advisory` never blocks, `blocking` blocks only on a CONFIRMED finding.
@@ -207,6 +209,7 @@ export function aggregate({ reports, plan, attempt, retries, reasked = [], rules
     return { result: null, action: 'stop', lenses, findings, advisory, invalid, reason: 'lens report invalid' };
   }
   const rejected = rejecting.size > 0;
+  const blocked = plan.map((p) => p.lens).filter((l) => rejecting.has(l));
   // A retry can only succeed when the developer agent can fix something: with every blocking finding needing an input, a
   // decision of the specification or something an unattended run may not do, `go` skips the retries.
   const nonFixable = findings.filter((f) => f.class !== 'fixable');
@@ -221,7 +224,7 @@ export function aggregate({ reports, plan, attempt, retries, reasked = [], rules
   }
   const contradiction = rejected && attempt > 1 && !allNonFixable ? contradictionOf({ findings, rejecting, now, before, cited }) : null;
   return {
-    result: rejected ? 'QA REJECTED' : 'QA PASSED', action: 'done', lenses, findings, advisory, invalid, unverified, reason: null, contradiction,
+    result: rejected ? 'QA REJECTED' : 'QA PASSED', action: 'done', lenses, findings, advisory, invalid, unverified, reason: null, contradiction, blocked,
     all_non_fixable: allNonFixable, first_non_fixable_class: nonFixable[0]?.class ?? null,
   };
 }
