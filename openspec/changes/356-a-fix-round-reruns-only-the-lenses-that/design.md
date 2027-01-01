@@ -20,7 +20,7 @@
 
 ## Assumptions
 
-- The final pass is aggregated with the `--attempt` and `--retries` of the round it closes, so the `interface` lens keeps today's rule (it advises on the last attempt), and without `--previous`, because no retry can follow it.
+- The final pass is aggregated with the `--attempt` and `--retries` of the round it closes, so the `interface` lens keeps today's rule (it advises on the last attempt). It takes the reports of the previous attempt as `--previous`, so that lenses that contradict each other still end the run with that reason, as the `qa-lenses` specification requires.
 - The final pass is recorded in the QA log as a round of its own.
 - A red gate or a changed diff found before the final pass, that a new run of the gate does not make green, ends as a failed validation after the retries.
 - "Before the pull request" is before the hand-off of `go` and `fix`, which open none; `review` and `ship` come later.
